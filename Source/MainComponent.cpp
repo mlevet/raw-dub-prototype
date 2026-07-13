@@ -247,6 +247,15 @@ MainComponent::MainComponent()
         refreshStepColours();
     };
 
+    pageContent.addAndMakeVisible (kickMuteButton);
+    kickMuteButton.onClick = [this]
+    {
+        bool newMuted = ! engine.kick.muted.load();
+        engine.kick.muted.store (newMuted);
+        kickMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
+        kickMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
+    };
+
     for (int s = 0; s < RawDub::numSteps; ++s)
     {
         auto& btn = kickStepButtons[(size_t) s];
@@ -311,13 +320,29 @@ MainComponent::MainComponent()
         refreshGlobalPatternButtons();
     };
 
+    pageContent.addAndMakeVisible (kickCopyButton);
+    kickCopyButton.onClick = [this]
+    {
+        engine.copyCurrentKickPattern();
+        refreshCopyPasteButtons();
+    };
+    pageContent.addAndMakeVisible (kickPasteButton);
+    kickPasteButton.onClick = [this]
+    {
+        engine.pasteToCurrentKickPattern();
+        refreshStepColours();
+        for (auto& row : kickCurveRows)
+            refreshCurveRow (row);
+        resized();
+    };
+
     pageContent.addAndMakeVisible (kickTitleLabel);
     kickTitleLabel.setFont (juce::Font (20.0f, juce::Font::bold));
 
     {
         using RawDub::KickParamID;
         auto kickPattern = [this]() -> RawDub::StepPattern& { return engine.kickPattern(); };
-        auto kickOverrides = [this]() -> RawDub::AudioEngine::OverrideMap& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].kickOverrides; };
+        auto kickOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].kickOverrides; };
 
         // currentInstrumentTab 0 = Kick, see switchInstrumentTab.
         setupCurveableParam (kickCurveRows[0], "Tune",       engine.kick.tuneHz,    30.0, 150.0, 1.0,  (int) KickParamID::Tune,      0, kickPattern, kickOverrides);
@@ -325,6 +350,8 @@ MainComponent::MainComponent()
         setupCurveableParam (kickCurveRows[2], "Decay",      engine.kick.decayMs,   50.0, 800.0, 1.0,  (int) KickParamID::Decay,     0, kickPattern, kickOverrides);
         setupCurveableParam (kickCurveRows[3], "Drive",      engine.kick.drive,     0.0,  1.0,   0.01, (int) KickParamID::Drive,     0, kickPattern, kickOverrides);
         setupCurveableParam (kickCurveRows[4], "Delay Send", engine.kick.delaySend, 0.0,  1.0,   0.01, (int) KickParamID::DelaySend, 0, kickPattern, kickOverrides);
+        setupCurveableParam (kickCurveRows[5], "Cutoff",     engine.kick.cutoffHz,  40.0, 10000.0, 10.0, (int) KickParamID::Cutoff,    0, kickPattern, kickOverrides);
+        setupCurveableParam (kickCurveRows[6], "Resonance",  engine.kick.resonance, 0.0,  0.95,  0.01, (int) KickParamID::Resonance, 0, kickPattern, kickOverrides);
 
         // Volume - continuously-read mixing control, plain row, see
         // kickPlainRows' comment in MainComponent.h.
@@ -364,6 +391,15 @@ MainComponent::MainComponent()
         for (auto& row : bassCurveRows)
             refreshCurveRow (row);
         resized();
+    };
+
+    pageContent.addAndMakeVisible (bassMuteButton);
+    bassMuteButton.onClick = [this]
+    {
+        bool newMuted = ! engine.bass.muted.load();
+        engine.bass.muted.store (newMuted);
+        bassMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
+        bassMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
     };
 
     for (int s = 0; s < RawDub::numSteps; ++s)
@@ -506,6 +542,23 @@ MainComponent::MainComponent()
         resized();
     };
 
+    pageContent.addAndMakeVisible (bassCopyButton);
+    bassCopyButton.onClick = [this]
+    {
+        engine.copyCurrentBassPattern();
+        refreshCopyPasteButtons();
+    };
+    pageContent.addAndMakeVisible (bassPasteButton);
+    bassPasteButton.onClick = [this]
+    {
+        engine.pasteToCurrentBassPattern();
+        refreshBassPitchViewport (true);
+        refreshStepColours();
+        for (auto& row : bassCurveRows)
+            refreshCurveRow (row);
+        resized();
+    };
+
     pageContent.addAndMakeVisible (bassTitleLabel);
     bassTitleLabel.setFont (juce::Font (20.0f, juce::Font::bold));
 
@@ -541,10 +594,10 @@ MainComponent::MainComponent()
         using RawDub::BassParamID;
         // every continuous Bass param is curve+override-capable now (see
         // project_raw_dub_song_architecture memory's 2026-07-10 entries) -
-        // getPattern/getOverrideMap are the same for all eleven rows, so
+        // getPattern/getOverrideSlots are the same for all eleven rows, so
         // defined once here rather than repeated per call.
         auto bassPattern = [this]() -> RawDub::StepPattern& { return engine.bassPattern(); };
-        auto bassOverrides = [this]() -> RawDub::AudioEngine::OverrideMap& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].bassOverrides; };
+        auto bassOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].bassOverrides; };
 
         // ordered to match the signal chain: oscillator (Tune) -> Drive
         // (saturation) -> filter (Cutoff/Resonance) -> envelope (Length),
@@ -605,6 +658,15 @@ MainComponent::MainComponent()
         engine.skankPattern().clearAll();
         refreshSkankPitchViewport (true); // nothing left to show - back to the default center
         refreshStepColours();
+    };
+
+    pageContent.addAndMakeVisible (skankMuteButton);
+    skankMuteButton.onClick = [this]
+    {
+        bool newMuted = ! engine.skank.muted.load();
+        engine.skank.muted.store (newMuted);
+        skankMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
+        skankMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
     };
 
     for (int s = 0; s < RawDub::numSteps; ++s)
@@ -754,6 +816,23 @@ MainComponent::MainComponent()
         resized();
     };
 
+    pageContent.addAndMakeVisible (skankCopyButton);
+    skankCopyButton.onClick = [this]
+    {
+        engine.copyCurrentSkankPattern();
+        refreshCopyPasteButtons();
+    };
+    pageContent.addAndMakeVisible (skankPasteButton);
+    skankPasteButton.onClick = [this]
+    {
+        engine.pasteToCurrentSkankPattern();
+        refreshSkankPitchViewport (true);
+        refreshStepColours();
+        for (auto& row : skankCurveRows)
+            refreshCurveRow (row);
+        resized();
+    };
+
     pageContent.addAndMakeVisible (skankMajorButton);
     pageContent.addAndMakeVisible (skankMinorButton);
     skankMajorButton.setClickingTogglesState (true);
@@ -767,7 +846,7 @@ MainComponent::MainComponent()
     {
         using RawDub::SkankParamID;
         auto skankPattern = [this]() -> RawDub::StepPattern& { return engine.skankPattern(); };
-        auto skankOverrides = [this]() -> RawDub::AudioEngine::OverrideMap& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].skankOverrides; };
+        auto skankOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].skankOverrides; };
 
         // currentInstrumentTab 2 = Skank, see switchInstrumentTab.
         setupCurveableParam (skankCurveRows[0], "Tune",  engine.skank.tuneHz,  200.0, 800.0, 1.0,  (int) SkankParamID::Tune,  2, skankPattern, skankOverrides);
@@ -810,6 +889,15 @@ MainComponent::MainComponent()
     {
         engine.snarePattern().clearAll();
         refreshStepColours();
+    };
+
+    pageContent.addAndMakeVisible (snareMuteButton);
+    snareMuteButton.onClick = [this]
+    {
+        bool newMuted = ! engine.snare.muted.load();
+        engine.snare.muted.store (newMuted);
+        snareMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
+        snareMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
     };
 
     for (int s = 0; s < RawDub::numSteps; ++s)
@@ -873,13 +961,29 @@ MainComponent::MainComponent()
         refreshGlobalPatternButtons();
     };
 
+    pageContent.addAndMakeVisible (snareCopyButton);
+    snareCopyButton.onClick = [this]
+    {
+        engine.copyCurrentSnarePattern();
+        refreshCopyPasteButtons();
+    };
+    pageContent.addAndMakeVisible (snarePasteButton);
+    snarePasteButton.onClick = [this]
+    {
+        engine.pasteToCurrentSnarePattern();
+        refreshStepColours();
+        for (auto& row : snareCurveRows)
+            refreshCurveRow (row);
+        resized();
+    };
+
     pageContent.addAndMakeVisible (snareTitleLabel);
     snareTitleLabel.setFont (juce::Font (20.0f, juce::Font::bold));
 
     {
         using RawDub::SnareParamID;
         auto snarePattern = [this]() -> RawDub::StepPattern& { return engine.snarePattern(); };
-        auto snareOverrides = [this]() -> RawDub::AudioEngine::OverrideMap& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].snareOverrides; };
+        auto snareOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].snareOverrides; };
 
         // currentInstrumentTab 3 = Snare, see switchInstrumentTab.
         setupCurveableParam (snareCurveRows[0], "Tune",      engine.snare.tuneHz,    50.0,  500.0,  1.0,  (int) SnareParamID::Tune,      3, snarePattern, snareOverrides);
@@ -924,6 +1028,15 @@ MainComponent::MainComponent()
     {
         engine.hihatPattern().clearAll();
         refreshStepColours();
+    };
+
+    pageContent.addAndMakeVisible (hihatMuteButton);
+    hihatMuteButton.onClick = [this]
+    {
+        bool newMuted = ! engine.hihat.muted.load();
+        engine.hihat.muted.store (newMuted);
+        hihatMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
+        hihatMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
     };
 
     for (int s = 0; s < RawDub::numSteps; ++s)
@@ -987,13 +1100,29 @@ MainComponent::MainComponent()
         refreshGlobalPatternButtons();
     };
 
+    pageContent.addAndMakeVisible (hihatCopyButton);
+    hihatCopyButton.onClick = [this]
+    {
+        engine.copyCurrentHiHatPattern();
+        refreshCopyPasteButtons();
+    };
+    pageContent.addAndMakeVisible (hihatPasteButton);
+    hihatPasteButton.onClick = [this]
+    {
+        engine.pasteToCurrentHiHatPattern();
+        refreshStepColours();
+        for (auto& row : hihatCurveRows)
+            refreshCurveRow (row);
+        resized();
+    };
+
     pageContent.addAndMakeVisible (hihatTitleLabel);
     hihatTitleLabel.setFont (juce::Font (20.0f, juce::Font::bold));
 
     {
         using RawDub::HiHatParamID;
         auto hihatPattern = [this]() -> RawDub::StepPattern& { return engine.hihatPattern(); };
-        auto hihatOverrides = [this]() -> RawDub::AudioEngine::OverrideMap& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].hihatOverrides; };
+        auto hihatOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].hihatOverrides; };
 
         // currentInstrumentTab 4 = Hi-Hat, see switchInstrumentTab.
         setupCurveableParam (hihatCurveRows[0], "Cutoff",    engine.hihat.cutoffHz,  2000.0, 14000.0, 10.0, (int) HiHatParamID::Cutoff,    4, hihatPattern, hihatOverrides);
@@ -1067,7 +1196,7 @@ MainComponent::MainComponent()
     {
         using RawDub::DelayParamID;
         auto delayPattern = [this]() -> RawDub::StepPattern& { return engine.delayPattern; };
-        auto delayOverrides = [this]() -> RawDub::AudioEngine::OverrideMap& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].delayOverrides; };
+        auto delayOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].delayOverrides; };
 
         // currentInstrumentTab 5 = Delay, see switchInstrumentTab.
         setupCurveableParam (delayCurveRows[0], "Feedback", engine.delay.feedback, 0.0, (double) RawDub::DubDelay::maxFeedback, 0.01, (int) DelayParamID::Feedback, 5, delayPattern, delayOverrides);
@@ -1089,8 +1218,8 @@ MainComponent::MainComponent()
     };
 
     // --- component groups for the instrument tabs (see switchInstrumentTab) ---
-    kickComponents = { &kickTriggerButton, &kickClearButton, &kickTitleLabel, &kickLengthLabel, &kickPatternBankLabel,
-                        &kickSharedLabel, &kickMakeUniqueButton };
+    kickComponents = { &kickTriggerButton, &kickClearButton, &kickMuteButton, &kickTitleLabel, &kickLengthLabel, &kickPatternBankLabel,
+                        &kickSharedLabel, &kickMakeUniqueButton, &kickCopyButton, &kickPasteButton };
     for (auto& btn : kickStepButtons) kickComponents.push_back (&btn);
     for (auto& row : kickCurveRows)
     {
@@ -1103,9 +1232,9 @@ MainComponent::MainComponent()
     for (auto& btn : kickPageButtons) kickComponents.push_back (&btn);
     for (auto& btn : kickPatternBankButtons) kickComponents.push_back (&btn);
 
-    bassComponents = { &bassTriggerButton, &bassClearButton, &bassTitleLabel, &bassLengthLabel, &bassPatternBankLabel,
+    bassComponents = { &bassTriggerButton, &bassClearButton, &bassMuteButton, &bassTitleLabel, &bassLengthLabel, &bassPatternBankLabel,
                         &bassHarmonicModeButton, &bassAmRatioLabel,
-                        &bassSharedLabel, &bassMakeUniqueButton, &bassPitchRangeLabel };
+                        &bassSharedLabel, &bassMakeUniqueButton, &bassCopyButton, &bassPasteButton, &bassPitchRangeLabel };
     for (auto& btn : bassStepButtons) bassComponents.push_back (&btn);
     for (auto& row : bassCurveRows)
     {
@@ -1122,9 +1251,9 @@ MainComponent::MainComponent()
     for (auto& btn : bassPatternBankButtons) bassComponents.push_back (&btn);
     for (auto& btn : bassAmRatioButtons) bassComponents.push_back (&btn);
 
-    skankComponents = { &skankTriggerButton, &skankClearButton, &skankTitleLabel, &skankMajorButton, &skankMinorButton,
+    skankComponents = { &skankTriggerButton, &skankClearButton, &skankMuteButton, &skankTitleLabel, &skankMajorButton, &skankMinorButton,
                          &skankLengthLabel, &skankPatternBankLabel,
-                         &skankSharedLabel, &skankMakeUniqueButton, &skankPitchRangeLabel };
+                         &skankSharedLabel, &skankMakeUniqueButton, &skankCopyButton, &skankPasteButton, &skankPitchRangeLabel };
     for (auto& btn : skankStepButtons) skankComponents.push_back (&btn);
     for (auto& btn : skankChordQualityButtons) skankComponents.push_back (&btn);
     for (auto& row : skankCurveRows)
@@ -1138,8 +1267,8 @@ MainComponent::MainComponent()
     for (auto& btn : skankPageButtons) skankComponents.push_back (&btn);
     for (auto& btn : skankPatternBankButtons) skankComponents.push_back (&btn);
 
-    snareComponents = { &snareTriggerButton, &snareClearButton, &snareTitleLabel, &snareLengthLabel, &snarePatternBankLabel,
-                         &snareSharedLabel, &snareMakeUniqueButton };
+    snareComponents = { &snareTriggerButton, &snareClearButton, &snareMuteButton, &snareTitleLabel, &snareLengthLabel, &snarePatternBankLabel,
+                         &snareSharedLabel, &snareMakeUniqueButton, &snareCopyButton, &snarePasteButton };
     for (auto& btn : snareStepButtons) snareComponents.push_back (&btn);
     for (auto& row : snareCurveRows)
     {
@@ -1152,8 +1281,8 @@ MainComponent::MainComponent()
     for (auto& btn : snarePageButtons) snareComponents.push_back (&btn);
     for (auto& btn : snarePatternBankButtons) snareComponents.push_back (&btn);
 
-    hihatComponents = { &hihatTriggerButton, &hihatClearButton, &hihatTitleLabel, &hihatLengthLabel, &hihatPatternBankLabel,
-                         &hihatSharedLabel, &hihatMakeUniqueButton };
+    hihatComponents = { &hihatTriggerButton, &hihatClearButton, &hihatMuteButton, &hihatTitleLabel, &hihatLengthLabel, &hihatPatternBankLabel,
+                         &hihatSharedLabel, &hihatMakeUniqueButton, &hihatCopyButton, &hihatPasteButton };
     for (auto& btn : hihatStepButtons) hihatComponents.push_back (&btn);
     for (auto& row : hihatCurveRows)
     {
@@ -1180,6 +1309,14 @@ MainComponent::MainComponent()
     refreshBassPitchViewport (false);
     refreshSkankPitchViewport (false);
     refreshStepColours();
+    // syncs every toggle-style button's visual state (Mute, Bypass, AM
+    // Ratio, Major/Minor...) to whatever the legacy auto-load above may
+    // have set - none of those were previously re-synced until the
+    // first explicit Open/New, a latent display-only mismatch (engine
+    // state was always correct, only the button colour lagged) that
+    // adding Mute made worth finally closing here.
+    refreshParamSlidersFromEngine();
+    refreshCopyPasteButtons(); // nothing copied yet this session - every Paste starts disabled
     updatePlayButtonText();
 
     setAudioChannels (0, 2);
@@ -1386,6 +1523,8 @@ int MainComponent::layoutKickSection (juce::Rectangle<int> area)
     kickTriggerButton.setBounds (kickHeader.removeFromLeft (90));
     kickHeader.removeFromLeft (6);
     kickClearButton.setBounds (kickHeader.removeFromLeft (70));
+    kickHeader.removeFromLeft (6);
+    kickMuteButton.setBounds (kickHeader.removeFromLeft (70));
 
     area.removeFromTop (8);
 
@@ -1417,6 +1556,10 @@ int MainComponent::layoutKickSection (juce::Rectangle<int> area)
     kickPatternBankRow.removeFromLeft (8);
     kickSharedLabel.setBounds (kickPatternBankRow.removeFromLeft (130));
     kickMakeUniqueButton.setBounds (kickPatternBankRow.removeFromLeft (90));
+    kickPatternBankRow.removeFromLeft (8);
+    kickCopyButton.setBounds (kickPatternBankRow.removeFromLeft (60));
+    kickPatternBankRow.removeFromLeft (6);
+    kickPasteButton.setBounds (kickPatternBankRow.removeFromLeft (60));
 
     area.removeFromTop (8);
 
@@ -1461,6 +1604,8 @@ int MainComponent::layoutBassSection (juce::Rectangle<int> area)
     bassHeader.removeFromLeft (6);
     bassClearButton.setBounds (bassHeader.removeFromLeft (70));
     bassHeader.removeFromLeft (6);
+    bassMuteButton.setBounds (bassHeader.removeFromLeft (70));
+    bassHeader.removeFromLeft (6);
     bassHarmonicModeButton.setBounds (bassHeader.removeFromLeft (120));
 
     area.removeFromTop (8);
@@ -1493,6 +1638,10 @@ int MainComponent::layoutBassSection (juce::Rectangle<int> area)
     bassPatternBankRow.removeFromLeft (8);
     bassSharedLabel.setBounds (bassPatternBankRow.removeFromLeft (130));
     bassMakeUniqueButton.setBounds (bassPatternBankRow.removeFromLeft (90));
+    bassPatternBankRow.removeFromLeft (8);
+    bassCopyButton.setBounds (bassPatternBankRow.removeFromLeft (60));
+    bassPatternBankRow.removeFromLeft (6);
+    bassPasteButton.setBounds (bassPatternBankRow.removeFromLeft (60));
 
     area.removeFromTop (8);
 
@@ -1584,6 +1733,8 @@ int MainComponent::layoutSkankSection (juce::Rectangle<int> area)
     skankTriggerButton.setBounds (skankHeader.removeFromLeft (90));
     skankHeader.removeFromLeft (6);
     skankClearButton.setBounds (skankHeader.removeFromLeft (70));
+    skankHeader.removeFromLeft (6);
+    skankMuteButton.setBounds (skankHeader.removeFromLeft (70));
 
     area.removeFromTop (8);
 
@@ -1615,6 +1766,10 @@ int MainComponent::layoutSkankSection (juce::Rectangle<int> area)
     skankPatternBankRow.removeFromLeft (8);
     skankSharedLabel.setBounds (skankPatternBankRow.removeFromLeft (130));
     skankMakeUniqueButton.setBounds (skankPatternBankRow.removeFromLeft (90));
+    skankPatternBankRow.removeFromLeft (8);
+    skankCopyButton.setBounds (skankPatternBankRow.removeFromLeft (60));
+    skankPatternBankRow.removeFromLeft (6);
+    skankPasteButton.setBounds (skankPatternBankRow.removeFromLeft (60));
 
     area.removeFromTop (8);
 
@@ -1673,6 +1828,8 @@ int MainComponent::layoutSnareSection (juce::Rectangle<int> area)
     snareTriggerButton.setBounds (snareHeader.removeFromLeft (90));
     snareHeader.removeFromLeft (6);
     snareClearButton.setBounds (snareHeader.removeFromLeft (70));
+    snareHeader.removeFromLeft (6);
+    snareMuteButton.setBounds (snareHeader.removeFromLeft (70));
 
     area.removeFromTop (8);
 
@@ -1704,6 +1861,10 @@ int MainComponent::layoutSnareSection (juce::Rectangle<int> area)
     snarePatternBankRow.removeFromLeft (8);
     snareSharedLabel.setBounds (snarePatternBankRow.removeFromLeft (130));
     snareMakeUniqueButton.setBounds (snarePatternBankRow.removeFromLeft (90));
+    snarePatternBankRow.removeFromLeft (8);
+    snareCopyButton.setBounds (snarePatternBankRow.removeFromLeft (60));
+    snarePatternBankRow.removeFromLeft (6);
+    snarePasteButton.setBounds (snarePatternBankRow.removeFromLeft (60));
 
     area.removeFromTop (8);
 
@@ -1746,6 +1907,8 @@ int MainComponent::layoutHiHatSection (juce::Rectangle<int> area)
     hihatTriggerButton.setBounds (hihatHeader.removeFromLeft (90));
     hihatHeader.removeFromLeft (6);
     hihatClearButton.setBounds (hihatHeader.removeFromLeft (70));
+    hihatHeader.removeFromLeft (6);
+    hihatMuteButton.setBounds (hihatHeader.removeFromLeft (70));
 
     area.removeFromTop (8);
 
@@ -1777,6 +1940,10 @@ int MainComponent::layoutHiHatSection (juce::Rectangle<int> area)
     hihatPatternBankRow.removeFromLeft (8);
     hihatSharedLabel.setBounds (hihatPatternBankRow.removeFromLeft (130));
     hihatMakeUniqueButton.setBounds (hihatPatternBankRow.removeFromLeft (90));
+    hihatPatternBankRow.removeFromLeft (8);
+    hihatCopyButton.setBounds (hihatPatternBankRow.removeFromLeft (60));
+    hihatPatternBankRow.removeFromLeft (6);
+    hihatPasteButton.setBounds (hihatPatternBankRow.removeFromLeft (60));
 
     area.removeFromTop (8);
 
@@ -2104,9 +2271,17 @@ void MainComponent::refreshParamSlidersFromEngine()
 {
     refreshAllOverrideControls();
 
+    auto refreshMuteButton = [] (juce::TextButton& btn, bool muted)
+    {
+        btn.setColour (juce::TextButton::buttonColourId, muted ? juce::Colours::black : juce::Colours::white);
+        btn.setColour (juce::TextButton::textColourOffId, muted ? juce::Colours::white : juce::Colours::black);
+    };
+
     kickPlainRows[0].slider.setValue ((double) engine.kick.volume.load(), juce::dontSendNotification);
+    refreshMuteButton (kickMuteButton, engine.kick.muted.load());
 
     bassPlainRows[0].slider.setValue ((double) engine.bass.volume.load(), juce::dontSendNotification);
+    refreshMuteButton (bassMuteButton, engine.bass.muted.load());
 
     bool useAM = engine.bass.useAMMode.load();
     bassHarmonicModeButton.setButtonText (useAM ? "Harmonic: AM" : "Harmonic: Drive");
@@ -2116,14 +2291,17 @@ void MainComponent::refreshParamSlidersFromEngine()
     bassAmRatioButtons[2].setToggleState (ratio == 3.0f, juce::dontSendNotification);
 
     skankPlainRows[0].slider.setValue ((double) engine.skank.volume.load(), juce::dontSendNotification);
+    refreshMuteButton (skankMuteButton, engine.skank.muted.load());
     refreshPatternSharingIndicators();
     bool isMinor = engine.skank.minorChord.load();
     skankMajorButton.setToggleState (! isMinor, juce::dontSendNotification);
     skankMinorButton.setToggleState (isMinor, juce::dontSendNotification);
 
     snarePlainRows[0].slider.setValue ((double) engine.snare.volume.load(), juce::dontSendNotification);
+    refreshMuteButton (snareMuteButton, engine.snare.muted.load());
 
     hihatPlainRows[0].slider.setValue ((double) engine.hihat.volume.load(), juce::dontSendNotification);
+    refreshMuteButton (hihatMuteButton, engine.hihat.muted.load());
 
     delayTimeRow.slider.setValue ((double) engine.delay.timeMs.load(), juce::dontSendNotification);
     bool bypassed = engine.delay.bypass.load();
@@ -2136,9 +2314,9 @@ void MainComponent::refreshParamSlidersFromEngine()
 // override mechanism at all (early-returns, slider value untouched).
 void MainComponent::refreshOverrideControls (CurveableParamRow& row)
 {
-    if (! row.getOverrideMap)
+    if (! row.getOverrideSlots)
         return;
-    auto* ov = RawDub::AudioEngine::findOverride (row.getOverrideMap(), row.paramId);
+    auto* ov = RawDub::AudioEngine::findOverride (row.getOverrideSlots(), row.paramId);
     bool active = ov != nullptr && ov->active.load();
     row.slider.setValue (active ? (double) ov->value.load() : (double) row.baseParam->load(), juce::dontSendNotification);
     refreshCurveRow (row);
@@ -2157,14 +2335,14 @@ void MainComponent::refreshAllOverrideControls()
 // which parameter or instrument it's for. Interaction model: title =
 // phrase-level (curve), value box = section-level (override), slider =
 // edit whichever is selected - see MainComponent.h's comment on
-// CurveableParamRow for the full reasoning. getPattern/getOverrideMap
+// CurveableParamRow for the full reasoning. getPattern/getOverrideSlots
 // resolve dynamically (see CurveableParamRow's own comment) - a bare
 // std::function, not a reference, since the actual pattern/GlobalPattern
 // each points to can change independently of this row's own lifetime.
 void MainComponent::setupCurveableParam (CurveableParamRow& row, const juce::String& name, std::atomic<float>& baseParam,
                                           double minV, double maxV, double step, int paramId, int ownerTab,
                                           std::function<RawDub::StepPattern& ()> getPattern,
-                                          std::function<RawDub::AudioEngine::OverrideMap& ()> getOverrideMap)
+                                          std::function<RawDub::AudioEngine::OverrideSlots& ()> getOverrideSlots)
 {
     row.paramId = paramId;
     row.ownerTab = ownerTab;
@@ -2173,7 +2351,7 @@ void MainComponent::setupCurveableParam (CurveableParamRow& row, const juce::Str
     row.rangeMin = (float) minV;
     row.rangeMax = (float) maxV;
     row.getPattern = std::move (getPattern);
-    row.getOverrideMap = std::move (getOverrideMap);
+    row.getOverrideSlots = std::move (getOverrideSlots);
 
     pageContent.addAndMakeVisible (row.label);
     row.label.setText (name, juce::dontSendNotification);
@@ -2181,7 +2359,7 @@ void MainComponent::setupCurveableParam (CurveableParamRow& row, const juce::Str
     pageContent.addAndMakeVisible (row.slider);
     row.slider.setSliderStyle (juce::Slider::LinearHorizontal);
     row.slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 70, 22);
-    row.slider.setOverrideCapable (static_cast<bool> (row.getOverrideMap));
+    row.slider.setOverrideCapable (static_cast<bool> (row.getOverrideSlots));
     row.slider.setRange (minV, maxV, step);
     row.slider.setValue ((double) baseParam.load(), juce::dontSendNotification);
     row.slider.setScrollWheelEnabled (false); // page now scrolls under the mouse - a slider must never eat that wheel event
@@ -2232,9 +2410,9 @@ void MainComponent::setupCurveableParam (CurveableParamRow& row, const juce::Str
     // otherwise, per setOverrideCapable above).
     row.slider.onValueBoxClick = [this, &row]
     {
-        if (! row.getOverrideMap)
+        if (! row.getOverrideSlots)
             return;
-        auto& ov = RawDub::AudioEngine::getOrCreateOverride (row.getOverrideMap(), row.paramId);
+        auto& ov = RawDub::AudioEngine::getOrCreateOverride (row.getOverrideSlots(), row.paramId);
         bool newActive = ! ov.active.load();
         // seed with the current base value so turning an override on
         // never silently jumps the sound - it starts as a no-op. Any
@@ -2261,9 +2439,9 @@ void MainComponent::setupCurveableParam (CurveableParamRow& row, const juce::Str
     row.slider.onValueChange = [this, &row]
     {
         float v = (float) row.slider.getValue();
-        if (row.getOverrideMap)
+        if (row.getOverrideSlots)
         {
-            auto& ov = RawDub::AudioEngine::getOrCreateOverride (row.getOverrideMap(), row.paramId);
+            auto& ov = RawDub::AudioEngine::getOrCreateOverride (row.getOverrideSlots(), row.paramId);
             if (ov.active.load())
                 ov.value.store (v);
             else
@@ -2327,9 +2505,9 @@ void MainComponent::setupCurveableParam (CurveableParamRow& row, const juce::Str
 
 bool MainComponent::rowOverrideActive (const CurveableParamRow& row) const
 {
-    if (! row.getOverrideMap)
+    if (! row.getOverrideSlots)
         return false;
-    auto* ov = RawDub::AudioEngine::findOverride (row.getOverrideMap(), row.paramId);
+    auto* ov = RawDub::AudioEngine::findOverride (row.getOverrideSlots(), row.paramId);
     return ov != nullptr && ov->active.load();
 }
 
@@ -2337,7 +2515,7 @@ RawDub::PointCurve* MainComponent::activeCurve (CurveableParamRow& row)
 {
     if (rowOverrideActive (row))
     {
-        auto* ov = RawDub::AudioEngine::findOverride (row.getOverrideMap(), row.paramId);
+        auto* ov = RawDub::AudioEngine::findOverride (row.getOverrideSlots(), row.paramId);
         return (ov != nullptr && ov->hasCurve.load()) ? &ov->curve : nullptr;
     }
     return row.getPattern().findCurve (row.paramId);
@@ -2347,7 +2525,7 @@ RawDub::PointCurve& MainComponent::activeCurveOrCreate (CurveableParamRow& row, 
 {
     if (rowOverrideActive (row))
     {
-        auto& ov = RawDub::AudioEngine::getOrCreateOverride (row.getOverrideMap(), row.paramId);
+        auto& ov = RawDub::AudioEngine::getOrCreateOverride (row.getOverrideSlots(), row.paramId);
         if (! ov.hasCurve.load())
         {
             // seed from the pattern's own curve shape if it has one -
@@ -2370,7 +2548,7 @@ bool MainComponent::activeCurveExists (const CurveableParamRow& row) const
 {
     if (rowOverrideActive (row))
     {
-        auto* ov = RawDub::AudioEngine::findOverride (row.getOverrideMap(), row.paramId);
+        auto* ov = RawDub::AudioEngine::findOverride (row.getOverrideSlots(), row.paramId);
         return ov != nullptr && ov->hasCurve.load();
     }
     return row.getPattern().hasCurve (row.paramId);
@@ -2380,7 +2558,7 @@ void MainComponent::removeActiveCurve (CurveableParamRow& row)
 {
     if (rowOverrideActive (row))
     {
-        if (auto* ov = RawDub::AudioEngine::findOverride (row.getOverrideMap(), row.paramId))
+        if (auto* ov = RawDub::AudioEngine::findOverride (row.getOverrideSlots(), row.paramId))
             ov->hasCurve.store (false);
     }
     else
@@ -2498,6 +2676,15 @@ void MainComponent::refreshPatternSharingIndicators()
     hihatMakeUniqueButton.setVisible (hihatShared);
     if (hihatShared)
         hihatSharedLabel.setText (formatSharedWith (hihatRefs), juce::dontSendNotification);
+}
+
+void MainComponent::refreshCopyPasteButtons()
+{
+    kickPasteButton.setEnabled (engine.hasKickClipboard());
+    bassPasteButton.setEnabled (engine.hasBassClipboard());
+    skankPasteButton.setEnabled (engine.hasSkankClipboard());
+    snarePasteButton.setEnabled (engine.hasSnareClipboard());
+    hihatPasteButton.setEnabled (engine.hasHiHatClipboard());
 }
 
 void MainComponent::setVoiceLength (RawDub::StepPattern& pattern, int newLength, int& viewPage)

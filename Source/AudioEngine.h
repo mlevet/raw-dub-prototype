@@ -12,7 +12,6 @@
 #include <atomic>
 #include <vector>
 #include <array>
-#include <map>
 
 namespace RawDub
 {
@@ -143,8 +142,8 @@ public:
     // Pattern overrides are section variations - "verse bass darker,
     // bridge bass more driven"). Read on the audio thread (advanceStep,
     // for whichever Global Pattern is current) and written from the UI
-    // thread (toggling/dragging the override), so both fields are
-    // atomic - same reasoning as StepPattern's per-step atomics.
+    // thread (toggling/dragging the override), so every field is atomic
+    // - same reasoning as StepPattern's per-step atomics.
     // curve/hasCurve let a section override hold its own shaped curve
     // instead of just a flat value, for any curve-capable param - a
     // section-local variant of that param's phrase gesture, independent
@@ -154,13 +153,18 @@ public:
     // without touching the pattern curve other sections/patterns still
     // see). PointCurve is already internally atomic (see its own
     // comment), so embedding it here needs no extra synchronisation -
-    // same reasoning as StepPattern::curves. Not copy-constructible
-    // (atomics aren't) - std::map's node-based storage never needs to
-    // copy/move the value type to insert/erase, only to copy the WHOLE
-    // map, which GlobalPattern avoids by design (see
-    // copySectionVoicingOverrides' field-by-field copy below).
+    // same reasoning as StepPattern::curves.
+    // everTouched is distinct from active: the value-box toggle
+    // deliberately leaves a curve/value in place when switched off (see
+    // MainComponent's onValueBoxClick - "toggling off doesn't discard
+    // it, so toggling back on later picks up right where you left off"),
+    // so a toggled-off-but-configured override still needs to round-trip
+    // through save/load. everTouched is what ProjectIO checks to decide
+    // whether a slot is worth serializing at all - it is NEVER consulted
+    // during playback resolution, only `active` is (see resolveParam).
     struct ParamOverride
     {
+        std::atomic<bool> everTouched { false };
         std::atomic<bool> active { false };
         std::atomic<float> value { 0.0f };
         std::atomic<bool> hasCurve { false };
@@ -170,51 +174,81 @@ public:
     // Sparse per-instrument override storage - every continuous,
     // trigger-time-resolved parameter on every instrument can have a
     // section override, keyed by that instrument's own ParamID enum
-    // (cast to int; each instrument's map has its own id-space, no
+    // (cast to int; each instrument's array has its own id-space, no
     // collision risk between e.g. KickParamID::Tune and BassParamID::
-    // Tune both being 0). Absent entry = no override ever configured for
-    // that param on this section = falls straight through to the
-    // pattern curve/base value, same "sparse, absent is free" pattern
-    // StepPattern::curves already established - was 4 individually-named
-    // ParamOverride fields (bassDriveOverride etc) before this
-    // generalized past Bass/Skank's original 4 params to every
-    // instrument's full param set; a map avoids ~30 near-identical named
-    // fields (and their ~30 lines of reset/copy/save/load boilerplate
-    // each) once every instrument has one. See hasOverride/findOverride/
-    // getOrCreateOverride/removeOverride below - the uniform way any code
-    // (UI or resolve-at-trigger-time) reads/writes into one of these,
-    // regardless of which instrument's map it's given.
-    using OverrideMap = std::map<int, ParamOverride>;
+    // Tune both being 0). A fixed std::array<ParamOverride,
+    // maxParamsPerInstrument>, NOT a std::map - was a std::map until the
+    // 2026-07-11 realtime-audio-safety fix, when it became clear that
+    // getOrCreateOverride/removeOverride (called from the message thread,
+    // e.g. a value-box click) structurally mutating a map while
+    // resolveParam concurrently calls findOverride on the SAME map from
+    // the audio thread (every render block, not just while playing - see
+    // resolveDelaySends) is a genuine data race, not a hypothetical one.
+    // A fixed array indexed directly by paramId never structurally
+    // mutates - "does this section have an override for this param" is
+    // just ParamOverride::active (itself atomic), toggled in place. This
+    // was 4 individually-named ParamOverride fields (bassDriveOverride
+    // etc) before generalizing past Bass/Skank's original 4 params to
+    // every instrument's full param set; a fixed array avoids ~30
+    // near-identical named fields (and their ~30 lines of reset/copy/
+    // save/load boilerplate each) once every instrument has one. See
+    // hasOverride/findOverride/getOrCreateOverride/removeOverride below -
+    // the uniform way any code (UI or resolve-at-trigger-time) reads/
+    // writes into one of these, regardless of which instrument's array
+    // it's given. paramId is trusted/internal here (always a real enum
+    // value - see ParamID.h); untrusted paramIds (parsed from a project
+    // file) must be bounds-checked by the CALLER, see ProjectIO.cpp.
+    using OverrideSlots = std::array<ParamOverride, maxParamsPerInstrument>;
 
-    static bool hasOverride (const OverrideMap& m, int paramId) { return m.find (paramId) != m.end(); }
-    static const ParamOverride* findOverride (const OverrideMap& m, int paramId)
+    static bool hasOverride (const OverrideSlots& m, int paramId) { return m[(size_t) paramId].active.load(); }
+    static const ParamOverride* findOverride (const OverrideSlots& m, int paramId)
     {
-        auto it = m.find (paramId);
-        return it != m.end() ? &it->second : nullptr;
+        return m[(size_t) paramId].active.load() ? &m[(size_t) paramId] : nullptr;
     }
-    static ParamOverride* findOverride (OverrideMap& m, int paramId)
+    static ParamOverride* findOverride (OverrideSlots& m, int paramId)
     {
-        auto it = m.find (paramId);
-        return it != m.end() ? &it->second : nullptr;
+        return m[(size_t) paramId].active.load() ? &m[(size_t) paramId] : nullptr;
     }
-    // operator[] default-constructs in place if absent - no copy/move of
-    // ParamOverride ever happens, so this works despite it holding atomics.
-    static ParamOverride& getOrCreateOverride (OverrideMap& m, int paramId) { return m[paramId]; }
-    static void removeOverride (OverrideMap& m, int paramId) { m.erase (paramId); }
+    // Every slot already exists - "creating" one just means marking it
+    // touched (for serialization, see ParamOverride::everTouched) and
+    // handing back the reference; no insertion, so no structural
+    // mutation ever happens here.
+    static ParamOverride& getOrCreateOverride (OverrideSlots& m, int paramId)
+    {
+        auto& ov = m[(size_t) paramId];
+        ov.everTouched.store (true);
+        return ov;
+    }
+    // Resets one slot fully back to its default state (not just
+    // active=false) - matches what erasing a map entry used to mean:
+    // the NEXT getOrCreateOverride sees a genuinely fresh override, not
+    // stale value/curve content from before this slot was last removed.
+    static void resetOverrideSlot (ParamOverride& ov)
+    {
+        ov.everTouched.store (false);
+        ov.active.store (false);
+        ov.value.store (0.0f);
+        ov.hasCurve.store (false);
+        ov.curve.resetToValue (0.5f);
+    }
+    static void removeOverride (OverrideSlots& m, int paramId) { resetOverrideSlot (m[(size_t) paramId]); }
+    static void clearOverrides (OverrideSlots& m) { for (auto& ov : m) resetOverrideSlot (ov); }
     // ParamOverride can't be copy-assigned via `=` (atomics aren't
     // copyable) - field-by-field, same reasoning as PointCurve::copyFrom.
     // Used by copySectionVoicingOverrides ("Duplicate" must carry every
-    // section override along, not silently drop back to base).
-    static void copyOverrideMap (OverrideMap& dst, const OverrideMap& src)
+    // section override along, not silently drop back to base). Copies
+    // every slot unconditionally (touched or not) - simpler than
+    // branching, and correct either way since an untouched slot is
+    // already at its default on both sides.
+    static void copyOverrideMap (OverrideSlots& dst, const OverrideSlots& src)
     {
-        dst.clear();
-        for (const auto& [id, ov] : src)
+        for (size_t i = 0; i < dst.size(); ++i)
         {
-            auto& dstOv = dst[id];
-            dstOv.active.store (ov.active.load());
-            dstOv.value.store (ov.value.load());
-            dstOv.hasCurve.store (ov.hasCurve.load());
-            dstOv.curve.copyFrom (ov.curve);
+            dst[i].everTouched.store (src[i].everTouched.load());
+            dst[i].active.store (src[i].active.load());
+            dst[i].value.store (src[i].value.load());
+            dst[i].hasCurve.store (src[i].hasCurve.load());
+            dst[i].curve.copyFrom (src[i].curve);
         }
     }
 
@@ -239,28 +273,28 @@ public:
         int skankIndex = 0;
         int snareIndex = 0;
         int hihatIndex = 0;
-        OverrideMap bassOverrides;
-        OverrideMap kickOverrides;
-        OverrideMap skankOverrides;
-        OverrideMap snareOverrides;
-        OverrideMap hihatOverrides;
+        OverrideSlots bassOverrides;
+        OverrideSlots kickOverrides;
+        OverrideSlots skankOverrides;
+        OverrideSlots snareOverrides;
+        OverrideSlots hihatOverrides;
         // Delay has no per-Global-Pattern index (its curve isn't
         // "recalled" like an instrument pattern is - see delayPattern's
         // comment), but its section OVERRIDE still varies per Global
         // Pattern exactly like every other instrument's, e.g. "this
         // breakdown section wants Feedback pinned higher."
-        OverrideMap delayOverrides;
+        OverrideSlots delayOverrides;
 
         void reset()
         {
             used = false;
             kickIndex = bassIndex = skankIndex = snareIndex = hihatIndex = 0;
-            bassOverrides.clear();
-            kickOverrides.clear();
-            skankOverrides.clear();
-            snareOverrides.clear();
-            hihatOverrides.clear();
-            delayOverrides.clear();
+            clearOverrides (bassOverrides);
+            clearOverrides (kickOverrides);
+            clearOverrides (skankOverrides);
+            clearOverrides (snareOverrides);
+            clearOverrides (hihatOverrides);
+            clearOverrides (delayOverrides);
         }
     };
     static constexpr int globalPatternBankSize = 16;
@@ -503,7 +537,56 @@ public:
         return freeSlot;
     }
 
+    // Copy/Paste - a general-purpose way to move one pattern's content
+    // into ANY other slot (not just the first empty one, like Make
+    // Unique), always operating on "the current pattern" on both ends,
+    // same mental model as every other current-pattern action in this
+    // app (Save/Make Unique/etc - see project_raw_dub_song_architecture
+    // memory). Workflow: select a source slot, Copy; select a
+    // destination slot, Paste - the clipboard itself is plain UI-
+    // adjacent scratch state, never saved to the project file, and
+    // persists across Global Pattern/instrument-pattern switches until
+    // overwritten by the next Copy, same as any normal clipboard.
+    // Paste OVERWRITES the destination slot's content in place - unlike
+    // Make Unique, it never changes which slot is selected, so no
+    // Global Pattern reference needs rewiring.
+    void copyCurrentKickPattern() { kickClipboard.copyFrom (kickPattern()); kickClipboardHasContent = true; }
+    void copyCurrentBassPattern() { bassClipboard.copyFrom (bassPattern()); bassClipboardHasContent = true; }
+    void copyCurrentSkankPattern() { skankClipboard.copyFrom (skankPatternSlot()); skankClipboardHasContent = true; }
+    void copyCurrentSnarePattern() { snareClipboard.copyFrom (snarePattern()); snareClipboardHasContent = true; }
+    void copyCurrentHiHatPattern() { hihatClipboard.copyFrom (hihatPattern()); hihatClipboardHasContent = true; }
+
+    bool hasKickClipboard() const { return kickClipboardHasContent; }
+    bool hasBassClipboard() const { return bassClipboardHasContent; }
+    bool hasSkankClipboard() const { return skankClipboardHasContent; }
+    bool hasSnareClipboard() const { return snareClipboardHasContent; }
+    bool hasHiHatClipboard() const { return hihatClipboardHasContent; }
+
+    // No-ops if nothing has been copied yet for this instrument - see
+    // hasXClipboard above, checked by the UI to grey out Paste until
+    // then rather than silently pasting an empty pattern.
+    void pasteToCurrentKickPattern()  { if (kickClipboardHasContent)  kickPattern().copyFrom (kickClipboard); }
+    void pasteToCurrentBassPattern()  { if (bassClipboardHasContent)  bassPattern().copyFrom (bassClipboard); }
+    void pasteToCurrentSkankPattern() { if (skankClipboardHasContent) skankPatternSlot().copyFrom (skankClipboard); }
+    void pasteToCurrentSnarePattern() { if (snareClipboardHasContent) snarePattern().copyFrom (snareClipboard); }
+    void pasteToCurrentHiHatPattern() { if (hihatClipboardHasContent) hihatPattern().copyFrom (hihatClipboard); }
+
 private:
+    // Copy/Paste clipboards - see the public methods above. Sized the
+    // same as a normal bank slot; content is meaningless until
+    // xClipboardHasContent is true (mirrors PointCurve/StepPattern's own
+    // "flat/empty is a valid default, not a special case" convention).
+    StepPattern kickClipboard { numSteps };
+    StepPattern bassClipboard { StepPattern::maxLength };
+    SkankPatternSlot skankClipboard { StepPattern::maxLength };
+    StepPattern snareClipboard { numSteps };
+    StepPattern hihatClipboard { numSteps };
+    bool kickClipboardHasContent = false;
+    bool bassClipboardHasContent = false;
+    bool skankClipboardHasContent = false;
+    bool snareClipboardHasContent = false;
+    bool hihatClipboardHasContent = false;
+
     enum class TransportCmd { None, Play, Stop };
 
     void advanceStep();

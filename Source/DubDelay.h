@@ -66,7 +66,20 @@ public:
     // buffer contents are different kinds of state, and some future
     // caller (e.g. a manual "clear delay" action) may want to reset one
     // without the other.
-    void clearBuffer();
+    //
+    // Only REQUESTS the clear - callers (AudioEngine::resetToDefaults,
+    // ProjectIO::load) run on the message thread, but buffer/writeIndex/
+    // toneState are read and written every sample by process() on the
+    // audio thread with no locking. Actually clearing here would be an
+    // unsynchronized cross-thread mutation of that state (a real data
+    // race, not hypothetical - see 2026-07-11 realtime-audio-safety
+    // fix); instead this just sets a flag that process() consumes at the
+    // start of its own next call, so the audio thread performs its own
+    // mutation, same pattern AudioEngine::play()/stop() already use for
+    // transport start/stop via pendingCommand. process() runs every
+    // block regardless of transport state, so the actual clear still
+    // lands within a few milliseconds - imperceptible for this purpose.
+    void clearBuffer() { clearRequested.store (true); }
 
     std::atomic<float> timeMs   { 350.0f };  // delay length, 10-1500ms - not tempo-synced, see class comment
     std::atomic<float> feedback { 0.4f };    // 0 - maxFeedback (capped well below 1.0, see maxFeedback)
@@ -87,5 +100,6 @@ private:
     std::vector<float> buffer;
     int writeIndex = 0;
     double toneState = 0.0; // one-pole lowpass filter state, lives inside the loop
+    std::atomic<bool> clearRequested { false }; // see clearBuffer()
 };
 }

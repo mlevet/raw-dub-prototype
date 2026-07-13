@@ -14,7 +14,10 @@ void KickSynth::resetToDefaults()
     punchMs.store (40.0f);
     decayMs.store (220.0f);
     drive.store (0.2f);
+    cutoffHz.store (8000.0f);
+    resonance.store (0.1f);
     volume.store (1.0f);
+    muted.store (false);
     delaySend.store (0.0f);
 }
 
@@ -43,6 +46,20 @@ void KickSynth::trigger (int semitoneOffset, float levelGain, const KickVoicingO
     float driveKnob = (overrides.drive >= 0.0f) ? overrides.drive : drive.load();
     driveAmt = (double) driveKnob;
     triggerGain = (double) levelGain;
+
+    float cutoffKnob = (overrides.cutoffHz >= 0.0f) ? overrides.cutoffHz : cutoffHz.load();
+    double cutoff = juce::jlimit (40.0, sampleRate * 0.45, (double) cutoffKnob);
+    float resonanceKnob = (overrides.resonance >= 0.0f) ? overrides.resonance : resonance.load();
+    double res = juce::jlimit (0.0, 0.95, (double) resonanceKnob);
+    svfF = 2.0 * std::sin (juce::MathConstants<double>::pi * cutoff / sampleRate);
+    // clamped well below the Chamberlin SVF's hard instability boundary
+    // (f=2) - see HiHatSynth::trigger's comment for the full mechanism.
+    svfF = juce::jmin (svfF, 1.9);
+    svfQ = 1.0 - res;
+    // reset every trigger - see class header comment on why (Kick
+    // restarts cleanly per hit, unlike Snare/HiHat's carry-over filter).
+    svfLow = 0.0;
+    svfBand = 0.0;
 }
 
 void KickSynth::renderAdd (float* out, int numSamples)
@@ -54,7 +71,7 @@ void KickSynth::renderAdd (float* out, int numSamples)
     // read once per block, not per sample - Volume is a real-time mixing
     // control (unlike the voicing params, which only take effect on the
     // next trigger), but per-sample atomic reads would be wasteful
-    const double vol = (double) volume.load();
+    const double vol = muted.load() ? 0.0 : (double) volume.load();
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -66,8 +83,21 @@ void KickSynth::renderAdd (float* out, int numSamples)
             phase -= 1.0;
 
         double s = std::sin (2.0 * juce::MathConstants<double>::pi * phase);
+
+        // lowpass over the raw oscillator, before the amplitude envelope
+        // - same ordering as SnareSynth (filter shapes the source, THEN
+        // the envelope shapes loudness), see class header comment.
+        double high = s - svfLow - svfQ * svfBand;
+        svfBand += svfF * high;
+        svfLow  += svfF * svfBand;
+        // self-heal instead of staying silent for the rest of this note
+        // if the filter ever diverges - see HiHatSynth::renderAdd's
+        // identical guard.
+        if (! std::isfinite (svfLow) || ! std::isfinite (svfBand))
+            svfLow = svfBand = 0.0;
+
         double ampEnv = std::exp (-t / decayTau);
-        double sample = s * ampEnv * triggerGain;
+        double sample = svfLow * ampEnv * triggerGain;
 
         if (driveAmt > 0.0001)
         {

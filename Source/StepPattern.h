@@ -2,13 +2,45 @@
 #include <JuceHeader.h>
 #include "StepLevel.h"
 #include "PointCurve.h"
+#include "ParamID.h"
 #include <vector>
 #include <atomic>
-#include <map>
+#include <array>
 
 namespace RawDub
 {
 constexpr int numSteps = 16; // steps shown per UI page, for every voice
+
+// One slot in StepPattern::curves, indexed directly by paramId - see
+// that member's own comment for why this is a fixed std::array and not
+// a std::map.
+struct CurveSlot
+{
+    CurveSlot() = default;
+
+    // std::atomic<bool> itself isn't movable, so this has to be spelled
+    // out explicitly (same reason PointCurve needs its own move
+    // constructor - see PointCurve.h) - lets std::array<CurveSlot, N>,
+    // and anything embedding it (StepPattern, then StepPattern's own
+    // containers like SkankPatternSlot), stay move-constructible so it
+    // can live in a std::vector (AudioEngine's pattern banks need
+    // reserve/emplace_back) - even though it's still not
+    // copy-constructible, same tradeoff every atomic-holding type here
+    // already makes.
+    CurveSlot (CurveSlot&& other) noexcept
+        : active (other.active.load()), curve (std::move (other.curve))
+    {
+    }
+    CurveSlot& operator= (CurveSlot&& other) noexcept
+    {
+        active.store (other.active.load());
+        curve = std::move (other.curve);
+        return *this;
+    }
+
+    std::atomic<bool> active { false };
+    PointCurve curve;
+};
 
 // Uniform per-step data for one voice: on/off, pitch, and level -
 // every voice gets all three, even if its synth or the UI doesn't
@@ -32,8 +64,32 @@ public:
             l.store ((int) StepLevel::Normal, std::memory_order_relaxed);
     }
 
-    void setActiveLength (int newLength) { activeLength = newLength; }
-    int getActiveLength() const { return activeLength; }
+    // activeLength is a std::atomic<int> (read every step by the audio
+    // thread, written from the UI thread - see setActiveLength/
+    // getActiveLength), which - like every atomic in this codebase -
+    // isn't copy/move-constructible on its own, so this has to be
+    // spelled out explicitly (same reason PointCurve/CurveSlot need
+    // their own). Needed so StepPattern (and anything embedding it, like
+    // SkankPatternSlot) stays move-constructible enough to live in a
+    // std::vector - AudioEngine's pattern banks need reserve/emplace_back.
+    StepPattern (StepPattern&& other) noexcept
+        : activeLength (other.activeLength.load (std::memory_order_relaxed)),
+          on (std::move (other.on)), levels (std::move (other.levels)), offsets (std::move (other.offsets)),
+          curves (std::move (other.curves))
+    {
+    }
+    StepPattern& operator= (StepPattern&& other) noexcept
+    {
+        activeLength.store (other.activeLength.load (std::memory_order_relaxed), std::memory_order_relaxed);
+        on = std::move (other.on);
+        levels = std::move (other.levels);
+        offsets = std::move (other.offsets);
+        curves = std::move (other.curves);
+        return *this;
+    }
+
+    void setActiveLength (int newLength) { activeLength.store (newLength, std::memory_order_relaxed); }
+    int getActiveLength() const { return activeLength.load (std::memory_order_relaxed); }
 
     void toggle (int step)
     {
@@ -62,7 +118,8 @@ public:
             l.store ((int) StepLevel::Normal, std::memory_order_relaxed);
         for (auto& o : offsets)
             o.store (0, std::memory_order_relaxed);
-        curves.clear();
+        for (auto& slot : curves)
+            slot.active.store (false);
     }
 
     void setLevel (int step, StepLevel level)
@@ -110,43 +167,61 @@ public:
     // can become curve-capable." Keyed by a plain int (cast from
     // whichever instrument's ParamID enum, e.g. BassParamID) rather than
     // a fixed field per parameter, so adding a new curve-capable
-    // parameter never requires touching StepPattern itself. Absence of
-    // an entry for a given id means "flat/no curve" - falls back to the
-    // instrument's base value (and section override, if active) exactly
-    // as before. An entry is only created the moment a curve is
-    // explicitly requested for that parameter on this pattern, seeded
-    // flat at the value it should represent when nothing has been drawn
-    // yet (mirrors PointCurve::resetToValue - "a fixed value is simply a
-    // flat curve").
-    bool hasCurve (int paramId) const { return curves.find (paramId) != curves.end(); }
+    // parameter never requires touching StepPattern itself. A fixed
+    // std::array<CurveSlot, maxParamsPerInstrument>, NOT a std::map -
+    // getOrCreateCurve/removeCurve are called from the message thread
+    // (title-click handlers in MainComponent) while findCurve is read
+    // from the audio thread on every step (AudioEngine::resolveParam); a
+    // map's insert/erase can rebalance its tree mid-read from another
+    // thread, which is undefined behaviour, not just unlikely (see
+    // 2026-07-11 realtime-audio-safety fix). A fixed array indexed
+    // directly by paramId never structurally mutates - "existence"
+    // becomes CurveSlot::active (itself atomic), toggled in place,
+    // exactly like every other cross-thread flag in this codebase.
+    // Inactive slot = "flat/no curve" - falls back to the instrument's
+    // base value (and section override, if active) exactly as before. A
+    // slot only becomes active the moment a curve is explicitly
+    // requested for that parameter on this pattern, seeded flat at the
+    // value it should represent when nothing has been drawn yet (mirrors
+    // PointCurve::resetToValue - "a fixed value is simply a flat curve").
+    // paramId is trusted/internal here (always a real enum value cast to
+    // int - see ParamID.h) - out-of-range ids from untrusted input (a
+    // hand-edited project file) must be rejected by the CALLER before
+    // reaching these, see ProjectIO.cpp's bounds checks; that's the
+    // actual system boundary, not this class.
+    bool hasCurve (int paramId) const { return curves[(size_t) paramId].active.load(); }
 
-    // For ProjectIO serialization - iterate every curve this pattern
-    // actually has (sparse, so usually few or none), not a fixed set.
-    const std::map<int, PointCurve>& getCurves() const { return curves; }
+    // For ProjectIO serialization - iterate every slot, skip inactive
+    // ones (usually few or none are active at all).
+    const std::array<CurveSlot, maxParamsPerInstrument>& getCurveSlots() const { return curves; }
 
     PointCurve* findCurve (int paramId)
     {
-        auto it = curves.find (paramId);
-        return it != curves.end() ? &it->second : nullptr;
+        auto& slot = curves[(size_t) paramId];
+        return slot.active.load() ? &slot.curve : nullptr;
     }
 
     const PointCurve* findCurve (int paramId) const
     {
-        auto it = curves.find (paramId);
-        return it != curves.end() ? &it->second : nullptr;
+        const auto& slot = curves[(size_t) paramId];
+        return slot.active.load() ? &slot.curve : nullptr;
     }
 
     PointCurve& getOrCreateCurve (int paramId, float initialNormalizedValue)
     {
-        auto it = curves.find (paramId);
-        if (it != curves.end())
-            return it->second;
-        auto result = curves.try_emplace (paramId);
-        result.first->second.resetToValue (initialNormalizedValue);
-        return result.first->second;
+        auto& slot = curves[(size_t) paramId];
+        if (! slot.active.load())
+        {
+            // content written BEFORE the flag that publishes it - so the
+            // audio thread never observes active==true for a curve that
+            // isn't fully seeded yet (see class comment above).
+            slot.curve.resetToValue (initialNormalizedValue);
+            slot.active.store (true);
+        }
+        return slot.curve;
     }
 
-    void removeCurve (int paramId) { curves.erase (paramId); }
+    void removeCurve (int paramId) { curves[(size_t) paramId].active.store (false); }
 
     // Vectors of atomics aren't copy-assignable via a plain `=` (same
     // reason PointCurve needs an explicit move constructor - see
@@ -154,7 +229,7 @@ public:
     // too, for "Make Unique" forking one pattern's content into another.
     void copyFrom (const StepPattern& other)
     {
-        activeLength = other.activeLength;
+        activeLength.store (other.activeLength.load (std::memory_order_relaxed), std::memory_order_relaxed);
         for (size_t i = 0; i < (size_t) maxLength; ++i)
         {
             on[i].store (other.on[i].load (std::memory_order_relaxed), std::memory_order_relaxed);
@@ -162,16 +237,18 @@ public:
             offsets[i].store (other.offsets[i].load (std::memory_order_relaxed), std::memory_order_relaxed);
         }
 
-        curves.clear();
-        for (const auto& [id, curve] : other.curves)
-            curves.try_emplace (id).first->second.copyFrom (curve);
+        for (size_t i = 0; i < curves.size(); ++i)
+        {
+            curves[i].active.store (other.curves[i].active.load());
+            curves[i].curve.copyFrom (other.curves[i].curve);
+        }
     }
 
 private:
-    int activeLength;
+    std::atomic<int> activeLength;
     std::vector<std::atomic<bool>> on;
     std::vector<std::atomic<int>> levels;
     std::vector<std::atomic<int>> offsets;
-    std::map<int, PointCurve> curves;
+    std::array<CurveSlot, maxParamsPerInstrument> curves;
 };
 }

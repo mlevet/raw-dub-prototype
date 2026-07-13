@@ -2,6 +2,19 @@
 
 namespace RawDub
 {
+// Shared fixed cap on how many distinct paramIds any ONE instrument's
+// enum below can hold - sizes StepPattern::curves and AudioEngine::
+// OverrideSlots (both fixed std::arrays indexed directly by paramId,
+// not std::maps - see the 2026-07-11 realtime-audio-safety fix: a
+// map's insert/erase can rebalance its tree while the audio thread
+// concurrently reads it, which is a real data race, not a
+// hypothetical one). Bass currently has the most params (12) - 16
+// leaves a little headroom for it to grow without needing to revisit
+// this. Every enum below ends with a Count sentinel + a static_assert
+// against this cap, so exceeding it fails at compile time instead of
+// silently truncating/aliasing at runtime.
+constexpr int maxParamsPerInstrument = 16;
+
 // Identifies a continuous, curve-capable parameter for pattern-level
 // curve storage (StepPattern::curves) - one enum per instrument, since
 // each instrument's pattern owns its own curves map, so IDs only need to
@@ -52,6 +65,7 @@ enum class DelayParamID
     // touched), sampled by the GLOBAL step counter over its own
     // adjustable Length, the same fixed-scale-loop model every
     // instrument's pattern already gives curves - see AudioEngine.h.
+    Count,
 };
 enum class BassParamID
 {
@@ -67,6 +81,7 @@ enum class BassParamID
     FilterEnvDecay,
     DriveTransientAmount,
     DelaySend,
+    Count,
 };
 
 enum class KickParamID
@@ -76,6 +91,15 @@ enum class KickParamID
     Decay,
     Drive,
     DelaySend,
+    // Cutoff/Resonance appended AFTER DelaySend, not grouped alongside
+    // Drive further up - inserting them earlier would renumber DelaySend
+    // and silently corrupt any existing saved project's Kick DelaySend
+    // curve/override (stored keyed by this enum's raw int value - see
+    // ProjectIO.cpp). New params always go at the end, right before
+    // Count, for exactly this reason.
+    Cutoff,
+    Resonance,
+    Count,
 };
 
 enum class SkankParamID
@@ -85,6 +109,7 @@ enum class SkankParamID
     Drive,
     DelaySend,
     SawMix,
+    Count,
 };
 
 enum class SnareParamID
@@ -96,6 +121,7 @@ enum class SnareParamID
     Decay,
     Drive,
     DelaySend,
+    Count,
 };
 
 enum class HiHatParamID
@@ -105,5 +131,13 @@ enum class HiHatParamID
     Decay,
     Drive,
     DelaySend,
+    Count,
 };
+
+static_assert ((int) DelayParamID::Count <= maxParamsPerInstrument, "DelayParamID exceeds maxParamsPerInstrument - bump the cap in this file");
+static_assert ((int) BassParamID::Count  <= maxParamsPerInstrument, "BassParamID exceeds maxParamsPerInstrument - bump the cap in this file");
+static_assert ((int) KickParamID::Count  <= maxParamsPerInstrument, "KickParamID exceeds maxParamsPerInstrument - bump the cap in this file");
+static_assert ((int) SkankParamID::Count <= maxParamsPerInstrument, "SkankParamID exceeds maxParamsPerInstrument - bump the cap in this file");
+static_assert ((int) SnareParamID::Count <= maxParamsPerInstrument, "SnareParamID exceeds maxParamsPerInstrument - bump the cap in this file");
+static_assert ((int) HiHatParamID::Count <= maxParamsPerInstrument, "HiHatParamID exceeds maxParamsPerInstrument - bump the cap in this file");
 }

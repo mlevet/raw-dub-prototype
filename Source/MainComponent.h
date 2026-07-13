@@ -189,7 +189,7 @@ private:
         // Cast from whichever instrument's own ParamID enum (BassParamID,
         // KickParamID, etc) at setup time - bare int from here on, since
         // it only ever needs to be unique within getPattern()'s own
-        // curves map / getOverrideMap()'s own override map, never
+        // curves map / getOverrideSlots()'s own override map, never
         // globally (see ParamID.h).
         int paramId = 0;
         juce::String baseName; // e.g. "Cutoff" - label text is derived from this plus curve state
@@ -212,12 +212,12 @@ private:
         // is current changes independently. Empty function = no
         // section-override mechanism for this row at all (none currently,
         // but kept optional rather than assumed).
-        std::function<RawDub::AudioEngine::OverrideMap& ()> getOverrideMap;
+        std::function<RawDub::AudioEngine::OverrideSlots& ()> getOverrideSlots;
     };
     void setupCurveableParam (CurveableParamRow& row, const juce::String& name, std::atomic<float>& baseParam,
                                double minV, double maxV, double step, int paramId, int ownerTab,
                                std::function<RawDub::StepPattern& ()> getPattern,
-                               std::function<RawDub::AudioEngine::OverrideMap& ()> getOverrideMap = {});
+                               std::function<RawDub::AudioEngine::OverrideSlots& ()> getOverrideSlots = {});
     bool rowOverrideActive (const CurveableParamRow& row) const;
     // Resyncs one row's title text/value-box colour/curve-editor
     // visibility to its instrument's current pattern state - called
@@ -319,9 +319,13 @@ private:
     // same paging mechanism as Bass.
     juce::TextButton kickTriggerButton { "Trigger" };
     juce::TextButton kickClearButton { "Clear" };
+    // performance mute, same black/white toggle language as
+    // delayBypassButton - silences this instrument's dry output AND its
+    // Delay Send both (see KickSynth::muted's own comment).
+    juce::TextButton kickMuteButton { "Mute" };
     std::array<RawDub::StepButton, RawDub::numSteps> kickStepButtons;
     juce::Label kickTitleLabel { {}, "Kick" };
-    std::array<CurveableParamRow, 5> kickCurveRows; // Tune, Punch, Decay, Drive, Delay Send
+    std::array<CurveableParamRow, 7> kickCurveRows; // Tune, Punch, Decay, Drive, Delay Send, Cutoff, Resonance
     std::array<ParamRow, 1> kickPlainRows; // Volume
     juce::Label kickLengthLabel { {}, "Length" };
     std::array<juce::TextButton, 4> kickLengthButtons;
@@ -344,10 +348,16 @@ private:
     // before this existed.
     juce::Label kickSharedLabel;
     juce::TextButton kickMakeUniqueButton { "Make Unique" };
+    // Copy/Paste - general-purpose "move this pattern's content to any
+    // slot," see AudioEngine::copyCurrentKickPattern's comment. Paste
+    // greyed out (disabled) until at least one Copy has happened.
+    juce::TextButton kickCopyButton { "Copy" };
+    juce::TextButton kickPasteButton { "Paste" };
 
     // Bass - same idea, length selectable 4/16/32/64.
     juce::TextButton bassTriggerButton { "Trigger" };
     juce::TextButton bassClearButton { "Clear" };
+    juce::TextButton bassMuteButton { "Mute" }; // see kickMuteButton's comment
     std::array<RawDub::StepButton, RawDub::numSteps> bassStepButtons;
     juce::Label bassTitleLabel { {}, "Bass" };
     // Every continuous Bass param except Volume/Delay Send (see
@@ -383,6 +393,8 @@ private:
     // "Make Unique" - see kickSharedLabel above for the full explanation
     juce::Label bassSharedLabel;
     juce::TextButton bassMakeUniqueButton { "Make Unique" };
+    juce::TextButton bassCopyButton { "Copy" };   // see kickCopyButton's comment
+    juce::TextButton bassPasteButton { "Paste" };
 
     // research switch, not permanent UI - see BassSynth::useAMMode.
     // Ratio deliberately discrete (not a slider) - only simple integer
@@ -418,6 +430,7 @@ private:
     // be sequenceable, not a manual performance.
     juce::TextButton skankTriggerButton { "Trigger" };
     juce::TextButton skankClearButton { "Clear" };
+    juce::TextButton skankMuteButton { "Mute" }; // see kickMuteButton's comment
     std::array<RawDub::StepButton, RawDub::numSteps> skankStepButtons;
     juce::Label skankTitleLabel { {}, "Skank" };
     // Now only: (a) the default a newly-activated step's chord quality
@@ -446,13 +459,22 @@ private:
     // "Make Unique" - see kickSharedLabel above for the full explanation
     juce::Label skankSharedLabel;
     juce::TextButton skankMakeUniqueButton { "Make Unique" };
+    juce::TextButton skankCopyButton { "Copy" };   // see kickCopyButton's comment
+    juce::TextButton skankPasteButton { "Paste" };
     void refreshPatternSharingIndicators();
+    // Enables/disables every instrument's Paste button based on whether
+    // that instrument's clipboard actually has content yet - called
+    // after every Copy, and once at startup/project-load so a fresh
+    // session (or one where nothing's been copied) doesn't offer a
+    // Paste that would silently write an empty pattern.
+    void refreshCopyPasteButtons();
 
     // Snare - noise + a small tonal body, one shared filter/envelope, see
     // SnareSynth.h. Same pattern-bank/paging mechanism as Kick - no
     // pitch (StepButton::hasPitch stays false), same as Kick.
     juce::TextButton snareTriggerButton { "Trigger" };
     juce::TextButton snareClearButton { "Clear" };
+    juce::TextButton snareMuteButton { "Mute" }; // see kickMuteButton's comment
     std::array<RawDub::StepButton, RawDub::numSteps> snareStepButtons;
     juce::Label snareTitleLabel { {}, "Snare" };
     std::array<CurveableParamRow, 7> snareCurveRows; // Tune, Noise Mix, Cutoff, Resonance, Decay, Drive, Delay Send
@@ -469,12 +491,15 @@ private:
     // "Make Unique" - see kickSharedLabel above for the full explanation
     juce::Label snareSharedLabel;
     juce::TextButton snareMakeUniqueButton { "Make Unique" };
+    juce::TextButton snareCopyButton { "Copy" };   // see kickCopyButton's comment
+    juce::TextButton snarePasteButton { "Paste" };
 
     // Hi-Hat (closed) - noise + filter + envelope, even simpler than
     // Snare (no tonal body) - see HiHatSynth.h. Same pattern-bank/paging
     // mechanism as Kick.
     juce::TextButton hihatTriggerButton { "Trigger" };
     juce::TextButton hihatClearButton { "Clear" };
+    juce::TextButton hihatMuteButton { "Mute" }; // see kickMuteButton's comment
     std::array<RawDub::StepButton, RawDub::numSteps> hihatStepButtons;
     juce::Label hihatTitleLabel { {}, "Hi-Hat" };
     std::array<CurveableParamRow, 5> hihatCurveRows; // Cutoff, Resonance, Decay, Drive, Delay Send
@@ -490,6 +515,8 @@ private:
 
     juce::Label hihatSharedLabel;
     juce::TextButton hihatMakeUniqueButton { "Make Unique" };
+    juce::TextButton hihatCopyButton { "Copy" };   // see kickCopyButton's comment
+    juce::TextButton hihatPasteButton { "Paste" };
 
     // Delay - a send effect on the whole mix, not a sequenced instrument
     // (see DubDelay.h) - no step grid, no pattern bank (see

@@ -40,6 +40,9 @@ public:
     std::atomic<float> decayMs   { 150.0f }; // single amplitude envelope, body and noise together
     std::atomic<float> drive     { 0.1f };   // saturation amount, applied after the filter
     std::atomic<float> volume    { 0.8f };   // basic level balancing against the other voices, 0-1
+    // Mute - see KickSynth.h's comment for the full reasoning (same
+    // category as Volume, silences dry output AND Delay Send both).
+    std::atomic<bool> muted { false };
     // Instrument-level send to DubDelay - same convention as Kick/Bass/
     // Skank's delaySend (see those for the full reasoning). Off by
     // default.

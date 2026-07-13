@@ -19,6 +19,7 @@ void BassSynth::resetToDefaults()
     amRatio.store (1.0f);
     amDepth.store (0.8f);
     volume.store (1.0f);
+    muted.store (false);
     pitchEnvAmount.store (0.5f);
     pitchEnvDecayMs.store (100.0f);
     filterEnvAmount.store (300.0f);
@@ -106,7 +107,7 @@ void BassSynth::renderAdd (float* out, int numSamples)
     // read once per block, not per sample - Volume is a real-time mixing
     // control (unlike the voicing params, which only take effect on the
     // next trigger via applyTrigger's snapshots)
-    const double vol = (double) volume.load();
+    const double vol = muted.load() ? 0.0 : (double) volume.load();
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -191,10 +192,25 @@ void BassSynth::renderAdd (float* out, int numSamples)
         double filterEnvHz = filterEnvAmountSnapshot * std::exp (-t / filterEnvDecaySecondsSnapshot);
         double cutoffEffective = juce::jlimit (20.0, sampleRate * 0.45, baseCutoffSnapshot + filterEnvHz);
         svfF = 2.0 * std::sin (juce::MathConstants<double>::pi * cutoffEffective / sampleRate);
+        // Clamped well below the Chamberlin SVF's hard instability
+        // boundary (f=2) - see HiHatSynth::trigger's comment for the
+        // full mechanism. Bass resets svfLow/svfBand on every trigger
+        // (unlike Snare/HiHat) so a divergence here can't lock up
+        // future notes, but it would still blow up audibly for the
+        // rest of the current note - not reachable with today's
+        // Cutoff/Filter-Envelope ranges, but cheap insurance against it
+        // becoming reachable later.
+        svfF = juce::jmin (svfF, 1.9);
 
         double high = voiced - svfLow - svfQ * svfBand;
         svfBand += svfF * high;
         svfLow  += svfF * svfBand;
+
+        // self-heal instead of blowing up for the rest of this note if
+        // the filter ever DOES diverge - see HiHatSynth::renderAdd's
+        // identical guard.
+        if (! std::isfinite (svfLow) || ! std::isfinite (svfBand))
+            svfLow = svfBand = 0.0;
 
         if (choking)
         {

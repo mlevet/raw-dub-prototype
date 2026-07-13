@@ -16,6 +16,7 @@ void SkankSynth::resetToDefaults()
     drive.store (0.3f);
     minorChord.store (false);
     volume.store (1.0f);
+    muted.store (false);
     delaySend.store (0.0f);
 }
 
@@ -51,7 +52,7 @@ void SkankSynth::renderAdd (float* out, int numSamples)
         return;
 
     const double dt = 1.0 / sampleRate;
-    const double vol = (double) volume.load();
+    const double vol = muted.load() ? 0.0 : (double) volume.load();
 
     for (int i = 0; i < numSamples; ++i)
     {

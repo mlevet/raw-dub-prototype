@@ -27,16 +27,18 @@ void DubDelay::resetToDefaults()
     bypass.store (false);
 }
 
-void DubDelay::clearBuffer()
-{
-    std::fill (buffer.begin(), buffer.end(), 0.0f);
-    writeIndex = 0;
-    toneState = 0.0;
-}
-
 void DubDelay::process (float* mixOut, const float* sendInput, int numSamples,
                          float feedbackAmt, float toneCutoffHz, float driveAmt, float wetAmt)
 {
+    // audio-thread-owned consumption of a message-thread request - see
+    // clearBuffer()'s comment in DubDelay.h.
+    if (clearRequested.exchange (false))
+    {
+        std::fill (buffer.begin(), buffer.end(), 0.0f);
+        writeIndex = 0;
+        toneState = 0.0;
+    }
+
     if (buffer.empty() || bypass.load())
         return;
 

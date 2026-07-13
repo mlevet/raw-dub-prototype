@@ -83,6 +83,8 @@ KickVoicingOverrides resolveKickVoicingOverrides (const StepPattern& pattern, co
     overrides.punchMs = resolve (pattern, KickParamID::Punch, stepFraction, 5.0f,  120.0f, AE::findOverride (gp.kickOverrides, (int) KickParamID::Punch));
     overrides.decayMs = resolve (pattern, KickParamID::Decay, stepFraction, 50.0f, 800.0f, AE::findOverride (gp.kickOverrides, (int) KickParamID::Decay));
     overrides.drive   = resolve (pattern, KickParamID::Drive, stepFraction, 0.0f,  1.0f,   AE::findOverride (gp.kickOverrides, (int) KickParamID::Drive));
+    overrides.cutoffHz  = resolve (pattern, KickParamID::Cutoff,    stepFraction, 40.0f, 10000.0f, AE::findOverride (gp.kickOverrides, (int) KickParamID::Cutoff));
+    overrides.resonance = resolve (pattern, KickParamID::Resonance, stepFraction, 0.0f,  0.95f,    AE::findOverride (gp.kickOverrides, (int) KickParamID::Resonance));
     return overrides;
 }
 
@@ -138,7 +140,7 @@ AudioEngine::AudioEngine()
     }
 }
 
-void AudioEngine::prepare (double newSampleRate, int)
+void AudioEngine::prepare (double newSampleRate, int blockSizeHint)
 {
     sampleRate = newSampleRate;
     kick.prepare (sampleRate);
@@ -147,6 +149,21 @@ void AudioEngine::prepare (double newSampleRate, int)
     snare.prepare (sampleRate);
     hihat.prepare (sampleRate);
     delay.prepare (sampleRate);
+
+    // Pre-size the scratch buffers here, on the message thread, before
+    // playback starts - renderInstrumentsAndDelay's own lazy-grow path
+    // still exists as a fallback (JUCE doesn't guarantee every callback
+    // matches blockSizeHint), but the common case should never allocate
+    // on the audio thread. Some headroom (2x) absorbs the occasional
+    // larger-than-announced callback some hosts/devices issue without
+    // ever falling back.
+    int scratchSize = juce::jmax (blockSizeHint, 512) * 2;
+    kickScratch.assign ((size_t) scratchSize, 0.0f);
+    bassScratch.assign ((size_t) scratchSize, 0.0f);
+    skankScratch.assign ((size_t) scratchSize, 0.0f);
+    snareScratch.assign ((size_t) scratchSize, 0.0f);
+    hihatScratch.assign ((size_t) scratchSize, 0.0f);
+    sendScratch.assign ((size_t) scratchSize, 0.0f);
 }
 
 void AudioEngine::play() { pendingCommand.store (TransportCmd::Play); }
@@ -341,8 +358,12 @@ void AudioEngine::resolveDelayParams (float& feedbackOut, float& toneOut, float&
 
 void AudioEngine::renderInstrumentsAndDelay (float* out, int numSamples)
 {
-    // lazily sized to whatever numSamples turns out to be - JUCE doesn't
-    // guarantee every callback matches the size announced in prepare()
+    // Fallback only - prepare() already pre-sizes these with headroom on
+    // the message thread (see its own comment), so this should rarely if
+    // ever trigger in practice. Kept because JUCE doesn't strictly
+    // guarantee every callback matches the size announced up front, and
+    // silently corrupting memory on the rare callback that's bigger
+    // would be worse than an occasional audio-thread allocation.
     if ((int) kickScratch.size() < numSamples)
     {
         kickScratch.assign ((size_t) numSamples, 0.0f);

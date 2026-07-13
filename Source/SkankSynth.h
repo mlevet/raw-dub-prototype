@@ -56,6 +56,9 @@ public:
     std::atomic<float> drive   { 0.3f };   // tanh saturation, same shape as Kick/BassSynth
     std::atomic<bool>  minorChord { false }; // false = major triad, true = minor triad
     std::atomic<float> volume  { 1.0f };    // basic level balancing against Kick/Bass, 0-1, applied before the master limiter
+    // Mute - see KickSynth.h's comment for the full reasoning (same
+    // category as Volume, silences dry output AND Delay Send both).
+    std::atomic<bool> muted { false };
     // Instrument-level send to DubDelay - "which instruments feed the
     // delay," resolved once per instrument, not per-step/per-pattern
     // yet (see AudioEngine::renderNextBlock and DELAY_FEEDBACK_LOOP_

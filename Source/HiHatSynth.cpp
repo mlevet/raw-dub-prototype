@@ -15,6 +15,7 @@ void HiHatSynth::resetToDefaults()
     decayMs.store (60.0f);
     drive.store (0.1f);
     volume.store (0.7f);
+    muted.store (false);
     delaySend.store (0.0f);
 }
 
@@ -43,6 +44,21 @@ void HiHatSynth::trigger (float levelGain, const HiHatVoicingOverrides& override
     float resonanceKnob = (overrides.resonance >= 0.0f) ? overrides.resonance : resonance.load();
     double res = juce::jlimit (0.0, 0.95, (double) resonanceKnob);
     svfF = 2.0 * std::sin (juce::MathConstants<double>::pi * cutoff / sampleRate);
+    // The Chamberlin SVF is only unconditionally stable (for any
+    // resonance) up to f = sqrt(2), reached at cutoff = sampleRate/4
+    // (~11025Hz @ 44.1kHz) - past that, high cutoff combined with high
+    // resonance (low svfQ below) can make svfLow/svfBand diverge to
+    // Inf, which decays into NaN within a few samples. Since filter
+    // STATE carries over between hits (see comment below), an
+    // uncaught NaN here silences every future hit until the app
+    // restarts - this is what a Cutoff above ~10-11kHz was doing.
+    // Clamped to 1.9, not all the way to sqrt(2) (~1.41) - leaves the
+    // top of the Cutoff slider still audibly brighter than the fully
+    // conservative bound, while staying well clear of the hard f=2
+    // instability boundary. See renderAdd's NaN guard for the
+    // belt-and-braces recovery in case some other combination still
+    // gets through.
+    svfF = juce::jmin (svfF, 1.9);
     svfQ = 1.0 - res;
     // filter state carries over between hits, same reasoning as
     // SnareSynth::trigger's comment on not resetting svfLow/svfBand
@@ -54,7 +70,7 @@ void HiHatSynth::renderAdd (float* out, int numSamples)
         return;
 
     const double dt = 1.0 / sampleRate;
-    const double vol = (double) volume.load();
+    const double vol = muted.load() ? 0.0 : (double) volume.load();
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -63,6 +79,13 @@ void HiHatSynth::renderAdd (float* out, int numSamples)
         double high = noise - svfLow - svfQ * svfBand;
         svfBand += svfF * high;
         svfLow  += svfF * svfBand;
+
+        // self-heal instead of staying silent forever if the filter
+        // ever DOES diverge - belt-and-braces alongside trigger()'s
+        // svfF clamp, since state persisting across hits means an
+        // uncaught NaN here would otherwise never recover on its own.
+        if (! std::isfinite (svfLow) || ! std::isfinite (svfBand))
+            svfLow = svfBand = 0.0;
 
         double ampEnv = std::exp (-t / decayTau);
         double sample = high * ampEnv * triggerGain;

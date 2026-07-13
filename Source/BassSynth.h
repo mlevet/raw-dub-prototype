@@ -91,6 +91,9 @@ public:
     std::atomic<float> amDepth { 0.8f }; // AM mode only, 0-1, safe at any value
 
     std::atomic<float> volume { 1.0f }; // basic level balancing against Kick, 0-1, applied before the master limiter
+    // Mute - see KickSynth.h's comment for the full reasoning (same
+    // category as Volume, silences dry output AND Delay Send both).
+    std::atomic<bool> muted { false };
     // Instrument-level send to DubDelay - "which instruments feed the
     // delay," resolved once per instrument, not per-step/per-pattern
     // yet (see AudioEngine::renderNextBlock and DELAY_FEEDBACK_LOOP_

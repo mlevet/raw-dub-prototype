@@ -35,6 +35,9 @@ public:
     std::atomic<float> decayMs   { 60.0f };   // single amplitude envelope - short by default, a closed hat's defining trait
     std::atomic<float> drive     { 0.1f };    // saturation amount, applied after the filter
     std::atomic<float> volume    { 0.7f };    // basic level balancing against the other voices, 0-1
+    // Mute - see KickSynth.h's comment for the full reasoning (same
+    // category as Volume, silences dry output AND Delay Send both).
+    std::atomic<bool> muted { false };
     // Instrument-level send to DubDelay - same convention as the other
     // three voices' delaySend. Off by default.
     std::atomic<float> delaySend { 0.0f };

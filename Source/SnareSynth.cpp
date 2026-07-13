@@ -17,6 +17,7 @@ void SnareSynth::resetToDefaults()
     decayMs.store (150.0f);
     drive.store (0.1f);
     volume.store (0.8f);
+    muted.store (false);
     delaySend.store (0.0f);
 }
 
@@ -50,6 +51,13 @@ void SnareSynth::trigger (float levelGain, const SnareVoicingOverrides& override
     float resonanceKnob = (overrides.resonance >= 0.0f) ? overrides.resonance : resonance.load();
     double res = juce::jlimit (0.0, 0.95, (double) resonanceKnob);
     svfF = 2.0 * std::sin (juce::MathConstants<double>::pi * cutoff / sampleRate);
+    // Clamped well below the Chamberlin SVF's hard instability boundary
+    // (f=2) - see HiHatSynth::trigger's comment for the full mechanism
+    // (this filter shares the same core loop and the same "state
+    // persists across hits" design, so the same divergence-never-
+    // recovers risk applies here too, even though Snare's own Cutoff
+    // range tops out well short of where it's likely to bite).
+    svfF = juce::jmin (svfF, 1.9);
     svfQ = 1.0 - res;
     // filter STATE (svfLow/svfBand) does NOT reset on trigger - a fast
     // retrigger inherits whatever resonant ringing is already there, same
@@ -66,7 +74,7 @@ void SnareSynth::renderAdd (float* out, int numSamples)
         return;
 
     const double dt = 1.0 / sampleRate;
-    const double vol = (double) volume.load();
+    const double vol = muted.load() ? 0.0 : (double) volume.load();
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -80,6 +88,11 @@ void SnareSynth::renderAdd (float* out, int numSamples)
         double high = raw - svfLow - svfQ * svfBand;
         svfBand += svfF * high;
         svfLow  += svfF * svfBand;
+
+        // self-heal instead of staying silent forever if the filter
+        // ever DOES diverge - see HiHatSynth::renderAdd's identical guard.
+        if (! std::isfinite (svfLow) || ! std::isfinite (svfBand))
+            svfLow = svfBand = 0.0;
 
         double ampEnv = std::exp (-t / decayTau);
         double sample = svfLow * ampEnv * triggerGain;

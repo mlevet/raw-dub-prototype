@@ -6,8 +6,8 @@ namespace
 {
 juce::var curveToVar (const PointCurve& curve);
 void curveFromVar (const juce::var& v, PointCurve& curve);
-juce::var overrideMapToVar (const AudioEngine::OverrideMap& map);
-void overrideMapFromVar (const juce::var& v, AudioEngine::OverrideMap& map);
+juce::var overrideMapToVar (const AudioEngine::OverrideSlots& slots);
+void overrideMapFromVar (const juce::var& v, AudioEngine::OverrideSlots& slots);
 
 juce::var patternToVar (const StepPattern& pattern)
 {
@@ -26,16 +26,26 @@ juce::var patternToVar (const StepPattern& pattern)
     obj->setProperty ("offsets", offsetArr);
 
     // Sparse, generic per-parameter curves (see StepPattern::curves) -
-    // "any continuous parameter can become curve-capable," so this is a
-    // map keyed by paramId, not a fixed field per parameter. Usually
-    // empty or small - only params someone actually requested a curve
-    // for are present at all.
-    if (! pattern.getCurves().empty())
+    // "any continuous parameter can become curve-capable," so this is
+    // keyed by paramId (a fixed array indexed directly by it, not a
+    // fixed field per parameter - see StepPattern.h). Usually empty or
+    // small - only params someone actually requested a curve for are
+    // active at all.
     {
-        auto* curvesObj = new juce::DynamicObject();
-        for (const auto& [id, curve] : pattern.getCurves())
-            curvesObj->setProperty (juce::String (id), curveToVar (curve));
-        obj->setProperty ("curves", juce::var (curvesObj));
+        const auto& slots = pattern.getCurveSlots();
+        bool anyActive = false;
+        for (const auto& slot : slots)
+            if (slot.active.load())
+                { anyActive = true; break; }
+
+        if (anyActive)
+        {
+            auto* curvesObj = new juce::DynamicObject();
+            for (int id = 0; id < (int) slots.size(); ++id)
+                if (slots[(size_t) id].active.load())
+                    curvesObj->setProperty (juce::String (id), curveToVar (slots[(size_t) id].curve));
+            obj->setProperty ("curves", juce::var (curvesObj));
+        }
     }
 
     return juce::var (obj);
@@ -73,6 +83,13 @@ void patternFromVar (const juce::var& v, StepPattern& pattern)
         for (const auto& prop : curvesObj->getProperties())
         {
             int paramId = prop.name.toString().getIntValue();
+            // paramId comes from a JSON key, i.e. untrusted input (a
+            // hand-edited or future-version project file) - StepPattern::
+            // curves is now a fixed array, so an out-of-range id must be
+            // rejected HERE, at the actual system boundary, rather than
+            // trusted through to an out-of-bounds array access.
+            if (paramId < 0 || paramId >= maxParamsPerInstrument)
+                continue;
             auto& curve = pattern.getOrCreateCurve (paramId, 0.5f);
             curveFromVar (prop.value, curve);
         }
@@ -135,16 +152,23 @@ void migrateLegacySawMixCurve (const juce::var& slotVar, StepPattern& pattern)
 }
 
 // Sparse per-instrument section-override storage (see AudioEngine::
-// OverrideMap) - nested object keyed by paramId-as-string, same "absent
-// entry = default/inactive" convention patternToVar already uses for
-// StepPattern::curves. Only entries someone actually touched exist at
-// all, so an untouched Global Pattern's override maps serialize as
-// empty objects, not 30-ish always-present zeroed fields.
-juce::var overrideMapToVar (const AudioEngine::OverrideMap& map)
+// OverrideSlots, a fixed array indexed by paramId, not a map) - nested
+// object keyed by paramId-as-string, same "absent entry = default/
+// inactive" convention patternToVar already uses for StepPattern::
+// curves. Only slots someone actually touched (see ParamOverride::
+// everTouched) are serialized at all, so an untouched Global Pattern's
+// overrides serialize as empty objects, not 16-ish always-present
+// zeroed fields per instrument. everTouched (not active) is
+// deliberately the sparseness check here - a toggled-off-but-configured
+// override must still round-trip (see ParamOverride's own comment).
+juce::var overrideMapToVar (const AudioEngine::OverrideSlots& slots)
 {
     auto* obj = new juce::DynamicObject();
-    for (const auto& [id, ov] : map)
+    for (int id = 0; id < (int) slots.size(); ++id)
     {
+        const auto& ov = slots[(size_t) id];
+        if (! ov.everTouched.load())
+            continue;
         auto* entry = new juce::DynamicObject();
         entry->setProperty ("active", ov.active.load());
         entry->setProperty ("value", (double) ov.value.load());
@@ -155,9 +179,13 @@ juce::var overrideMapToVar (const AudioEngine::OverrideMap& map)
     return juce::var (obj);
 }
 
-void overrideMapFromVar (const juce::var& v, AudioEngine::OverrideMap& map)
+void overrideMapFromVar (const juce::var& v, AudioEngine::OverrideSlots& slots)
 {
-    map.clear();
+    // reset every slot first - a key absent from v (legacy save, or a
+    // slot simply never touched) must end up fully default, same as an
+    // absent std::map entry always was.
+    AudioEngine::clearOverrides (slots);
+
     auto* obj = v.getDynamicObject();
     if (obj == nullptr)
         return;
@@ -165,7 +193,14 @@ void overrideMapFromVar (const juce::var& v, AudioEngine::OverrideMap& map)
     for (const auto& prop : obj->getProperties())
     {
         int paramId = prop.name.toString().getIntValue();
-        auto& ov = map[paramId];
+        // paramId comes from a JSON key, i.e. untrusted input - see
+        // patternFromVar's identical bounds check for why this must be
+        // rejected here rather than trusted through to an out-of-bounds
+        // array access.
+        if (paramId < 0 || paramId >= maxParamsPerInstrument)
+            continue;
+        auto& ov = slots[(size_t) paramId];
+        ov.everTouched.store (true);
         ov.active.store ((bool) prop.value.getProperty ("active", false));
         ov.value.store ((float) (double) prop.value.getProperty ("value", 0.0));
         ov.hasCurve.store ((bool) prop.value.getProperty ("hasCurve", false));
@@ -268,7 +303,10 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     kickParams->setProperty ("punch", (double) engine.kick.punchMs.load());
     kickParams->setProperty ("decay", (double) engine.kick.decayMs.load());
     kickParams->setProperty ("drive", (double) engine.kick.drive.load());
+    kickParams->setProperty ("cutoff", (double) engine.kick.cutoffHz.load());
+    kickParams->setProperty ("resonance", (double) engine.kick.resonance.load());
     kickParams->setProperty ("volume", (double) engine.kick.volume.load());
+    kickParams->setProperty ("muted", engine.kick.muted.load());
     kickParams->setProperty ("delaySend", (double) engine.kick.delaySend.load());
 
     auto* kickObj = new juce::DynamicObject();
@@ -284,6 +322,7 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     bassParams->setProperty ("resonance", (double) engine.bass.resonance.load());
     bassParams->setProperty ("length",    (double) engine.bass.decayMs.load());
     bassParams->setProperty ("volume",    (double) engine.bass.volume.load());
+    bassParams->setProperty ("muted", engine.bass.muted.load());
     bassParams->setProperty ("delaySend", (double) engine.bass.delaySend.load());
     bassParams->setProperty ("useAM",     engine.bass.useAMMode.load());
     bassParams->setProperty ("amRatio",   (double) engine.bass.amRatio.load());
@@ -307,6 +346,7 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     skankParams->setProperty ("drive",  (double) engine.skank.drive.load());
     skankParams->setProperty ("minor",  engine.skank.minorChord.load());
     skankParams->setProperty ("volume", (double) engine.skank.volume.load());
+    skankParams->setProperty ("muted", engine.skank.muted.load());
     skankParams->setProperty ("delaySend", (double) engine.skank.delaySend.load());
 
     auto* skankObj = new juce::DynamicObject();
@@ -323,6 +363,7 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     snareParams->setProperty ("decay",    (double) engine.snare.decayMs.load());
     snareParams->setProperty ("drive",    (double) engine.snare.drive.load());
     snareParams->setProperty ("volume",   (double) engine.snare.volume.load());
+    snareParams->setProperty ("muted", engine.snare.muted.load());
     snareParams->setProperty ("delaySend",(double) engine.snare.delaySend.load());
 
     auto* snareObj = new juce::DynamicObject();
@@ -337,6 +378,7 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     hihatParams->setProperty ("decay",    (double) engine.hihat.decayMs.load());
     hihatParams->setProperty ("drive",    (double) engine.hihat.drive.load());
     hihatParams->setProperty ("volume",   (double) engine.hihat.volume.load());
+    hihatParams->setProperty ("muted", engine.hihat.muted.load());
     hihatParams->setProperty ("delaySend",(double) engine.hihat.delaySend.load());
 
     auto* hihatObj = new juce::DynamicObject();
@@ -347,8 +389,8 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
 
     // Global Patterns - see project_raw_dub_song_architecture memory.
     // No musical data, just five saved indices per slot, plus optional
-    // section-level voicing overrides (see AudioEngine::OverrideMap -
-    // one sparse map per instrument, covering every curve/override-
+    // section-level voicing overrides (see AudioEngine::OverrideSlots -
+    // one sparse array per instrument, covering every curve/override-
     // capable param on it now, not just Bass Drive/Cutoff/Resonance and
     // Skank Decay). Overrides are independent of "used" (edited through
     // their own controls, not created by Save), so they serialize
@@ -423,7 +465,10 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         engine.kick.punchMs.store ((float) (double) p.getProperty ("punch", (double) engine.kick.punchMs.load()));
         engine.kick.decayMs.store ((float) (double) p.getProperty ("decay", (double) engine.kick.decayMs.load()));
         engine.kick.drive.store   ((float) (double) p.getProperty ("drive", (double) engine.kick.drive.load()));
+        engine.kick.cutoffHz.store  ((float) (double) p.getProperty ("cutoff", (double) engine.kick.cutoffHz.load()));
+        engine.kick.resonance.store ((float) (double) p.getProperty ("resonance", (double) engine.kick.resonance.load()));
         engine.kick.volume.store  ((float) (double) p.getProperty ("volume", (double) engine.kick.volume.load()));
+        engine.kick.muted.store  ((bool) p.getProperty ("muted", engine.kick.muted.load()));
         engine.kick.delaySend.store ((float) (double) p.getProperty ("delaySend", (double) engine.kick.delaySend.load()));
 
         auto* bankArr = kickVar.getProperty ("patternBank", juce::var()).getArray();
@@ -451,6 +496,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         engine.bass.resonance.store ((float) (double) p.getProperty ("resonance", (double) engine.bass.resonance.load()));
         engine.bass.decayMs.store   ((float) (double) p.getProperty ("length",    (double) engine.bass.decayMs.load()));
         engine.bass.volume.store   ((float) (double) p.getProperty ("volume",    (double) engine.bass.volume.load()));
+        engine.bass.muted.store   ((bool) p.getProperty ("muted", engine.bass.muted.load()));
         engine.bass.delaySend.store ((float) (double) p.getProperty ("delaySend", (double) engine.bass.delaySend.load()));
         engine.bass.useAMMode.store ((bool) p.getProperty ("useAM", engine.bass.useAMMode.load()));
         engine.bass.amRatio.store  ((float) (double) p.getProperty ("amRatio",   (double) engine.bass.amRatio.load()));
@@ -485,6 +531,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         engine.skank.drive.store     ((float) (double) p.getProperty ("drive",  (double) engine.skank.drive.load()));
         engine.skank.minorChord.store ((bool) p.getProperty ("minor", engine.skank.minorChord.load()));
         engine.skank.volume.store    ((float) (double) p.getProperty ("volume", (double) engine.skank.volume.load()));
+        engine.skank.muted.store    ((bool) p.getProperty ("muted", engine.skank.muted.load()));
         engine.skank.delaySend.store ((float) (double) p.getProperty ("delaySend", (double) engine.skank.delaySend.load()));
 
         auto* bankArr = skankVar.getProperty ("patternBank", juce::var()).getArray();
@@ -526,6 +573,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         engine.snare.decayMs.store   ((float) (double) p.getProperty ("decay",     (double) engine.snare.decayMs.load()));
         engine.snare.drive.store     ((float) (double) p.getProperty ("drive",     (double) engine.snare.drive.load()));
         engine.snare.volume.store    ((float) (double) p.getProperty ("volume",    (double) engine.snare.volume.load()));
+        engine.snare.muted.store    ((bool) p.getProperty ("muted", engine.snare.muted.load()));
         engine.snare.delaySend.store ((float) (double) p.getProperty ("delaySend", (double) engine.snare.delaySend.load()));
 
         auto* bankArr = snareVar.getProperty ("patternBank", juce::var()).getArray();
@@ -546,6 +594,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         engine.hihat.decayMs.store   ((float) (double) p.getProperty ("decay",     (double) engine.hihat.decayMs.load()));
         engine.hihat.drive.store     ((float) (double) p.getProperty ("drive",     (double) engine.hihat.drive.load()));
         engine.hihat.volume.store    ((float) (double) p.getProperty ("volume",    (double) engine.hihat.volume.load()));
+        engine.hihat.muted.store    ((bool) p.getProperty ("muted", engine.hihat.muted.load()));
         engine.hihat.delaySend.store ((float) (double) p.getProperty ("delaySend", (double) engine.hihat.delaySend.load()));
 
         auto* bankArr = hihatVar.getProperty ("patternBank", juce::var()).getArray();
