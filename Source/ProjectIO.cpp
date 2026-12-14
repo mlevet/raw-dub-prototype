@@ -238,16 +238,32 @@ const std::pair<const char*, std::atomic<float> DrumLayers::*> layerParamKeys[] 
     { "synthLevel", &DrumLayers::synthLevel }, { "bits", &DrumLayers::bits }, { "crush", &DrumLayers::crushHz },
 };
 
+void saveSampleRef (juce::DynamicObject* obj, const juce::String& path, const juce::File& projectFile)
+{
+    if (path.isEmpty())
+        return;
+    obj->setProperty ("sample", path);
+    obj->setProperty ("sampleRel", juce::File (path).getRelativePathFrom (projectFile.getParentDirectory()));
+}
+
+// the file to load for a saved "sample"/"sampleRel" pair, or File() if the
+// project has none
+juce::File sampleRefFile (const juce::var& obj, const juce::File& projectFile)
+{
+    auto path = obj.getProperty ("sample", juce::String()).toString();
+    if (path.isEmpty())
+        return {};
+    auto relative = projectFile.getParentDirectory().getChildFile (obj.getProperty ("sampleRel", juce::String()).toString());
+    bool useRelative = obj.hasProperty ("sampleRel") && (relative.existsAsFile() || relative.isDirectory());
+    return useRelative ? relative : juce::File (path);
+}
+
 void saveLayers (juce::DynamicObject* params, juce::DynamicObject* obj, DrumLayers& layers, const juce::File& projectFile)
 {
     if (params != nullptr)
         for (const auto& [key, member] : layerParamKeys)
             params->setProperty (key, (double) (layers.*member).load());
-    if (layers.samplePath.isNotEmpty())
-    {
-        obj->setProperty ("sample", layers.samplePath);
-        obj->setProperty ("sampleRel", juce::File (layers.samplePath).getRelativePathFrom (projectFile.getParentDirectory()));
-    }
+    saveSampleRef (obj, layers.samplePath, projectFile);
 }
 
 void loadLayers (const juce::var& params, const juce::var& obj, DrumLayers& layers, SampleStore& store, const juce::File& projectFile, bool withParams)
@@ -256,15 +272,11 @@ void loadLayers (const juce::var& params, const juce::var& obj, DrumLayers& laye
         for (const auto& [key, member] : layerParamKeys)
             (layers.*member).store ((float) (double) params.getProperty (key, (double) (layers.*member).load()));
 
-    auto path = obj.getProperty ("sample", juce::String()).toString();
-    if (path.isEmpty())
-    {
+    auto file = sampleRefFile (obj, projectFile);
+    if (file == juce::File())
         layers.clearSample(); // this project has none - don't keep the previous project's
-        return;
-    }
-    auto relative = projectFile.getParentDirectory().getChildFile (obj.getProperty ("sampleRel", juce::String()).toString());
-    bool useRelative = obj.hasProperty ("sampleRel") && (relative.existsAsFile() || relative.isDirectory());
-    layers.loadSample (store, useRelative ? relative : juce::File (path));
+    else
+        layers.loadSample (store, file);
 }
 
 // Bass engine params (Phase 4) by JSON key, with the value a file saved
@@ -474,9 +486,15 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     skankParams->setProperty ("volume", (double) engine.skank.volume.load());
     skankParams->setProperty ("muted", engine.skank.muted.load());
     skankParams->setProperty ("delaySend", (double) engine.skank.delaySend.load());
+    skankParams->setProperty ("engine", engine.skank.engine.load());
+    skankParams->setProperty ("openVoicing", engine.skank.openVoicing.load());
+    skankParams->setProperty ("cutoff", (double) engine.skank.cutoffHz.load());
+    skankParams->setProperty ("resonance", (double) engine.skank.resonance.load());
+    skankParams->setProperty ("color", (double) engine.skank.color.load());
 
     auto* skankObj = new juce::DynamicObject();
     skankObj->setProperty ("params", juce::var (skankParams));
+    saveSampleRef (skankObj, engine.skank.sample.path, file);
     skankObj->setProperty ("currentPatternIndex", engine.getCurrentSkankPatternIndex());
     skankObj->setProperty ("patternBank", skankBankToVar (engine));
     root->setProperty ("skank", juce::var (skankObj));
@@ -691,6 +709,17 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         engine.skank.volume.store    ((float) (double) p.getProperty ("volume", (double) engine.skank.volume.load()));
         engine.skank.muted.store    ((bool) p.getProperty ("muted", engine.skank.muted.load()));
         engine.skank.delaySend.store ((float) (double) p.getProperty ("delaySend", (double) engine.skank.delaySend.load()));
+        // engines (Phase 5): absent = saved before them -> Classic, close
+        // voicing, filter off (the original sound)
+        engine.skank.engine.store (juce::jlimit (0, (int) SkankEngine::Count - 1, (int) p.getProperty ("engine", (int) SkankEngine::Classic)));
+        engine.skank.openVoicing.store ((bool) p.getProperty ("openVoicing", false));
+        engine.skank.cutoffHz.store ((float) (double) p.getProperty ("cutoff", 20000.0));
+        engine.skank.resonance.store ((float) (double) p.getProperty ("resonance", 0.1));
+        engine.skank.color.store ((float) (double) p.getProperty ("color", 0.5));
+        if (auto sampleFile = sampleRefFile (skankVar, file); sampleFile != juce::File())
+            engine.skank.sample.load (engine.samples, sampleFile);
+        else
+            engine.skank.sample.clear();
 
         auto* bankArr = skankVar.getProperty ("patternBank", juce::var()).getArray();
         if (bankArr != nullptr)

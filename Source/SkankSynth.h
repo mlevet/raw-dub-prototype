@@ -2,6 +2,8 @@
 #include <JuceHeader.h>
 #include <atomic>
 #include <array>
+#include "ParamID.h"
+#include "Sampler.h"
 
 namespace RawDub
 {
@@ -17,28 +19,41 @@ struct SkankVoicingOverrides
     float tuneHz = -1.0f;
     float decayMs = -1.0f;
     float drive = -1.0f;
+    float cutoffHz = -1.0f;
+    float resonance = -1.0f;
+    float color = -1.0f;
 };
 
-// First Skank experiment - deliberately naive. Goal is to discover the
-// instrument's personality by listening, not to build the final
-// architecture. Chord-based (not note-based): three simultaneous
-// voices (root/third/fifth of a triad), each a simple sine<->saw
-// blend, through one drive stage and a short percussive decay. No
-// filter, no sustain, no per-voice detune yet - add complexity only
-// once listening says something specific is missing.
+// Skank engines - SOUND_PLAN.txt Phase 5. UK digital roots took its
+// offbeat chords from dated PCM keyboards/guitars and dry FM pianos:
+//   Classic - the original sine<->saw triad (untouched: old projects
+//             render the same).
+//   Sampler - the user's own piano/guitar/clav/organ samples, one voice
+//             per chord note, retuned by playback rate (Sampler.h).
+//   FM      - dry 2-operator electric piano: 1:1 "bark" that settles,
+//             plus a short high tine. Color = brightness (index).
+//   Organ   - additive drawbars (16', 8', 4', 2 2/3', 2') + key click.
+//             Color = how much of the upper drawbars.
+// Every engine goes through the same Drive, decay envelope and a new
+// lowpass (Cutoff/Resonance - off at its maximum, so Classic is
+// unchanged). Voicing Open spreads the chord over two octaves the way
+// Babylon's skank sits (G3 C4 G4 C5 Eb5 G5 for C minor): fifth below,
+// root, fifth, octave root, octave third, octave fifth.
+enum class SkankEngine { Classic = 0, Sampler, FM, Organ, Count };
+
 class SkankSynth
 {
 public:
     void prepare (double sampleRate);
     // semitoneOffset transposes the whole chord's root - lets a pattern
     // move the chord around per step (progressions), without touching
-    // chord shape/voicing, which stays out of scope for now.
+    // chord shape/voicing.
     // sawMixOverride: -1 (default) means "use the sawMix knob" (manual
     // Trigger / unsequenced use); 0-1 means "use this instead for this
     // hit" - how the sequencer feeds in a value resolved from the
     // pattern's SawMix curve/override (see AudioEngine::advanceStep).
-    // overrides: Tune/Decay/Drive section-level voicing override, same
-    // -1 sentinel convention (see SkankVoicingOverrides and BassSynth's
+    // overrides: section-level voicing override, same -1 sentinel
+    // convention (see SkankVoicingOverrides and BassSynth's
     // BassVoicingOverrides).
     // minorOverride: same convention again (-1 = use the minorChord knob,
     // 0 = force major, 1 = force minor) - this is how a sequenced step's
@@ -49,6 +64,8 @@ public:
                         const SkankVoicingOverrides& overrides = {}, int minorOverride = -1);
     void renderAdd (float* out, int numSamples);
     void resetToDefaults(); // for "New Project" - restores every param to its shipped default
+    // the base knob for one continuous param, by id - see KickSynth::getParam
+    std::atomic<float>* getParam (SkankParamID id);
 
     std::atomic<float> tuneHz  { 400.0f }; // root pitch - high-pitched by design
     std::atomic<float> sawMix  { 0.5f };   // 0 = pure sine, 1 = pure (naive, unfiltered) saw - manual/default value
@@ -66,6 +83,14 @@ public:
     // instruments feed the loop, so nothing is routed there unopted-in.
     std::atomic<float> delaySend { 0.0f };
 
+    // --- engines (see SkankEngine above) ---
+    std::atomic<int> engine { (int) SkankEngine::Classic };
+    std::atomic<bool> openVoicing { false };
+    std::atomic<float> cutoffHz { 20000.0f }; // lowpass on the chord; 20000 = off
+    std::atomic<float> resonance { 0.1f };
+    std::atomic<float> color { 0.5f };        // FM brightness / Organ upper drawbars
+    SampleSlot sample;                        // what the Sampler engine plays
+
     // The SawMix curve (points, not one-value-per-step) lives in the
     // instrument PATTERN (StepPattern::curves, keyed by SkankParamID::
     // SawMix), same as every other curve-capable param - a curve is
@@ -74,12 +99,20 @@ public:
     // sawMixOverride.
 
 private:
+    static constexpr int maxNotes = 6;
     struct Voice
     {
         double phase = 0.0;
         double freq = 400.0;
+        double modPhase = 0.0, tinePhase = 0.0;
+        std::array<double, 5> partialPhase {};
     };
-    std::array<Voice, 3> voices; // root, third, fifth
+    std::array<Voice, maxNotes> voices; // close voicing uses the first 3: root, third, fifth
+    std::array<SampleVoice, maxNotes> sampleVoices;
+    int numNotes = 3;
+
+    void renderClassic (float* out, int numSamples, double vol);
+    void renderEngines (float* out, int numSamples, double vol);
 
     double sampleRate = 44100.0;
     bool active = false;
@@ -88,5 +121,11 @@ private:
     double driveAmt = 0.3;
     double sawMixAmt = 0.5;
     double triggerGain = 1.0;
+
+    int engineSnapshot = 0;
+    double cutoffSnapshot = 20000.0, resonanceSnapshot = 0.1, colorSnapshot = 0.5;
+    double svfLow = 0.0, svfBand = 0.0;
+    juce::Random clickNoise { 0x5ca7 };
+    std::vector<double> scratch;
 };
 }

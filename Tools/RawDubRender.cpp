@@ -16,10 +16,12 @@
 //   --loops <n>       how many times the pattern plays (default 2)
 //   --tail <sec>      extra silence rendered after the last step (default 1)
 //   --sr <n>          sample rate (default 44100)
-//   --preset <name>   kick / bass: apply a factory preset first (params given
+//   --preset <name>   kick / bass / skank: apply a factory preset first (params given
 //                     after it on the command line still override it)
 //   --sample <path>   kick/snare/hihat: load a one-shot into the sample
-//                     layer (sampleLevel/sampleTune/synthLevel/bits/crush)
+//                     layer (sampleLevel/sampleTune/synthLevel/bits/crush);
+//                     skank: what its Sampler engine (engine=1) plays
+//                     (a file, or a folder of noted files)
 //   --delay-send <x>  also run the output through DubDelay with this send
 //                     (0-1); the delay's own knobs via delay.sync=<0-6>,
 //                     delay.time=<ms>, delay.feedback, delay.tone,
@@ -122,7 +124,10 @@ int main (int argc, char* argv[])
 
     instruments["skank"] = { { { "tune", setter (skank.tuneHz) }, { "sawMix", setter (skank.sawMix) },
                                { "decay", setter (skank.decayMs) }, { "drive", setter (skank.drive) },
-                               { "minor", setter (skank.minorChord) }, { "volume", setter (skank.volume) } },
+                               { "minor", setter (skank.minorChord) }, { "volume", setter (skank.volume) },
+                               { "engine", setter (skank.engine) }, { "open", setter (skank.openVoicing) },
+                               { "cutoff", setter (skank.cutoffHz) }, { "resonance", setter (skank.resonance) },
+                               { "color", setter (skank.color) } },
                              "....x.......x...",
                              [&] (int st) { skank.triggerChord (st); },
                              [&] (float* o, int n) { skank.renderAdd (o, n); } };
@@ -181,8 +186,18 @@ int main (int argc, char* argv[])
         else if (arg == "--sample")
         {
             auto path = next();
+            auto file = juce::File::getCurrentWorkingDirectory().getChildFile (path);
+            if (juce::String (argv[1]) == "skank")
+            {
+                if (! skank.sample.load (samples, file))
+                {
+                    std::cerr << "Can't load sample: " << skank.sample.error << "\n";
+                    return 1;
+                }
+                continue;
+            }
             auto layers = drumLayers.find (argv[1]);
-            if (layers == drumLayers.end() || ! layers->second->loadSample (samples, juce::File::getCurrentWorkingDirectory().getChildFile (path)))
+            if (layers == drumLayers.end() || ! layers->second->loadSample (samples, file))
             {
                 std::cerr << "Can't load sample for " << argv[1] << ": " << (layers == drumLayers.end() ? juce::String ("not a drum") : layers->second->sampleError) << "\n";
                 return 1;
@@ -191,15 +206,15 @@ int main (int argc, char* argv[])
         else if (arg == "--preset")
         {
             auto name = next();
-            bool isKick = juce::String (argv[1]) == "kick", isBass = juce::String (argv[1]) == "bass";
-            const auto& presets = isKick ? kickPresets() : bassPresets();
+            bool isKick = juce::String (argv[1]) == "kick", isBass = juce::String (argv[1]) == "bass", isSkank = juce::String (argv[1]) == "skank";
+            const auto& presets = isKick ? kickPresets() : (isSkank ? skankPresets() : bassPresets());
             const InstrumentPreset* found = nullptr;
             for (const auto& preset : presets)
                 if (name.equalsIgnoreCase (preset.name))
                     found = &preset;
-            if ((! isKick && ! isBass) || found == nullptr)
+            if ((! isKick && ! isBass && ! isSkank) || found == nullptr)
             {
-                std::cerr << "Unknown preset (kick or bass only; this instrument's:";
+                std::cerr << "Unknown preset (kick / bass / skank only; this instrument's:";
                 for (const auto& preset : presets)
                     std::cerr << " " << preset.name;
                 std::cerr << ")\n";
@@ -207,6 +222,8 @@ int main (int argc, char* argv[])
             }
             if (isKick)
                 applyPreset (kick, *found);
+            else if (isSkank)
+                applyPreset (skank, *found);
             else
                 applyPreset (bass, *found);
         }

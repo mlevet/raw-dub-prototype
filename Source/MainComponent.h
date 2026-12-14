@@ -319,6 +319,21 @@ private:
     void addLayerPanelComponents (LayerPanel& panel, std::vector<juce::Component*>& components);
     void layoutLayerPanel (LayerPanel& panel, juce::Rectangle<int>& area);
     void refreshLayerPanel (LayerPanel& panel);
+    // A pitched instrument's sample (SampleSlot, Sampler.h): Load.../Clear
+    // and the file's name - used by Skank's (and Lead's) Sampler engine.
+    struct SampleRow
+    {
+        juce::TextButton loadButton { "Load..." };
+        juce::TextButton clearButton { "Clear" };
+        juce::Label nameLabel;
+        RawDub::SampleSlot* slot = nullptr;
+    };
+    void setupSampleRow (SampleRow& row, RawDub::SampleSlot& slot);
+    void refreshSampleRow (SampleRow& row);
+    void layoutSampleRow (SampleRow& row, juce::Rectangle<int> area);
+    // the async "Load a sample" chooser shared by every Load... button
+    void chooseSample (std::function<void (const juce::File&)> onPicked);
+
     // shared row geometry for every tab's CurveableParamRow (label + slider, curve editor when expanded)
     void layoutCurveRowInto (CurveableParamRow& row, juce::Rectangle<int>& area);
     int layoutBassSection (juce::Rectangle<int> area);
@@ -500,6 +515,15 @@ private:
     std::array<juce::TextButton, RawDub::numSteps> skankChordQualityButtons;
     void layoutSkankChordQualityLane (juce::Rectangle<int> laneRow);
     std::array<CurveableParamRow, 5> skankCurveRows; // Tune, Decay, Drive, Delay Send, SawMix
+    // Skank engines (SkankSynth.h, SkankEngine) - SOUND_PLAN.txt Phase 5
+    juce::Label skankEngineLabel { {}, "Engine" };
+    std::array<juce::TextButton, 4> skankEngineButtons; // Classic / Sampler / FM / Organ
+    juce::TextButton skankOpenButton { "Open" };
+    juce::Label skankPresetLabel { {}, "Preset" };
+    std::vector<std::unique_ptr<juce::TextButton>> skankPresetButtons;
+    SampleRow skankSampleRow;
+    std::array<CurveableParamRow, 3> skankEngineRows; // Cutoff, Resonance, Color
+    void refreshSkankEngine();
     // Volume - see bassPlainRows' comment, same reasoning.
     std::array<ParamRow, 1> skankPlainRows;
     juce::Label skankLengthLabel { {}, "Length" };

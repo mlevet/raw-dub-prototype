@@ -2,6 +2,7 @@
 #include <vector>
 #include "KickSynth.h"
 #include "BassSynth.h"
+#include "SkankSynth.h"
 #include "ParamID.h"
 
 namespace RawDub
@@ -23,6 +24,7 @@ struct InstrumentPreset
     std::vector<PresetValue> values;
     int engine = -1;  // instruments with engines (Bass): which one, -1 = leave as is
     int legato = -1;  // 0/1, -1 = leave as is
+    int voicing = -1; // Skank: 0 close / 1 open, -1 = leave as is
 };
 
 // Babylon / Jungle / TNT were fitted with Tools/analysis/fit_kick.py against
@@ -115,6 +117,43 @@ inline void applyPreset (BassSynth& bass, const InstrumentPreset& preset)
         bass.engine.store (preset.engine);
     if (preset.legato >= 0)
         bass.legato.store (preset.legato != 0);
+}
+
+// Skank presets (SOUND_PLAN.txt Phase 5). Babylon (Classic) and Organ
+// fitted with Tools/analysis/fit_skank.py to Babylon's skank brightness
+// (centroid ~1375 Hz, 48/47/5 % in 350-1k / 1-3k / 3-8k) with the open
+// C minor voicing it measured as; EP and Piano are starting points by
+// design, no reference measured (Piano = the Sampler engine: load a
+// piano - e.g. Ableton's Upright Home Piano folder - in the Sample row).
+// Tune and chord quality are the song's, never touched.
+inline const std::vector<InstrumentPreset>& skankPresets()
+{
+    using S = SkankParamID;
+    auto v = [] (S id, float value) { return PresetValue { (int) id, value }; };
+    static const std::vector<InstrumentPreset> presets {
+        { "Classic", { v (S::SawMix, 0.5f), v (S::Decay, 150.0f), v (S::Drive, 0.3f), v (S::Cutoff, 20000.0f), v (S::Resonance, 0.1f) },
+          (int) SkankEngine::Classic, -1, 0 },
+        { "Babylon", { v (S::SawMix, 0.32f), v (S::Decay, 150.0f), v (S::Drive, 0.88f), v (S::Cutoff, 2490.0f), v (S::Resonance, 0.54f) },
+          (int) SkankEngine::Classic, -1, 1 },
+        { "Organ",   { v (S::Color, 0.94f), v (S::Decay, 180.0f), v (S::Drive, 1.0f), v (S::Cutoff, 2620.0f), v (S::Resonance, 0.7f) },
+          (int) SkankEngine::Organ, -1, 1 },
+        { "EP",      { v (S::Color, 0.6f), v (S::Decay, 250.0f), v (S::Drive, 0.3f), v (S::Cutoff, 6000.0f), v (S::Resonance, 0.2f) },
+          (int) SkankEngine::FM, -1, 0 },
+        { "Piano",   { v (S::Decay, 300.0f), v (S::Drive, 0.1f), v (S::Cutoff, 9000.0f), v (S::Resonance, 0.1f) },
+          (int) SkankEngine::Sampler, -1, 1 },
+    };
+    return presets;
+}
+
+inline void applyPreset (SkankSynth& skank, const InstrumentPreset& preset)
+{
+    for (const auto& pv : preset.values)
+        if (auto* param = skank.getParam ((SkankParamID) pv.paramId))
+            param->store (pv.value);
+    if (preset.engine >= 0)
+        skank.engine.store (preset.engine);
+    if (preset.voicing >= 0)
+        skank.openVoicing.store (preset.voicing != 0);
 }
 
 inline void applyPreset (KickSynth& kick, const InstrumentPreset& preset)

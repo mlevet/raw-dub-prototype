@@ -278,6 +278,52 @@ void testBassEngines (const juce::File& file)
     expectNear ("no legato: choke dips at the note change", minLevel (without, 11025 - 441, 11025 + 1323) < 0.02 ? 1.0 : 0.0, 1.0);
 }
 
+void testSkankEngines (const juce::File& file)
+{
+    std::cout << "skank engines\n";
+    AudioEngine engine;
+    engine.skank.engine.store ((int) SkankEngine::Organ);
+    engine.skank.openVoicing.store (true);
+    engine.skank.cutoffHz.store (900.0f);
+    ProjectIO::save (engine, file);
+    auto root = juce::JSON::parse (file);
+    auto* params = root.getProperty ("skank", {}).getProperty ("params", {}).getDynamicObject();
+    for (auto key : { "engine", "openVoicing", "cutoff", "resonance", "color" })
+        params->removeProperty (key);
+    file.replaceWithText (juce::JSON::toString (root));
+    AudioEngine loaded;
+    loaded.skank.engine.store ((int) SkankEngine::FM);
+    ProjectIO::load (loaded, file);
+    expectNear ("legacy skank loads as Classic", loaded.skank.engine.load(), (int) SkankEngine::Classic);
+    expectNear ("legacy skank: close voicing", loaded.skank.openVoicing.load() ? 1 : 0, 0);
+    expectNear ("legacy skank: filter off", loaded.skank.cutoffHz.load(), 20000.0, 1e-3);
+
+    // open voicing = Babylon's spread: strongest peaks on G3 C4 G4 C5 Eb5 G5 for C minor
+    SkankSynth skank;
+    skank.prepare (44100.0);
+    applyPreset (skank, skankPresets()[3]); // EP (FM): clean tones, peaks on the notes
+    skank.openVoicing.store (true);
+    skank.tuneHz.store (261.626f);
+    skank.decayMs.store (500.0f);
+    skank.triggerChord (0, 1.0f, -1.0f, {}, 1);
+    std::vector<float> out (8192, 0.0f);
+    skank.renderAdd (out.data(), (int) out.size());
+    auto energyAt = [&] (double hz)
+    {
+        double re = 0.0, im = 0.0;
+        for (int i = 0; i < 8192; ++i)
+        {
+            double w = 0.5 - 0.5 * std::cos (2.0 * juce::MathConstants<double>::pi * i / 8191.0);
+            re += out[(size_t) i] * w * std::cos (2.0 * juce::MathConstants<double>::pi * hz * i / 44100.0);
+            im += out[(size_t) i] * w * std::sin (2.0 * juce::MathConstants<double>::pi * hz * i / 44100.0);
+        }
+        return std::sqrt (re * re + im * im);
+    };
+    double chordTones = std::min ({ energyAt (196.0), energyAt (261.6), energyAt (392.0), energyAt (523.3), energyAt (622.3), energyAt (784.0) });
+    double nonTone = std::max (energyAt (329.6), energyAt (311.1)); // E4 / Eb4: not in Babylon's spread
+    expectNear ("open voicing: every Babylon chord tone louder than Eb4/E4", chordTones > 4.0 * nonTone ? 1.0 : 0.0, 1.0);
+}
+
 void testSampleInProject (const juce::File& projectFile)
 {
     std::cout << "sample reference in a project\n";
@@ -311,6 +357,7 @@ int main()
     testCurrentKickRoundTrip (temp.getFile());
     testDelaySync (temp.getFile());
     testBassEngines (temp.getFile());
+    testSkankEngines (temp.getFile());
     testSampler();
     testSampleInProject (temp.getFile());
 

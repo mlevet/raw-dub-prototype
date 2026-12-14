@@ -962,6 +962,47 @@ MainComponent::MainComponent()
         setupCurveableParam (skankCurveRows[2], "Drive", engine.skank.drive,   0.0,  1.0,   0.01, (int) SkankParamID::Drive, 2, skankPattern, skankOverrides);
         setupCurveableParam (skankCurveRows[3], "Delay Send", engine.skank.delaySend, 0.0, 1.0, 0.01, (int) SkankParamID::DelaySend, 2, skankPattern, skankOverrides);
         setupCurveableParam (skankCurveRows[4], "SawMix", engine.skank.sawMix, 0.0, 1.0, 0.01, (int) SkankParamID::SawMix, 2, skankPattern, skankOverrides);
+        // ranges must match resolveSkankVoicingOverrides
+        setupCurveableParam (skankEngineRows[0], "Cutoff",    engine.skank.cutoffHz,  200.0, 20000.0, 10.0, (int) SkankParamID::Cutoff,    2, skankPattern, skankOverrides);
+        setupCurveableParam (skankEngineRows[1], "Resonance", engine.skank.resonance, 0.0,   0.95,    0.01, (int) SkankParamID::Resonance, 2, skankPattern, skankOverrides);
+        setupCurveableParam (skankEngineRows[2], "Color",     engine.skank.color,     0.0,   1.0,     0.01, (int) SkankParamID::Color,     2, skankPattern, skankOverrides);
+
+        pageContent.addAndMakeVisible (skankEngineLabel);
+        const char* skankEngineNames[] = { "Classic", "Sampler", "FM", "Organ" };
+        for (int i = 0; i < (int) skankEngineButtons.size(); ++i)
+        {
+            auto& btn = skankEngineButtons[(size_t) i];
+            btn.setButtonText (skankEngineNames[i]);
+            pageContent.addAndMakeVisible (btn);
+            btn.onClick = [this, i]
+            {
+                engine.skank.engine.store (i);
+                refreshSkankEngine();
+            };
+        }
+        pageContent.addAndMakeVisible (skankOpenButton);
+        skankOpenButton.onClick = [this]
+        {
+            engine.skank.openVoicing.store (! engine.skank.openVoicing.load());
+            refreshSkankEngine();
+        };
+        pageContent.addAndMakeVisible (skankPresetLabel);
+        for (const auto& preset : RawDub::skankPresets())
+        {
+            auto button = std::make_unique<juce::TextButton> (preset.name);
+            pageContent.addAndMakeVisible (*button);
+            button->onClick = [this, &preset]
+            {
+                RawDub::applyPreset (engine.skank, preset);
+                for (auto& row : skankCurveRows)
+                    refreshOverrideControls (row);
+                for (auto& row : skankEngineRows)
+                    refreshOverrideControls (row);
+                refreshSkankEngine();
+            };
+            skankPresetButtons.push_back (std::move (button));
+        }
+        setupSampleRow (skankSampleRow, engine.skank.sample);
 
         // Volume - continuously-read mixing control, plain row, see
         // skankPlainRows' comment in MainComponent.h.
@@ -1461,7 +1502,17 @@ MainComponent::MainComponent()
 
     skankComponents = { &skankTriggerButton, &skankClearButton, &skankMuteButton, &skankTitleLabel, &skankMajorButton, &skankMinorButton,
                          &skankLengthLabel, &skankPatternBankLabel,
-                         &skankSharedLabel, &skankMakeUniqueButton, &skankCopyButton, &skankPasteButton, &skankPitchRangeLabel };
+                         &skankSharedLabel, &skankMakeUniqueButton, &skankCopyButton, &skankPasteButton, &skankPitchRangeLabel,
+                         &skankEngineLabel, &skankOpenButton, &skankPresetLabel,
+                         &skankSampleRow.loadButton, &skankSampleRow.clearButton, &skankSampleRow.nameLabel };
+    for (auto& btn : skankEngineButtons) skankComponents.push_back (&btn);
+    for (auto& btn : skankPresetButtons) skankComponents.push_back (btn.get());
+    for (auto& row : skankEngineRows)
+    {
+        skankComponents.push_back (&row.label);
+        skankComponents.push_back (&row.slider);
+        skankComponents.push_back (&row.curveEditor);
+    }
     for (auto& btn : skankStepButtons) skankComponents.push_back (&btn);
     for (auto& btn : skankChordQualityButtons) skankComponents.push_back (&btn);
     for (auto& row : skankCurveRows)
@@ -2091,8 +2142,43 @@ int MainComponent::layoutSkankSection (juce::Rectangle<int> area)
 
     area.removeFromTop (8);
 
+    auto skankEngineRow = area.removeFromTop (28);
+    skankEngineLabel.setBounds (skankEngineRow.removeFromLeft (60));
+    for (auto& btn : skankEngineButtons)
+    {
+        btn.setBounds (skankEngineRow.removeFromLeft (70));
+        skankEngineRow.removeFromLeft (6);
+    }
+    skankEngineRow.removeFromLeft (14);
+    skankOpenButton.setBounds (skankEngineRow.removeFromLeft (70));
+
+    area.removeFromTop (8);
+
+    auto skankPresetRow = area.removeFromTop (28);
+    skankPresetLabel.setBounds (skankPresetRow.removeFromLeft (60));
+    for (auto& btn : skankPresetButtons)
+    {
+        btn->setBounds (skankPresetRow.removeFromLeft (80));
+        skankPresetRow.removeFromLeft (6);
+    }
+
+    area.removeFromTop (8);
+
+    bool skankSampler = engine.skank.engine.load() == (int) RawDub::SkankEngine::Sampler;
+    for (juce::Component* c : { (juce::Component*) &skankSampleRow.loadButton, (juce::Component*) &skankSampleRow.clearButton, (juce::Component*) &skankSampleRow.nameLabel })
+        c->setVisible (skankSampler && currentInstrumentTab == 2);
+    if (skankSampler)
+    {
+        layoutSampleRow (skankSampleRow, area.removeFromTop (28));
+        area.removeFromTop (8);
+    }
+
     auto layoutCurveRow = [&] (CurveableParamRow& row)
     {
+        row.label.setVisible (! row.hidden && currentInstrumentTab == 2);
+        row.slider.setVisible (! row.hidden && currentInstrumentTab == 2);
+        if (row.hidden)
+            return;
         auto rowArea = area.removeFromTop (36);
         row.label.setBounds (rowArea.removeFromLeft (90));
         row.slider.setBounds (rowArea);
@@ -2110,6 +2196,8 @@ int MainComponent::layoutSkankSection (juce::Rectangle<int> area)
     layoutCurveRow (skankCurveRows[2]); // Drive
     layoutCurveRow (skankCurveRows[3]); // Delay Send
     layoutCurveRow (skankCurveRows[4]); // SawMix
+    for (auto& row : skankEngineRows)
+        layoutCurveRow (row);
 
     for (auto& row : skankPlainRows)
     {
@@ -2634,6 +2722,8 @@ void MainComponent::refreshParamSlidersFromEngine()
     refreshLayerPanel (snareLayerPanel);
     refreshLayerPanel (hihatLayerPanel);
     refreshBassEngine();
+    refreshSkankEngine();
+    refreshSampleRow (skankSampleRow);
 
     auto refreshMuteButton = [] (juce::TextButton& btn, bool muted)
     {
@@ -2704,30 +2794,11 @@ void MainComponent::setupLayerPanel (LayerPanel& panel, RawDub::DrumLayers& laye
 
     panel.loadButton.onClick = [this, &panel]
     {
-        // start where the last sample came from, else Ableton's installed
-        // one-shots if present (Sampler.h: the user's own content, read in
-        // place), else the Music folder
-        auto start = lastSampleFolder;
-        if (! start.isDirectory())
-            for (auto& app : juce::File ("/Applications").findChildFiles (juce::File::findDirectories, false, "Ableton Live*"))
-                if (auto oneShots = app.getChildFile ("Contents/App-Resources/Core Library/Samples/One Shots"); oneShots.isDirectory())
-                    start = oneShots;
-        if (! start.isDirectory())
-            start = juce::File::getSpecialLocation (juce::File::userMusicDirectory);
-
-        sampleChooser = std::make_unique<juce::FileChooser> ("Load a sample (a file, or a folder of notes for a multisample)", start,
-                                                             "*.wav;*.aif;*.aiff;*.flac");
-        sampleChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
-                                        | juce::FileBrowserComponent::canSelectDirectories,
-                                    [this, &panel] (const juce::FileChooser& fc)
-                                    {
-                                        auto picked = fc.getResult();
-                                        if (picked == juce::File())
-                                            return;
-                                        lastSampleFolder = picked.getParentDirectory();
-                                        panel.layers->loadSample (engine.samples, picked);
-                                        refreshLayerPanel (panel);
-                                    });
+        chooseSample ([this, &panel] (const juce::File& picked)
+        {
+            panel.layers->loadSample (engine.samples, picked);
+            refreshLayerPanel (panel);
+        });
     };
     panel.clearButton.onClick = [this, &panel]
     {
@@ -2742,6 +2813,77 @@ void MainComponent::setupLayerPanel (LayerPanel& panel, RawDub::DrumLayers& laye
     setupCurveableParam (panel.rows[3], "Bits",  layers.bits,        4.0,    16.0,    0.1,   paramIds[3], ownerTab, getPattern, getOverrideSlots);
     setupCurveableParam (panel.rows[4], "Crush", layers.crushHz,     2000.0, 48000.0, 100.0, paramIds[4], ownerTab, getPattern, getOverrideSlots);
     refreshLayerPanel (panel);
+}
+
+void MainComponent::chooseSample (std::function<void (const juce::File&)> onPicked)
+{
+    // start where the last sample came from, else Ableton's installed
+    // samples if present (Sampler.h: the user's own content, read in
+    // place), else the Music folder
+    auto start = lastSampleFolder;
+    if (! start.isDirectory())
+        for (auto& app : juce::File ("/Applications").findChildFiles (juce::File::findDirectories, false, "Ableton Live*"))
+            if (auto samples = app.getChildFile ("Contents/App-Resources/Core Library/Samples"); samples.isDirectory())
+                start = samples;
+    if (! start.isDirectory())
+        start = juce::File::getSpecialLocation (juce::File::userMusicDirectory);
+
+    sampleChooser = std::make_unique<juce::FileChooser> ("Load a sample (a file, or a folder of notes for a multisample)", start,
+                                                         "*.wav;*.aif;*.aiff;*.flac");
+    sampleChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                                    | juce::FileBrowserComponent::canSelectDirectories,
+                                [this, onPicked] (const juce::FileChooser& fc)
+                                {
+                                    auto picked = fc.getResult();
+                                    if (picked == juce::File())
+                                        return;
+                                    lastSampleFolder = picked.getParentDirectory();
+                                    onPicked (picked);
+                                });
+}
+
+void MainComponent::setupSampleRow (SampleRow& row, RawDub::SampleSlot& slot)
+{
+    row.slot = &slot;
+    pageContent.addAndMakeVisible (row.loadButton);
+    pageContent.addAndMakeVisible (row.clearButton);
+    pageContent.addAndMakeVisible (row.nameLabel);
+    row.loadButton.onClick = [this, &row]
+    {
+        chooseSample ([this, &row] (const juce::File& picked)
+        {
+            row.slot->load (engine.samples, picked);
+            refreshSampleRow (row);
+        });
+    };
+    row.clearButton.onClick = [this, &row]
+    {
+        row.slot->clear();
+        refreshSampleRow (row);
+    };
+    refreshSampleRow (row);
+}
+
+void MainComponent::refreshSampleRow (SampleRow& row)
+{
+    if (row.slot == nullptr)
+        return;
+    juce::String text = "No sample - Load... a file, or a folder of noted files";
+    if (row.slot->error.isNotEmpty())
+        text = "Missing: " + juce::File (row.slot->path).getFileName();
+    else if (const auto* set = row.slot->set.load())
+        text = set->displayName + (set->zones.size() > 1 ? " (" + juce::String ((int) set->zones.size()) + " notes)" : juce::String());
+    row.nameLabel.setText (text, juce::dontSendNotification);
+    row.clearButton.setEnabled (row.slot->path.isNotEmpty());
+}
+
+void MainComponent::layoutSampleRow (SampleRow& row, juce::Rectangle<int> area)
+{
+    row.loadButton.setBounds (area.removeFromLeft (80));
+    area.removeFromLeft (6);
+    row.clearButton.setBounds (area.removeFromLeft (60));
+    area.removeFromLeft (10);
+    row.nameLabel.setBounds (area);
 }
 
 void MainComponent::addLayerPanelComponents (LayerPanel& panel, std::vector<juce::Component*>& components)
@@ -2819,6 +2961,29 @@ void MainComponent::refreshBassEngine()
     refreshCurveRow (bassCurveRows[5]);
     for (auto& row : bassEngineRows)
         refreshCurveRow (row);
+}
+
+void MainComponent::refreshSkankEngine()
+{
+    using RawDub::SkankEngine;
+    int current = engine.skank.engine.load();
+    for (int i = 0; i < (int) skankEngineButtons.size(); ++i)
+    {
+        bool isActive = (i == current);
+        skankEngineButtons[(size_t) i].setColour (juce::TextButton::buttonColourId, isActive ? juce::Colours::black : juce::Colours::white);
+        skankEngineButtons[(size_t) i].setColour (juce::TextButton::textColourOffId, isActive ? juce::Colours::white : juce::Colours::black);
+    }
+    bool open = engine.skank.openVoicing.load();
+    skankOpenButton.setColour (juce::TextButton::buttonColourId, open ? juce::Colours::black : juce::Colours::white);
+    skankOpenButton.setColour (juce::TextButton::textColourOffId, open ? juce::Colours::white : juce::Colours::black);
+
+    skankCurveRows[4].hidden = current != (int) SkankEngine::Classic;                                   // SawMix
+    skankEngineRows[2].hidden = current != (int) SkankEngine::FM && current != (int) SkankEngine::Organ; // Color
+    resized();
+    refreshCurveRow (skankCurveRows[4]);
+    for (auto& row : skankEngineRows)
+        refreshCurveRow (row);
+    refreshSampleRow (skankSampleRow);
 }
 
 void MainComponent::refreshDelaySync()

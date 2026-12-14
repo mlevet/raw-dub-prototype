@@ -112,6 +112,36 @@ private:
     double lp1 = 0.0, lp2 = 0.0;
 };
 
+// What a PITCHED instrument (Skank, Lead) plays when its engine is the
+// Sampler: a SampleSet plus the same message-thread bookkeeping as
+// DrumLayers (path kept even when missing). A one-shot with no note in
+// its name is taken to be a C3 (fallbackRootHz) - Tune then sets where
+// it lands.
+struct SampleSlot
+{
+    std::atomic<const SampleSet*> set { nullptr };
+    juce::String path;    // message thread only
+    juce::String error;   // message thread only
+    static constexpr double fallbackRootHz = 261.626;
+
+    bool load (SampleStore& store, const juce::File& fileOrFolder)
+    {
+        path = fileOrFolder.getFullPathName();
+        juce::String e;
+        set.store (store.load (fileOrFolder, e));
+        error = e;
+        return e.isEmpty();
+    }
+    void clear()
+    {
+        set.store (nullptr);
+        path.clear();
+        error.clear();
+    }
+    // playback speed for a note at targetHz, and which zone plays it
+    static double speedFor (const Sample& zone, double targetHz) { return targetHz / (zone.rootHz > 0.0 ? zone.rootHz : fallbackRootHz); }
+};
+
 // Sample layer + Machine stage for a drum voice (Kick / Snare / HiHat):
 // the synth renders into a double buffer, this mixes in the sample at
 // its own level, scales the synth by synthLevel, runs Machine over the

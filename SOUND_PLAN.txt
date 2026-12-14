@@ -240,7 +240,7 @@ Outcome (2026-12-14):
   rows that apply to the current engine are shown.
 
 
-PHASE 5 - SKANK ENGINES
+PHASE 5 - SKANK ENGINES                                           (done)
 -----------------------------------------------------------------------
 SkankSynth (one chord per hit) picks an engine:
 - Sampler: piano / guitar / clavinet / organ stabs, from the user's
@@ -253,6 +253,20 @@ SkankSynth (one chord per hit) picks an engine:
 Voicings: close or open over several octaves (Babylon: G3 C4 G4 C5 Eb5
   G5), minor default; preset "Babylon" (C minor, ~260 Hz).
 Check: `skank` spectral peaks / centroid (~1.4 kHz, ~5% above 3 kHz).
+Outcome (2026-12-14):
+- SkankSynth engines Classic / Sampler / FM / Organ, Open voicing (now
+  exactly Babylon's G3 C4 G4 C5 Eb5 G5 spread), Cutoff / Resonance /
+  Color. Classic renders bit-identical (3 param sets vs previous build);
+  projects without engine keys load as Classic, close, filter off.
+- Sampler: one SampleVoice per chord note, nearest zone of a noted
+  folder - checked locally with Ableton's Upright Home Piano folder
+  (C minor open voicing lands on the right notes). Nothing copied.
+- Presets fitted with Tools/analysis/fit_skank.py to Babylon's skank
+  brightness: Babylon (Classic, open) hits centroid 1375 Hz and the
+  48/47/5 % split exactly; Organ 1348 Hz, same split. EP and Piano
+  are by design (no reference).
+- Skank tab: Engine row (+ Open), Preset row, Sample row (Sampler only),
+  Cutoff / Resonance / Color (FM, Organ) / SawMix (Classic).
 
 
 PHASE 6 - RESONANT PERCUSSION

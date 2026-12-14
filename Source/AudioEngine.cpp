@@ -121,6 +121,9 @@ SkankVoicingOverrides resolveSkankVoicingOverrides (const StepPattern& pattern, 
     overrides.tuneHz  = resolve (pattern, SkankParamID::Tune,  stepFraction, 200.0f, 800.0f, AE::findOverride (gp.skankOverrides, (int) SkankParamID::Tune));
     overrides.decayMs = resolve (pattern, SkankParamID::Decay, stepFraction, 30.0f,  500.0f, AE::findOverride (gp.skankOverrides, (int) SkankParamID::Decay));
     overrides.drive   = resolve (pattern, SkankParamID::Drive, stepFraction, 0.0f,   1.0f,   AE::findOverride (gp.skankOverrides, (int) SkankParamID::Drive));
+    overrides.cutoffHz  = resolve (pattern, SkankParamID::Cutoff,    stepFraction, 200.0f, 20000.0f, AE::findOverride (gp.skankOverrides, (int) SkankParamID::Cutoff));
+    overrides.resonance = resolve (pattern, SkankParamID::Resonance, stepFraction, 0.0f,   0.95f,    AE::findOverride (gp.skankOverrides, (int) SkankParamID::Resonance));
+    overrides.color     = resolve (pattern, SkankParamID::Color,     stepFraction, 0.0f,   1.0f,     AE::findOverride (gp.skankOverrides, (int) SkankParamID::Color));
     return overrides;
 }
 

@@ -137,6 +137,10 @@ enum class SkankParamID
     Drive,
     DelaySend,
     SawMix,
+    // Skank engines (SOUND_PLAN.txt Phase 5) - appended.
+    Cutoff,
+    Resonance,
+    Color,
     Count,
 };
 
