@@ -306,7 +306,7 @@ Outcome so far (2026-12-14):
   ~1.74 kHz), Rim, Clave, Bongo, Cowbell. Tabs narrowed to fit eight.
 
 
-PHASE 7 - LEAD + HORNS (NEW INSTRUMENTS)
+PHASE 7 - LEAD + HORNS (NEW INSTRUMENTS)            (in progress: DSP only)
 -----------------------------------------------------------------------
 - Lead: mono, picks Analog (CS01-like: vibrato, portamento - TNT's lead
   has no vibrato, so 0 by default), FM, PD or Sampler (synth flute,
@@ -317,6 +317,12 @@ PHASE 7 - LEAD + HORNS (NEW INSTRUMENTS)
 - Note entry reuses Bass's per-step pitch editing, in line with
   MELODIC_EDITOR_DESIGN.txt (which already plans a Lead).
 - The heaviest phase on the UI side.
+Status (2026-12-14): Source/LeadSynth.h/.cpp written and compiling
+  (Analog / FM / Sampler engines, legato, glide, delayed vibrato,
+  LeadParamID) but NOT yet wired: still to do - AudioEngine plumbing
+  (bank, trigger, sends, Global Pattern), ProjectIO, Lead tab with
+  pitch steps (StepButton hasPitch, fixed +/-12 viewport), presets
+  (TNT, Jungle, Flute, Melodica, Horns) fitted with a fit_lead, tests.
 Check: `lead` / `tone` harmonic rolloff ~0, -12, -17, -21 dB (TNT);
   Jungle Dub's near-sine lead (H2 ~-14 dB, G minor, G4-D5) as a second
   target; a high-resonance filter on the lead for its ringing peaks.

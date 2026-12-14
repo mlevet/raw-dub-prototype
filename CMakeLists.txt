@@ -38,6 +38,8 @@ target_sources(RawDubPrototype PRIVATE
     Source/Resonator.h
     Source/PercSynth.h
     Source/PercSynth.cpp
+    Source/LeadSynth.h
+    Source/LeadSynth.cpp
     Source/PointCurve.h
     Source/SkankPatternSlot.h
     Source/StepPattern.h
@@ -80,6 +82,7 @@ target_sources(RawDubRender PRIVATE
     Source/DubDelay.cpp
     Source/Sampler.cpp
     Source/PercSynth.cpp
+    Source/LeadSynth.cpp
 )
 
 target_compile_definitions(RawDubRender PUBLIC
@@ -112,6 +115,7 @@ target_sources(RawDubTests PRIVATE
     Source/DubDelay.cpp
     Source/Sampler.cpp
     Source/PercSynth.cpp
+    Source/LeadSynth.cpp
 )
 
 target_compile_definitions(RawDubTests PUBLIC

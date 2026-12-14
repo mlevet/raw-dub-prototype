@@ -80,6 +80,8 @@ public:
     void stop() { if (sample != nullptr && fadeOutRemaining == 0) fadeOutRemaining = declickSamples; } // 2 ms fade, then silent
     void renderAdd (double* out, int numSamples);
     bool isActive() const { return sample != nullptr; }
+    // retune a playing sample (glide / vibrato on a pitched instrument)
+    void setSpeed (double speed) { if (sample != nullptr) increment = speed * sample->sampleRate / sampleRate; }
 
 private:
     double sampleRate = 44100.0;

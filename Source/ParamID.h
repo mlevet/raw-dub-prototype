@@ -204,6 +204,27 @@ enum class PercParamID
     Count,
 };
 
+enum class LeadParamID
+{
+    Tune,
+    Color,
+    ColorEnv,
+    Ratio,
+    Cutoff,
+    Resonance,
+    FilterEnv,
+    Attack,
+    Length,
+    Release,
+    Glide,
+    VibratoDepth,
+    VibratoRate,
+    Drive,
+    DelaySend,
+    Count,
+};
+
 static_assert ((int) HiHatParamID::Count <= maxParamsPerInstrument, "HiHatParamID exceeds maxParamsPerInstrument - bump the cap in this file");
 static_assert ((int) PercParamID::Count  <= maxParamsPerInstrument, "PercParamID exceeds maxParamsPerInstrument - bump the cap in this file");
+static_assert ((int) LeadParamID::Count  <= maxParamsPerInstrument, "LeadParamID exceeds maxParamsPerInstrument - bump the cap in this file");
 }
