@@ -27,7 +27,7 @@ struct InstrumentPreset
 // Fit distances: Babylon 5.5, TNT 4.7 - close on every measured feature;
 // Jungle 9.4 (body at 48 Hz and Drive 0 held fixed) - the closest the layers
 // get: its short spike + lower tail is likely a processed sample, see
-// SOUND_PLAN.txt Phase 6. Babylon and TNT fits land their body near 40 Hz
+// SOUND_PLAN.txt Phase 3. Babylon and TNT fits land their body near 40 Hz
 // with a long sweep: still ~58 Hz at 90 ms, as measured, then lower - part
 // of that low tail may be bass residue in the references, so trust ears.
 inline const std::vector<InstrumentPreset>& kickPresets()

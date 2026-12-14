@@ -3,7 +3,23 @@ Making RawDub sound like the reference tracks - roadmap
 =======================================================================
 
 Targets: REFERENCE_MEASUREMENTS.txt. Tooling: Tools/RawDubRender.cpp
-(offline render) + Tools/analysis/ (measurement). Agreed 2026-12-14.
+(offline render) + Tools/analysis/ (measurement). Agreed 2026-12-14,
+reordered the same day (see "Why samples moved up" below).
+
+WHY SAMPLES MOVED UP
+-----------------------------------------------------------------------
+The drum machines typical of UK dub - Alesis HR-16 / SR-16, Yamaha
+RX5 / RX7, Boss DR-550, Roland R-8 - are all PCM SAMPLE players, not
+analog synth drums: RX5/RX7 play 12-bit samples; HR-16 (sold as 16-bit
+/ 47 kHz), R-8 (16-bit / 44.1 kHz, per Roland) and SR-16 are 16-bit.
+On these machines a sound is retuned by changing its playback rate, so
+tuning a kick down also makes it longer and darker, and 12-bit samples
+add grain to decaying tails. That fits the measurements: Jungle Dub's
+kick does not behave like a synthesized sine sweep, while Babylon's
+does (possibly an analog-style kick sampled into such a machine).
+Which machine any reference track used is NOT confirmed. Consequence:
+the sample layer is no longer an optional last step, and a "Machine"
+stage brings the PCM character to the synthesized drums too.
 
 PRINCIPLES
 -----------------------------------------------------------------------
@@ -16,10 +32,16 @@ PRINCIPLES
 3. Old projects keep sounding the same. ProjectIO already falls back
    to defaults for missing keys; where a param changes meaning (Kick
    Tune) the loader converts the old value.
-4. Synthesis first. Samples are an optional layer, last.
+4. Synthesis and samples side by side: every drum voice stays fully
+   synthesizable, and can also load the user's own one-shots. No
+   factory sounds of the machines above are downloaded or shipped -
+   they belong to their makers.
 5. One commit + one measured check + the user's listening per phase.
-6. maxParamsPerInstrument (ParamID.h) is 16 - the new Kick lands at
-   about 15. Bump the cap rather than cramming if needed.
+6. maxParamsPerInstrument (ParamID.h) is 24 since Phase 1 - bump it
+   rather than cramming if needed.
+7. Best references: single hits recorded straight from one of those
+   machines (several tunings each) beat anything extracted from a full
+   mix - no bass residue, no mastering. Use them if one becomes available.
 
 
 PHASE 0 - GROUNDWORK                                              (done)
@@ -58,7 +80,7 @@ Presets: Babylon, Jungle Dub, TNT (+ preset system, see Phase 0).
 Check: `kick` subcommand on renders vs the three reference kicks
   (bands, pitch curve, fall times, knock, click, H2..H5).
 Note: part of TNT's kick "texture" is its woody snare layered on 2 & 4
-  (Phase 4), not the kick alone.
+  (Phase 5), not the kick alone.
 
 Outcome (2026-12-14):
 - Built as above, minus the separate sweep-shape control: Babylon's
@@ -71,7 +93,8 @@ Outcome (2026-12-14):
   vs 60.5 for the old kick against Babylon. Babylon is the new default.
 - Jungle remains approximate: no H2 strong enough without H3 creeping
   in, and no "spike, then lower tail" envelope. Candidates if listening
-  asks for more: a two-stage decay (tail level), or Phase 6 samples.
+  asks for more: a two-stage decay (tail level), the Phase 3 Machine
+  stage, or a Phase 3 sample layer.
 - maxParamsPerInstrument raised to 24 (Kick now has 15).
 
 
@@ -86,7 +109,34 @@ Skank: lowpass (Cutoff + Resonance) after the chord; optional open
 Check: `skank` centroid ~1.4 kHz with ~5% above 3 kHz; `delay` echo.
 
 
-PHASE 3 - BASS, COVERING BOTH POLES
+PHASE 3 - DRUM-MACHINE CHARACTER + SAMPLE LAYER
+-----------------------------------------------------------------------
+Machine stage (shared DSP block, on the kick first, then every drum):
+- Rate: retune by playback rate - pitch AND every time constant move
+  together (down = deeper, longer, darker), like an HR-16 / R-8 Tune.
+- Bits: reduced resolution (12-bit RX-style down to cruder), grain on
+  decaying tails; 16 = off.
+- Output filter: fixed reconstruction-style lowpass whose cutoff drops
+  as Rate goes down, the way a slowed sample loses its top end.
+- Presets: "RX" (12-bit), "HR" (16-bit, clean), plus a re-fit of the
+  Jungle kick with the stage available (fit_kick.py, add the new params).
+Sample layer:
+- SamplePlayer: one-shots (WAV/AIFF) loaded off the audio thread; Rate
+  (pitch+length, same meaning as above), start, length, level; runs
+  through the same Machine stage.
+- A layer on Kick first, blended with the synthesis (sample only,
+  synth only, or both), then Snare / HiHat / Perc.
+- Projects store a path relative to the project file, never the audio;
+  a missing file loads as silence plus a visible warning, not an error.
+- User's own sounds only: recordings of a machine they own, licensed
+  packs, or a kick extracted from a reference (`kick --export`) for
+  study.
+Check: re-run fit_kick.py on Jungle with the Machine params (target:
+  distance clearly under 9.6); render a loaded one-shot at several Rate
+  values and confirm length scales with pitch.
+
+
+PHASE 4 - BASS, COVERING BOTH POLES
 -----------------------------------------------------------------------
 - Warmth: expose the fixed 0.12 2nd-harmonic amount (-24 dB today;
   Solomon And Sheba wants ~-18 dB, i.e. ~0.24).
@@ -105,7 +155,7 @@ PHASE 3 - BASS, COVERING BOTH POLES
 Check: `tone` harmonics on renders; `bass` on a rendered roll.
 
 
-PHASE 4 - RESONANT PERCUSSION
+PHASE 5 - RESONANT PERCUSSION
 -----------------------------------------------------------------------
 - Resonator bank (3-4 tuned modes) excited by an impulse / short noise.
 - Snare: "woody" mode using the bank instead of the single sine (TNT:
@@ -113,10 +163,12 @@ PHASE 4 - RESONANT PERCUSSION
 - New "Perc" voice: woodblock / rim / bell, 1-1.5 kHz, ~20 ms, own
   pattern (TNT plays it on the last 16th of every beat).
 - HiHatSynth unchanged - already covers TNT's offbeat hat.
+- Snare / Perc / HiHat get the Phase 3 Machine stage and sample layer
+  like the kick, if not already given them there.
 Check: `percs` clusters on a rendered groove vs TNT's.
 
 
-PHASE 5 - LEAD (NEW INSTRUMENT)
+PHASE 6 - LEAD (NEW INSTRUMENT)
 -----------------------------------------------------------------------
 - Mono synth: saw/square mix, lowpass + filter envelope, organ-like
   amp envelope (~50 ms attack, flat hold), glide / detune / vibrato
@@ -127,17 +179,8 @@ PHASE 5 - LEAD (NEW INSTRUMENT)
 Check: `lead` / `tone` harmonic rolloff ~0, -12, -17, -21 dB.
 
 
-PHASE 6 (OPTIONAL) - SAMPLE LAYER
------------------------------------------------------------------------
-- SamplePlayer: one-shots loaded off the audio thread; pitch, start,
-  length, level.
-- Optional layer on Kick, Snare and Perc, blended with the synthesis.
-- Projects store a relative path, not the audio.
-- Use case: a kick extracted from a reference (`kick --export`) - the
-  most direct route to Jungle Dub's lo-fi character, which synthesis
-  only imitates.
-
-
 ORDER
 -----------------------------------------------------------------------
-0 -> 1 Kick -> 2 Quick wins -> 3 Bass -> 4 Percussion -> 5 Lead -> 6 Samples
+0 Groundwork (done) -> 1 Kick (done) -> 2 Quick wins (delay sync, skank
+filter) -> 3 Drum-machine character + samples -> 4 Bass -> 5 Percussion
+-> 6 Lead
