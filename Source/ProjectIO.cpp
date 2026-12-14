@@ -422,6 +422,23 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     }
     root->setProperty ("globalPatterns", globalPatternsArr);
 
+    // Song Mode - see project_raw_dub_song_architecture memory. Just an
+    // ordered list of {which Global Pattern, how many times, label} -
+    // only the section list is saved, never the transient "currently
+    // engaged/which section is playing" playback state, same as
+    // playing/stopped itself is never persisted.
+    juce::Array<juce::var> songArr;
+    for (int i = 0; i < engine.getSongLength(); ++i)
+    {
+        const auto& section = engine.songSectionAt (i);
+        auto* obj = new juce::DynamicObject();
+        obj->setProperty ("globalPattern", section.globalPatternSlot.load());
+        obj->setProperty ("repeat", section.repeatCount.load());
+        obj->setProperty ("label", section.label);
+        songArr.add (juce::var (obj));
+    }
+    root->setProperty ("song", songArr);
+
     juce::var rootVar (root);
     return file.replaceWithText (juce::JSON::toString (rootVar));
 }
@@ -631,6 +648,23 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         }
     }
     // absent entirely = legacy save from before Global Patterns existed - leave all slots unused, nothing to migrate
+
+    // Song Mode - absent entirely = legacy save from before it existed,
+    // an empty song (already the default) is the correct migration.
+    auto* songArr = rootVar.getProperty ("song", juce::var()).getArray();
+    if (songArr != nullptr)
+    {
+        int count = juce::jmin (songArr->size(), AudioEngine::maxSongSections);
+        for (int i = 0; i < count; ++i)
+        {
+            auto sectionVar = (*songArr)[i];
+            auto& section = engine.songSectionAt (i);
+            section.globalPatternSlot.store ((int) sectionVar.getProperty ("globalPattern", 0));
+            section.repeatCount.store (juce::jmax (1, (int) sectionVar.getProperty ("repeat", 1)));
+            section.label = sectionVar.getProperty ("label", juce::String()).toString();
+        }
+        engine.setSongLength (count);
+    }
 
     return true;
 }

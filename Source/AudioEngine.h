@@ -571,7 +571,124 @@ public:
     void pasteToCurrentSnarePattern() { if (snareClipboardHasContent) snarePattern().copyFrom (snareClipboard); }
     void pasteToCurrentHiHatPattern() { if (hihatClipboardHasContent) hihatPattern().copyFrom (hihatClipboard); }
 
+    // Song Mode - see project_raw_dub_song_architecture memory, "Song:
+    // deliberately stupid - just an ordered list of Global Pattern
+    // numbers." A Section is nothing but a reference to an existing
+    // Global Pattern plus how many times to repeat it before moving on -
+    // it owns no musical data and no overrides of its own. Wanting two
+    // sections that are almost-but-not-quite the same (e.g. "Verse 2
+    // opens the filter a bit") is already solved by Duplicate + Make
+    // Unique on the Global Pattern itself - Song Mode doesn't need a
+    // second override layer to cover that, and deliberately doesn't have
+    // one (see the architecture-review conversation this was designed
+    // in - a third resolution tier on top of pattern-curve vs section-
+    // override was explicitly rejected as the wrong kind of complexity).
+    //
+    // globalPatternSlot/repeatCount are atomic - edited from the UI
+    // thread (the Song tab's rows) but read from the audio thread every
+    // step while Song Mode is engaged (see advanceStep). label is plain
+    // (never touched by the audio thread - purely cosmetic, shown in
+    // the UI only).
+    struct SongSection
+    {
+        std::atomic<int> globalPatternSlot { 0 };
+        std::atomic<int> repeatCount { 1 };
+        juce::String label;
+    };
+    // Generous fixed cap, same "always allocate the max" philosophy as
+    // every other bank in this class - a song reuses Global Patterns
+    // across many sections (a "Chorus" section might appear four times
+    // pointing at the same Global Pattern), so this is deliberately
+    // larger than globalPatternBankSize, not bound by it.
+    static constexpr int maxSongSections = 32;
+    std::array<SongSection, maxSongSections> song;
+
+    int getSongLength() const { return songLength.load(); }
+    // Bounds-checked read/write access for the UI's section rows -
+    // returns a reference into the fixed array (never null; indices
+    // beyond the current length are simply unused rows, still valid
+    // memory, matching StepPattern's own "always allocate maxLength"
+    // convention).
+    SongSection& songSectionAt (int index) { return song[(size_t) juce::jlimit (0, maxSongSections - 1, index)]; }
+    const SongSection& songSectionAt (int index) const { return song[(size_t) juce::jlimit (0, maxSongSections - 1, index)]; }
+    // For ProjectIO::load only - every other caller should go through
+    // addSongSection/removeSongSection so the array stays contiguous
+    // (no gaps); load already writes sections in order starting at 0,
+    // so it just needs to declare how many are valid afterward.
+    void setSongLength (int length) { songLength.store (juce::jlimit (0, maxSongSections, length)); }
+
+    // Structural edits below are UI-thread-only, exactly like every
+    // other pattern-bank edit in this class - see the class-level
+    // reasoning on why array shifts here are safe (no reallocation, no
+    // crash risk; a section mid-shift being read by the audio thread at
+    // the exact same instant is, at worst, one block of stale section
+    // data, the same class of benign glitch already accepted for Paste
+    // while playing).
+    void addSongSection (int globalPatternSlot)
+    {
+        int len = songLength.load();
+        if (len >= maxSongSections)
+            return;
+        song[(size_t) len].globalPatternSlot.store (globalPatternSlot);
+        song[(size_t) len].repeatCount.store (1);
+        song[(size_t) len].label.clear();
+        songLength.store (len + 1);
+    }
+    void removeSongSection (int index)
+    {
+        int len = songLength.load();
+        if (index < 0 || index >= len)
+            return;
+        for (int i = index; i < len - 1; ++i)
+        {
+            song[(size_t) i].globalPatternSlot.store (song[(size_t) (i + 1)].globalPatternSlot.load());
+            song[(size_t) i].repeatCount.store (song[(size_t) (i + 1)].repeatCount.load());
+            song[(size_t) i].label = song[(size_t) (i + 1)].label;
+        }
+        songLength.store (len - 1);
+    }
+    void moveSongSectionUp (int index)
+    {
+        if (index <= 0 || index >= songLength.load())
+            return;
+        swapSongSections (index, index - 1);
+    }
+    void moveSongSectionDown (int index)
+    {
+        if (index < 0 || index >= songLength.load() - 1)
+            return;
+        swapSongSections (index, index + 1);
+    }
+
+    // Playback - see AudioEngine.cpp's advanceStep/renderNextBlock for
+    // the actual advancement logic. Engaging/disengaging never touches
+    // the transport by itself except requestPlaySong (an explicit "play
+    // from the top" action, same spirit as clicking a Global Pattern
+    // button) - Stop and any manual Global Pattern click both disengage
+    // Song Mode, so the transport never fights the user's hands, same
+    // precedent as every other "manual always wins, live" control in
+    // this app.
+    void requestPlaySong() { if (songLength.load() > 0) songPlayRequested.store (true); }
+    void disengageSongMode() { songModeEngaged.store (false); }
+    bool isSongModeEngaged() const { return songModeEngaged.load(); }
+    int getCurrentSongSectionIndex() const { return currentSongSectionIndex.load(); }
+    int getCurrentSongSectionRepeats() const { return songSectionRepeatsSoFar.load(); }
+
 private:
+    void swapSongSections (int a, int b)
+    {
+        int gp = song[(size_t) a].globalPatternSlot.load();
+        int rc = song[(size_t) a].repeatCount.load();
+        juce::String lbl = song[(size_t) a].label;
+        song[(size_t) a].globalPatternSlot.store (song[(size_t) b].globalPatternSlot.load());
+        song[(size_t) a].repeatCount.store (song[(size_t) b].repeatCount.load());
+        song[(size_t) a].label = song[(size_t) b].label;
+        song[(size_t) b].globalPatternSlot.store (gp);
+        song[(size_t) b].repeatCount.store (rc);
+        song[(size_t) b].label = lbl;
+    }
+    std::atomic<int> songLength { 0 };
+
     // Copy/Paste clipboards - see the public methods above. Sized the
     // same as a normal bank slot; content is meaningless until
     // xClipboardHasContent is true (mirrors PointCurve/StepPattern's own
@@ -588,6 +705,23 @@ private:
     bool hihatClipboardHasContent = false;
 
     enum class TransportCmd { None, Play, Stop };
+
+    // Song Mode playback state - see the public API above.
+    // songStepsSinceSectionStart is audio-thread-only (mirrors
+    // globalStep's own "mutated exclusively inside renderNextBlock/
+    // advanceStep" convention) - it's what distinguishes "a genuine
+    // full-cycle wrap" from "the very first step right after switching
+    // into this section," which would otherwise also compute to
+    // globalStep==0 and misfire an immediate extra repeat/advance (see
+    // the design conversation this was worked out in). Reset to 0 only
+    // by switchToSongSection, incremented once per advanceStep() call
+    // while Song Mode is engaged.
+    void switchToSongSection (int index);
+    std::atomic<bool> songModeEngaged { false };
+    std::atomic<bool> songPlayRequested { false };
+    std::atomic<int> currentSongSectionIndex { 0 };
+    std::atomic<int> songSectionRepeatsSoFar { 0 };
+    int songStepsSinceSectionStart = 0;
 
     void advanceStep();
     void resolveDelaySends();

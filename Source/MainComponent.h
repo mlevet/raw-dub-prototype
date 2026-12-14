@@ -275,13 +275,17 @@ private:
     // components is collected into one of these vectors (populated once,
     // in the constructor) so switching tabs is just "hide these, show
     // those" instead of touching every component individually inline.
-    // currentInstrumentTab: 0=Kick, 1=Bass, 2=Skank, 3=Snare, 4=Hi-Hat, 5=Delay.
+    // currentInstrumentTab: 0=Kick, 1=Bass, 2=Skank, 3=Snare, 4=Hi-Hat, 5=Delay, 6=Song.
+    // Song sits behind the same tab machinery as the six instruments for
+    // reuse (show/hide, scrolling, layout-returns-height) even though it
+    // isn't an instrument - it's a project-level concept, same tier as
+    // Global Patterns, just reachable the same way.
     void switchInstrumentTab (int tab);
     // Each returns the total height it laid out its components into
     // (area.getY() after every removeFromTop call) - resized() uses this
     // to size pageContent so pageViewport's scrollbar knows exactly how
     // far there is to scroll for whichever tab is currently showing. All
-    // six take a page-content-relative area (already narrower than the
+    // seven take a page-content-relative area (already narrower than the
     // window - see pageContent's comment) with a generous, deliberately
     // oversized height; nothing about the row layout itself changed,
     // only where these components live (pageContent, not MainComponent
@@ -292,9 +296,10 @@ private:
     int layoutSnareSection (juce::Rectangle<int> area);
     int layoutHiHatSection (juce::Rectangle<int> area);
     int layoutDelaySection (juce::Rectangle<int> area);
+    int layoutSongSection (juce::Rectangle<int> area);
     int currentInstrumentTab = 0;
-    std::array<juce::TextButton, 6> instrumentTabButtons; // Kick / Bass / Skank / Snare / Hi-Hat / Delay
-    std::vector<juce::Component*> kickComponents, bassComponents, skankComponents, snareComponents, hihatComponents, delayComponents;
+    std::array<juce::TextButton, 7> instrumentTabButtons; // Kick / Bass / Skank / Snare / Hi-Hat / Delay / Song
+    std::vector<juce::Component*> kickComponents, bassComponents, skankComponents, snareComponents, hihatComponents, delayComponents, songComponents;
 
     // Bass in particular has grown too tall to fit one window (curves,
     // transient modules) - every per-instrument-tab component
@@ -532,6 +537,41 @@ private:
     juce::Label delayLengthLabel { {}, "Length" };
     std::array<juce::TextButton, 4> delayLengthButtons;
     int delayPlayheadStep = -1;
+
+    // Song - see project_raw_dub_song_architecture memory and
+    // AudioEngine::SongSection. A project-level concept, not an
+    // instrument - reuses the instrument-tab mechanism purely for
+    // reachability (see currentInstrumentTab's own comment). Each row
+    // is nothing but a reference to an existing Global Pattern plus a
+    // repeat count plus a cosmetic label - no clips, no timeline, no
+    // per-row overrides (that's what Duplicate + Make Unique on the
+    // Global Pattern itself are for). Reordering is Up/Down buttons,
+    // not drag-and-drop - this app has no drag interactions anywhere
+    // else, and inventing one for a single feature isn't worth it.
+    juce::TextButton playSongButton { "Play Song" };
+    juce::TextButton addSongSectionButton { "Add Section" };
+    juce::Label songStatusLabel; // "Playing: Verse (3/16)" while Song Mode is engaged, blank otherwise
+    struct SongSectionRow
+    {
+        juce::TextButton upButton { "Up" };
+        juce::TextButton downButton { "Down" };
+        juce::Label labelEditor; // double-click to edit - "Intro", "Verse"... purely cosmetic
+        juce::Slider globalPatternSlider; // which Global Pattern (1-16)
+        juce::Slider repeatSlider; // how many times to repeat before advancing
+        juce::TextButton deleteButton { "Delete" };
+    };
+    static constexpr int maxSongSectionRows = RawDub::AudioEngine::maxSongSections;
+    std::array<SongSectionRow, maxSongSectionRows> songSectionRows;
+    // cached playhead state, compared in timerCallback - only calls
+    // refreshSongSection() when something actually changed, same
+    // throttling already used for every step playhead in this app.
+    int songPlayheadIndex = -1;
+    int songPlayheadRepeats = -1;
+    // Syncs every row's values/visibility to engine.song, and highlights
+    // whichever row is currently playing (only while Song Mode is
+    // engaged) - the section-level equivalent of the step playhead
+    // every instrument tab already has.
+    void refreshSongSection();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
 };

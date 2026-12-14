@@ -167,7 +167,11 @@ void AudioEngine::prepare (double newSampleRate, int blockSizeHint)
 }
 
 void AudioEngine::play() { pendingCommand.store (TransportCmd::Play); }
-void AudioEngine::stop() { pendingCommand.store (TransportCmd::Stop); }
+// Stopping fully exits Song Mode too - a subsequent plain Play should
+// never silently still be song-driven without the user asking for that
+// again via requestPlaySong(), same "manual action always wins, live"
+// precedent as every other transport control here.
+void AudioEngine::stop() { pendingCommand.store (TransportCmd::Stop); songModeEngaged.store (false); }
 
 void AudioEngine::resetToDefaults()
 {
@@ -212,6 +216,18 @@ void AudioEngine::resetToDefaults()
     for (auto& gp : globalPatterns)
         gp.reset();
 
+    for (auto& section : song)
+    {
+        section.globalPatternSlot.store (0);
+        section.repeatCount.store (1);
+        section.label.clear();
+    }
+    songLength.store (0);
+    songModeEngaged.store (false);
+    currentSongSectionIndex.store (0);
+    songSectionRepeatsSoFar.store (0);
+    songStepsSinceSectionStart = 0;
+
     kick.resetToDefaults();
     bass.resetToDefaults();
     skank.resetToDefaults();
@@ -235,6 +251,24 @@ double AudioEngine::samplesPerStep() const
     return sampleRate / stepsPerSecond;
 }
 
+// Reuses setCurrentGlobalPatternSlot + recallGlobalPattern verbatim -
+// both are already nothing but jlimit-clamped atomic stores, so this
+// was already safe to call from the audio thread before Song Mode
+// existed; only the CALLER (advanceStep, or renderNextBlock consuming
+// a requestPlaySong) is new. If the referenced Global Pattern was never
+// actually saved (recallGlobalPattern returns false), the section index
+// still advances - the audible patterns just don't change, same as
+// clicking an empty Global Pattern button today already is a no-op.
+void AudioEngine::switchToSongSection (int index)
+{
+    currentSongSectionIndex.store (index);
+    songSectionRepeatsSoFar.store (0);
+    songStepsSinceSectionStart = 0;
+    int slot = songSectionAt (index).globalPatternSlot.load();
+    setCurrentGlobalPatternSlot (slot);
+    recallGlobalPattern (slot);
+}
+
 void AudioEngine::advanceStep()
 {
     // cycle length is whichever pattern is currently longer; all lengths
@@ -246,6 +280,36 @@ void AudioEngine::advanceStep()
                                   juce::jmax (snarePattern().getActiveLength(), hihatPattern().getActiveLength()))));
     globalStep = (globalStep + 1) % cycleLength;
     globalStepAtomic.store (globalStep);
+
+    // Song Mode advancement - quantized to a full-cycle boundary, never
+    // mid-pattern, so a section change is always either seamless (lands
+    // exactly on the new section's own step 0, since we're already at
+    // globalStep 0 the instant a cycle completes) or simply doesn't
+    // happen yet. songStepsSinceSectionStart (not globalStep itself) is
+    // what's compared against cycleLength here - see its own comment on
+    // why: globalStep also reads as 0 on the very first step right
+    // after switchToSongSection runs (the Play command's "-1 then +1"
+    // trick), which would otherwise misfire an extra repeat/advance
+    // before the section has actually played once.
+    if (songModeEngaged.load())
+    {
+        ++songStepsSinceSectionStart;
+        if (songStepsSinceSectionStart >= cycleLength)
+        {
+            songStepsSinceSectionStart = 0;
+            int len = songLength.load();
+            if (len > 0)
+            {
+                int idx = juce::jlimit (0, len - 1, currentSongSectionIndex.load());
+                int repeatsSoFar = songSectionRepeatsSoFar.load() + 1;
+                int target = juce::jmax (1, songSectionAt (idx).repeatCount.load());
+                if (repeatsSoFar < target)
+                    songSectionRepeatsSoFar.store (repeatsSoFar);
+                else
+                    switchToSongSection ((idx + 1) % len); // loops back to the top at the end of the song
+            }
+        }
+    }
 
     const auto& gp = globalPatterns[(size_t) currentGlobalPatternSlot.load()];
 
@@ -426,6 +490,21 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
     // always current, whether playing, stopped, or freshly launched -
     // see resolveDelaySends' own comment.
     resolveDelaySends();
+
+    // requestPlaySong() sets this flag AND calls play() (which sets
+    // pendingCommand separately) - both are consumed together here, in
+    // the same block, so the section-0 switch always lands before
+    // advanceStep() below picks up the resulting patterns. A genuinely
+    // separate flag rather than a new TransportCmd value because it
+    // answers a different question ("which section to start from," not
+    // "start/stop") - collapsing them would mean Play alone could no
+    // longer mean "just resume the transport, whatever's already
+    // selected," which is still the default (Song Mode off) behavior.
+    if (songPlayRequested.exchange (false))
+    {
+        songModeEngaged.store (true);
+        switchToSongSection (0);
+    }
 
     // Transport start/stop is only ever applied here, on the audio thread,
     // so globalStep / samplePositionInStep never need cross-thread locking.

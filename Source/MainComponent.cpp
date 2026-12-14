@@ -106,6 +106,7 @@ MainComponent::MainComponent()
                         row->curveExpanded = false;
                     refreshParamSlidersFromEngine();
                     refreshStepColours();
+                    refreshSongSection();
                     resized();
                 }
             });
@@ -138,6 +139,7 @@ MainComponent::MainComponent()
                     row->curveExpanded = false;
                 refreshParamSlidersFromEngine();
                 refreshStepColours();
+                refreshSongSection();
                 resized();
             }));
     };
@@ -150,6 +152,10 @@ MainComponent::MainComponent()
     // project_raw_dub_song_architecture memory).
     auto recallGlobalPatternUI = [this] (int slot)
     {
+        // a manual recall is "you've taken the wheel" - Song Mode (if it
+        // was driving) steps aside rather than fighting the click, same
+        // precedent as every other manual-always-wins control here.
+        engine.disengageSongMode();
         engine.setCurrentGlobalPatternSlot (slot);
         if (engine.recallGlobalPattern (slot))
         {
@@ -219,8 +225,8 @@ MainComponent::MainComponent()
     // --- Instrument tabs: only one instrument's section is shown at a
     // time, not all three stacked/scrolled ---
     {
-        const char* names[6] = { "Kick", "Bass", "Skank", "Snare", "Hi-Hat", "Delay" };
-        for (int i = 0; i < 6; ++i)
+        const char* names[7] = { "Kick", "Bass", "Skank", "Snare", "Hi-Hat", "Delay", "Song" };
+        for (int i = 0; i < 7; ++i)
         {
             auto& btn = instrumentTabButtons[(size_t) i];
             btn.setButtonText (names[i]);
@@ -1217,6 +1223,71 @@ MainComponent::MainComponent()
         delayBypassButton.setColour (juce::TextButton::textColourOffId, newBypass ? juce::Colours::white : juce::Colours::black);
     };
 
+    // --- Song (see project_raw_dub_song_architecture memory and
+    // AudioEngine::SongSection) - an ordered, reorderable list of plain
+    // references to existing Global Patterns, nothing else. No new
+    // musical data or overrides live here - see the header comment on
+    // songSectionRows for why. ---
+    pageContent.addAndMakeVisible (playSongButton);
+    playSongButton.onClick = [this] { engine.requestPlaySong(); };
+
+    pageContent.addAndMakeVisible (addSongSectionButton);
+    addSongSectionButton.onClick = [this]
+    {
+        // seeds the new row with whichever Global Pattern is currently
+        // selected - never a jump to an arbitrary default, matches
+        // "never a silent surprise" precedent used everywhere else.
+        engine.addSongSection (engine.getCurrentGlobalPatternSlot());
+        refreshSongSection();
+        resized();
+    };
+
+    pageContent.addAndMakeVisible (songStatusLabel);
+    songStatusLabel.setJustificationType (juce::Justification::centredLeft);
+
+    for (int i = 0; i < maxSongSectionRows; ++i)
+    {
+        auto& row = songSectionRows[(size_t) i];
+
+        pageContent.addAndMakeVisible (row.upButton);
+        row.upButton.onClick = [this, i] { engine.moveSongSectionUp (i); refreshSongSection(); resized(); };
+
+        pageContent.addAndMakeVisible (row.downButton);
+        row.downButton.onClick = [this, i] { engine.moveSongSectionDown (i); refreshSongSection(); resized(); };
+
+        pageContent.addAndMakeVisible (row.labelEditor);
+        row.labelEditor.setEditable (false, true, false); // double-click only, matches this app's "double-click to type an exact value" convention elsewhere
+        row.labelEditor.setJustificationType (juce::Justification::centredLeft);
+        row.labelEditor.onTextChange = [this, i]
+        {
+            engine.songSectionAt (i).label = songSectionRows[(size_t) i].labelEditor.getText();
+        };
+
+        pageContent.addAndMakeVisible (row.globalPatternSlider);
+        row.globalPatternSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+        row.globalPatternSlider.setScrollWheelEnabled (false);
+        row.globalPatternSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 50, 22);
+        row.globalPatternSlider.setRange (1.0, (double) RawDub::AudioEngine::globalPatternBankSize, 1.0);
+        row.globalPatternSlider.onValueChange = [this, i]
+        {
+            // stored 0-indexed internally, shown 1-indexed - same convention as every Global Pattern button elsewhere
+            engine.songSectionAt (i).globalPatternSlot.store ((int) songSectionRows[(size_t) i].globalPatternSlider.getValue() - 1);
+        };
+
+        pageContent.addAndMakeVisible (row.repeatSlider);
+        row.repeatSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+        row.repeatSlider.setScrollWheelEnabled (false);
+        row.repeatSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 50, 22);
+        row.repeatSlider.setRange (1.0, 99.0, 1.0);
+        row.repeatSlider.onValueChange = [this, i]
+        {
+            engine.songSectionAt (i).repeatCount.store ((int) songSectionRows[(size_t) i].repeatSlider.getValue());
+        };
+
+        pageContent.addAndMakeVisible (row.deleteButton);
+        row.deleteButton.onClick = [this, i] { engine.removeSongSection (i); refreshSongSection(); resized(); };
+    }
+
     // --- component groups for the instrument tabs (see switchInstrumentTab) ---
     kickComponents = { &kickTriggerButton, &kickClearButton, &kickMuteButton, &kickTitleLabel, &kickLengthLabel, &kickPatternBankLabel,
                         &kickSharedLabel, &kickMakeUniqueButton, &kickCopyButton, &kickPasteButton };
@@ -1304,6 +1375,17 @@ MainComponent::MainComponent()
         delayComponents.push_back (&row.curveEditor);
     }
 
+    songComponents = { &playSongButton, &addSongSectionButton, &songStatusLabel };
+    for (auto& row : songSectionRows)
+    {
+        songComponents.push_back (&row.upButton);
+        songComponents.push_back (&row.downButton);
+        songComponents.push_back (&row.labelEditor);
+        songComponents.push_back (&row.globalPatternSlider);
+        songComponents.push_back (&row.repeatSlider);
+        songComponents.push_back (&row.deleteButton);
+    }
+
     switchInstrumentTab (0);
 
     refreshBassPitchViewport (false);
@@ -1317,6 +1399,7 @@ MainComponent::MainComponent()
     // adding Mute made worth finally closing here.
     refreshParamSlidersFromEngine();
     refreshCopyPasteButtons(); // nothing copied yet this session - every Paste starts disabled
+    refreshSongSection(); // syncs rows to whatever the legacy auto-load above may have set
     updatePlayButtonText();
 
     setAudioChannels (0, 2);
@@ -1338,8 +1421,9 @@ void MainComponent::switchInstrumentTab (int tab)
     for (auto* c : snareComponents) c->setVisible (tab == 3);
     for (auto* c : hihatComponents) c->setVisible (tab == 4);
     for (auto* c : delayComponents) c->setVisible (tab == 5);
+    for (auto* c : songComponents)  c->setVisible (tab == 6);
 
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 7; ++i)
     {
         bool isActive = (i == tab);
         instrumentTabButtons[(size_t) i].setColour (juce::TextButton::buttonColourId, isActive ? juce::Colours::black : juce::Colours::white);
@@ -1355,6 +1439,7 @@ void MainComponent::switchInstrumentTab (int tab)
     // shown when actually shared) that the blanket show/hide above
     // doesn't know about - re-correct it now
     refreshPatternSharingIndicators();
+    refreshSongSection();
     // same problem for every instrument's curve rows: the blanket show
     // above just force-showed every row's curveEditor regardless of
     // whether that row's curve is actually active/expanded - re-correct
@@ -1477,6 +1562,8 @@ void MainComponent::resized()
     instrumentTabButtons[4].setBounds (tabsRow.removeFromLeft (100));
     tabsRow.removeFromLeft (6);
     instrumentTabButtons[5].setBounds (tabsRow.removeFromLeft (100));
+    tabsRow.removeFromLeft (6);
+    instrumentTabButtons[6].setBounds (tabsRow.removeFromLeft (100));
 
     area.removeFromTop (16);
 
@@ -1511,8 +1598,10 @@ void MainComponent::resized()
         usedHeight = layoutSnareSection (contentArea);
     else if (currentInstrumentTab == 4)
         usedHeight = layoutHiHatSection (contentArea);
-    else
+    else if (currentInstrumentTab == 5)
         usedHeight = layoutDelaySection (contentArea);
+    else
+        usedHeight = layoutSongSection (contentArea);
     pageContent.setSize (contentWidth, usedHeight);
 }
 
@@ -2023,6 +2112,42 @@ int MainComponent::layoutDelaySection (juce::Rectangle<int> area)
     return area.getY();
 }
 
+int MainComponent::layoutSongSection (juce::Rectangle<int> area)
+{
+    auto header = area.removeFromTop (28);
+    songStatusLabel.setBounds (header.removeFromLeft (400));
+    addSongSectionButton.setBounds (header.removeFromRight (120));
+    header.removeFromRight (8);
+    playSongButton.setBounds (header.removeFromRight (100));
+
+    area.removeFromTop (12);
+
+    int len = engine.getSongLength();
+    for (int i = 0; i < maxSongSectionRows; ++i)
+    {
+        if (i >= len)
+            break; // invisible rows past the end don't consume layout space
+
+        auto& row = songSectionRows[(size_t) i];
+        auto rowArea = area.removeFromTop (32);
+        row.upButton.setBounds (rowArea.removeFromLeft (40));
+        rowArea.removeFromLeft (4);
+        row.downButton.setBounds (rowArea.removeFromLeft (50));
+        rowArea.removeFromLeft (8);
+        row.labelEditor.setBounds (rowArea.removeFromLeft (140));
+        rowArea.removeFromLeft (8);
+        row.globalPatternSlider.setBounds (rowArea.removeFromLeft (160));
+        rowArea.removeFromLeft (8);
+        row.repeatSlider.setBounds (rowArea.removeFromLeft (160));
+        rowArea.removeFromLeft (8);
+        row.deleteButton.setBounds (rowArea.removeFromLeft (70));
+
+        area.removeFromTop (6);
+    }
+
+    return area.getY();
+}
+
 void MainComponent::timerCallback()
 {
     updatePlayButtonText();
@@ -2044,6 +2169,15 @@ void MainComponent::timerCallback()
         hihatPlayheadStep = hihatStep;
         delayPlayheadStep = delayStep;
         refreshStepColours();
+    }
+
+    int songIndex = engine.isSongModeEngaged() ? engine.getCurrentSongSectionIndex() : -1;
+    int songRepeats = engine.isSongModeEngaged() ? engine.getCurrentSongSectionRepeats() : -1;
+    if (songIndex != songPlayheadIndex || songRepeats != songPlayheadRepeats)
+    {
+        songPlayheadIndex = songIndex;
+        songPlayheadRepeats = songRepeats;
+        refreshSongSection();
     }
 
     // edge-scroll while a pitch drag holds in the top/bottom band - see
@@ -2685,6 +2819,62 @@ void MainComponent::refreshCopyPasteButtons()
     skankPasteButton.setEnabled (engine.hasSkankClipboard());
     snarePasteButton.setEnabled (engine.hasSnareClipboard());
     hihatPasteButton.setEnabled (engine.hasHiHatClipboard());
+}
+
+// Full sync: row visibility/values from engine.song, plus which row (if
+// any) is highlighted as currently playing - the section-level
+// equivalent of the step playhead every instrument tab already has.
+// Called after every structural edit (add/remove/reorder/project load)
+// and from the 30Hz timer whenever the playing section/repeat changes -
+// see timerCallback. Deliberately does NOT call resized() itself (row
+// COUNT changes need that, a playhead-only update doesn't) - callers
+// that actually add/remove a row call it themselves afterward, same
+// convention as every other structural edit in this app.
+void MainComponent::refreshSongSection()
+{
+    int len = engine.getSongLength();
+    bool engaged = engine.isSongModeEngaged();
+    int playingIndex = engaged ? engine.getCurrentSongSectionIndex() : -1;
+
+    for (int i = 0; i < maxSongSectionRows; ++i)
+    {
+        auto& row = songSectionRows[(size_t) i];
+        bool visible = i < len;
+        row.upButton.setVisible (visible);
+        row.downButton.setVisible (visible);
+        row.labelEditor.setVisible (visible);
+        row.globalPatternSlider.setVisible (visible);
+        row.repeatSlider.setVisible (visible);
+        row.deleteButton.setVisible (visible);
+        if (! visible)
+            continue;
+
+        const auto& section = engine.songSectionAt (i);
+        row.globalPatternSlider.setValue ((double) (section.globalPatternSlot.load() + 1), juce::dontSendNotification);
+        row.repeatSlider.setValue ((double) section.repeatCount.load(), juce::dontSendNotification);
+        // an empty label still shows something meaningful rather than a
+        // blank row - never overwrites the actual (empty) stored label,
+        // this is purely a display fallback
+        row.labelEditor.setText (section.label.isNotEmpty() ? section.label : ("Section " + juce::String (i + 1)),
+                                  juce::dontSendNotification);
+
+        bool isPlaying = (i == playingIndex);
+        row.labelEditor.setColour (juce::Label::backgroundColourId, isPlaying ? juce::Colours::black : juce::Colours::white);
+        row.labelEditor.setColour (juce::Label::textColourId, isPlaying ? juce::Colours::white : juce::Colours::black);
+    }
+
+    if (playingIndex >= 0 && playingIndex < len)
+    {
+        const auto& section = engine.songSectionAt (playingIndex);
+        juce::String label = section.label.isNotEmpty() ? section.label : ("Section " + juce::String (playingIndex + 1));
+        songStatusLabel.setText ("Playing: " + label + " (" + juce::String (engine.getCurrentSongSectionRepeats() + 1)
+                                      + "/" + juce::String (section.repeatCount.load()) + ")",
+                                  juce::dontSendNotification);
+    }
+    else
+    {
+        songStatusLabel.setText ({}, juce::dontSendNotification);
+    }
 }
 
 void MainComponent::setVoiceLength (RawDub::StepPattern& pattern, int newLength, int& viewPage)
