@@ -269,7 +269,7 @@ Outcome (2026-12-14):
   Cutoff / Resonance / Color (FM, Organ) / SawMix (Classic).
 
 
-PHASE 6 - RESONANT PERCUSSION                         (snare done; Perc next)
+PHASE 6 - RESONANT PERCUSSION                                     (done)
 -----------------------------------------------------------------------
 - Resonator bank (3-4 tuned modes) excited by an impulse / short noise.
 - Snare: "woody" mode using the bank instead of the single sine (TNT:
@@ -298,6 +298,12 @@ Outcome so far (2026-12-14):
   14.5 with the ring deliberately lengthened (-40 dB at 339 ms vs 474 in
   the reference, toward the long "violent" ring the user wants).
 - Snare / hat noise now fixed-seed, so renders and tests reproduce.
+- Perc voice (tab 7, shown between Hi-Hat and Delay): struck modes +
+  crack + noise + optional lowpass, Sample layer + Machine, own pattern
+  bank / Global Pattern index / overrides / save-load (projects from
+  before it load an empty default Perc). Presets Block (TNT's click:
+  20 ms and noise-free as measured, but darker - centroid ~1.15 vs
+  ~1.74 kHz), Rim, Clave, Bongo, Cowbell. Tabs narrowed to fit eight.
 
 
 PHASE 7 - LEAD + HORNS (NEW INSTRUMENTS)

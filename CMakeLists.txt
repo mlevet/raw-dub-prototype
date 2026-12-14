@@ -35,6 +35,9 @@ target_sources(RawDubPrototype PRIVATE
     Source/DubDelay.cpp
     Source/Sampler.h
     Source/Sampler.cpp
+    Source/Resonator.h
+    Source/PercSynth.h
+    Source/PercSynth.cpp
     Source/PointCurve.h
     Source/SkankPatternSlot.h
     Source/StepPattern.h
@@ -76,6 +79,7 @@ target_sources(RawDubRender PRIVATE
     Source/HiHatSynth.cpp
     Source/DubDelay.cpp
     Source/Sampler.cpp
+    Source/PercSynth.cpp
 )
 
 target_compile_definitions(RawDubRender PUBLIC
@@ -107,6 +111,7 @@ target_sources(RawDubTests PRIVATE
     Source/HiHatSynth.cpp
     Source/DubDelay.cpp
     Source/Sampler.cpp
+    Source/PercSynth.cpp
 )
 
 target_compile_definitions(RawDubTests PUBLIC

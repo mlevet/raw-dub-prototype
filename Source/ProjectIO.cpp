@@ -380,6 +380,22 @@ juce::var hihatBankToVar (AudioEngine& engine)
     return arr;
 }
 
+juce::var percBankToVar (AudioEngine& engine)
+{
+    juce::Array<juce::var> arr;
+    for (auto& p : engine.percBank)
+        arr.add (patternToVar (p));
+    return arr;
+}
+
+// Perc's own continuous params by JSON key (its sample layer's five go
+// through saveLayers/loadLayers like the other drums').
+const std::pair<const char*, PercParamID> percParamKeys[] = {
+    { "tune", PercParamID::Tune },   { "ring", PercParamID::Ring },         { "crack", PercParamID::Crack },
+    { "noiseMix", PercParamID::NoiseMix }, { "decay", PercParamID::Decay }, { "drive", PercParamID::Drive },
+    { "cutoff", PercParamID::Cutoff }, { "delaySend", PercParamID::DelaySend },
+};
+
 juce::var skankBankToVar (AudioEngine& engine)
 {
     juce::Array<juce::var> arr;
@@ -537,6 +553,19 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     hihatObj->setProperty ("patternBank", hihatBankToVar (engine));
     root->setProperty ("hihat", juce::var (hihatObj));
 
+    auto* percParams = new juce::DynamicObject();
+    for (const auto& [key, id] : percParamKeys)
+        percParams->setProperty (key, (double) engine.perc.getParam (id)->load());
+    percParams->setProperty ("modeSet", engine.perc.modeSet.load());
+    percParams->setProperty ("volume", (double) engine.perc.volume.load());
+    percParams->setProperty ("muted", engine.perc.muted.load());
+    auto* percObj = new juce::DynamicObject();
+    saveLayers (percParams, percObj, engine.perc.layers, file);
+    percObj->setProperty ("params", juce::var (percParams));
+    percObj->setProperty ("currentPatternIndex", engine.getCurrentPercPatternIndex());
+    percObj->setProperty ("patternBank", percBankToVar (engine));
+    root->setProperty ("perc", juce::var (percObj));
+
     // Global Patterns - see project_raw_dub_song_architecture memory.
     // No musical data, just five saved indices per slot, plus optional
     // section-level voicing overrides (see AudioEngine::OverrideSlots -
@@ -561,12 +590,14 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
             obj->setProperty ("skank", gp.skankIndex);
             obj->setProperty ("snare", gp.snareIndex);
             obj->setProperty ("hihat", gp.hihatIndex);
+            obj->setProperty ("perc", gp.percIndex);
         }
         obj->setProperty ("bassOverrides", overrideMapToVar (gp.bassOverrides));
         obj->setProperty ("kickOverrides", overrideMapToVar (gp.kickOverrides));
         obj->setProperty ("skankOverrides", overrideMapToVar (gp.skankOverrides));
         obj->setProperty ("snareOverrides", overrideMapToVar (gp.snareOverrides));
         obj->setProperty ("hihatOverrides", overrideMapToVar (gp.hihatOverrides));
+        obj->setProperty ("percOverrides", overrideMapToVar (gp.percOverrides));
         obj->setProperty ("delayOverrides", overrideMapToVar (gp.delayOverrides));
         globalPatternsArr.add (juce::var (obj));
     }
@@ -804,6 +835,37 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         }
     }
 
+    // Perc (Phase 6) - absent = saved before it existed: an empty, default
+    // Perc, never whatever the previously open project had
+    auto percVar = rootVar.getProperty ("perc", juce::var());
+    engine.perc.resetToDefaults();
+    for (auto& pattern : engine.percBank)
+    {
+        pattern.clearAll();
+        pattern.setActiveLength (numSteps);
+    }
+    engine.setCurrentPercPatternIndex (0);
+    if (percVar.isObject())
+    {
+        auto p = percVar.getProperty ("params", juce::var());
+        for (const auto& [key, id] : percParamKeys)
+        {
+            auto* param = engine.perc.getParam (id);
+            param->store ((float) (double) p.getProperty (key, (double) param->load()));
+        }
+        engine.perc.modeSet.store (juce::jlimit (0, numModeSets - 1, (int) p.getProperty ("modeSet", engine.perc.modeSet.load())));
+        engine.perc.volume.store ((float) (double) p.getProperty ("volume", (double) engine.perc.volume.load()));
+        engine.perc.muted.store ((bool) p.getProperty ("muted", false));
+        loadLayers (p, percVar, engine.perc.layers, engine.samples, file, true);
+
+        if (auto* bankArr = percVar.getProperty ("patternBank", juce::var()).getArray())
+        {
+            for (int i = 0; i < AudioEngine::bankSize && i < bankArr->size(); ++i)
+                patternFromVar ((*bankArr)[i], engine.percBank[(size_t) i]);
+            engine.setCurrentPercPatternIndex ((int) percVar.getProperty ("currentPatternIndex", 0));
+        }
+    }
+
     auto* globalPatternsArr = rootVar.getProperty ("globalPatterns", juce::var()).getArray();
     if (globalPatternsArr != nullptr)
     {
@@ -817,6 +879,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
             gp.skankIndex = (int) slotVar.getProperty ("skank", 0);
             gp.snareIndex = (int) slotVar.getProperty ("snare", 0);
             gp.hihatIndex = (int) slotVar.getProperty ("hihat", 0);
+            gp.percIndex = (int) slotVar.getProperty ("perc", 0);
             // absent entirely = legacy save from before overrides existed
             // (or before they covered this instrument) - empty map is
             // already correct (no overrides configured)
@@ -825,6 +888,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
             overrideMapFromVar (slotVar.getProperty ("skankOverrides", juce::var()), gp.skankOverrides);
             overrideMapFromVar (slotVar.getProperty ("snareOverrides", juce::var()), gp.snareOverrides);
             overrideMapFromVar (slotVar.getProperty ("hihatOverrides", juce::var()), gp.hihatOverrides);
+            overrideMapFromVar (slotVar.getProperty ("percOverrides", juce::var()), gp.percOverrides);
             overrideMapFromVar (slotVar.getProperty ("delayOverrides", juce::var()), gp.delayOverrides);
         }
     }

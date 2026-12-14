@@ -362,6 +362,41 @@ void testModalSnare (const juce::File& file)
     expectNear ("Ring snare still rings at 812 Hz 100 ms in (vs 650 Hz)", atMode > 10.0 * offMode ? 1.0 : 0.0, 1.0);
 }
 
+void testPerc (const juce::File& file)
+{
+    std::cout << "perc voice\n";
+    AudioEngine engine;
+    engine.percPattern().toggle (3);
+    engine.perc.modeSet.store (4);
+    engine.perc.tuneHz.store (777.0f);
+    ProjectIO::save (engine, file);
+    AudioEngine loaded;
+    ProjectIO::load (loaded, file);
+    expectNear ("perc step round-trips", loaded.percPattern().isOn (3) ? 1 : 0, 1);
+    expectNear ("perc mode set round-trips", loaded.perc.modeSet.load(), 4);
+    expectNear ("perc tune round-trips", loaded.perc.tuneHz.load(), 777.0, 1e-3);
+
+    // a project from before Perc existed loads an empty, default Perc - not the previous project's
+    auto root = juce::JSON::parse (file);
+    root.getDynamicObject()->removeProperty ("perc");
+    file.replaceWithText (juce::JSON::toString (root));
+    ProjectIO::load (loaded, file);
+    expectNear ("legacy: perc pattern empty", loaded.percPattern().isOn (3) ? 1 : 0, 0);
+    expectNear ("legacy: perc defaults", loaded.perc.tuneHz.load(), 1050.0, 1e-3);
+
+    // the voice itself rings at its tune
+    PercSynth perc;
+    perc.prepare (44100.0);
+    applyPreset (perc, percPresets()[4]); // Cowbell: long ring
+    perc.trigger();
+    std::vector<float> out (8820, 0.0f);
+    perc.renderAdd (out.data(), (int) out.size());
+    double peak = 0.0;
+    for (auto x : out)
+        peak = std::max (peak, (double) std::abs (x));
+    expectNear ("perc makes sound, below clipping", peak > 0.05 && peak < 1.0 ? 1.0 : 0.0, 1.0);
+}
+
 void testSampleInProject (const juce::File& projectFile)
 {
     std::cout << "sample reference in a project\n";
@@ -397,6 +432,7 @@ int main()
     testBassEngines (temp.getFile());
     testSkankEngines (temp.getFile());
     testModalSnare (temp.getFile());
+    testPerc (temp.getFile());
     testSampler();
     testSampleInProject (temp.getFile());
 

@@ -39,6 +39,7 @@
 #include "../Source/SkankSynth.h"
 #include "../Source/SnareSynth.h"
 #include "../Source/HiHatSynth.h"
+#include "../Source/PercSynth.h"
 #include "../Source/InstrumentPreset.h"
 #include "../Source/DubDelay.h"
 
@@ -87,6 +88,7 @@ int main (int argc, char* argv[])
     SkankSynth skank;
     SnareSynth snare;
     HiHatSynth hihat;
+    PercSynth perc;
 
     std::map<juce::String, Instrument> instruments;
 
@@ -153,6 +155,16 @@ int main (int argc, char* argv[])
                              [&] (int) { hihat.trigger(); },
                              [&] (float* o, int n) { hihat.renderAdd (o, n); } };
 
+    instruments["perc"] = { { { "tune", setter (perc.tuneHz) }, { "ring", setter (perc.ringMs) }, { "crack", setter (perc.crack) },
+                              { "noiseMix", setter (perc.noiseMix) }, { "decay", setter (perc.decayMs) }, { "drive", setter (perc.drive) },
+                              { "cutoff", setter (perc.cutoffHz) }, { "modeSet", setter (perc.modeSet) }, { "volume", setter (perc.volume) },
+                              { "sampleLevel", setter (perc.layers.sampleLevel) }, { "sampleTune", setter (perc.layers.sampleTune) },
+                              { "synthLevel", setter (perc.layers.synthLevel) }, { "bits", setter (perc.layers.bits) },
+                              { "crush", setter (perc.layers.crushHz) } },
+                            "...x...x...x...x",
+                            [&] (int) { perc.trigger(); },
+                            [&] (float* o, int n) { perc.renderAdd (o, n); } };
+
     if (argc < 3 || instruments.count (argv[1]) == 0)
     {
         printUsage (instruments);
@@ -164,7 +176,8 @@ int main (int argc, char* argv[])
 
     double bpm = 149.0, tailSeconds = 1.0, sampleRate = 44100.0, delaySend = 0.0;
     SampleStore samples;
-    std::map<juce::String, DrumLayers*> drumLayers { { "kick", &kick.layers }, { "snare", &snare.layers }, { "hihat", &hihat.layers } };
+    std::map<juce::String, DrumLayers*> drumLayers { { "kick", &kick.layers }, { "snare", &snare.layers }, { "hihat", &hihat.layers },
+                                                     { "perc", &perc.layers } };
     DubDelay delay;
     std::map<juce::String, std::function<void (float)>> delayParams {
         { "delay.sync", [&] (float v) { delay.syncDivision.store ((int) v); } }, { "delay.time", setter (delay.timeMs) },
@@ -274,6 +287,7 @@ int main (int argc, char* argv[])
     skank.prepare (sampleRate);
     snare.prepare (sampleRate);
     hihat.prepare (sampleRate);
+    perc.prepare (sampleRate);
 
     // same step length as AudioEngine::samplesPerStep (16th notes),
     // accumulated in double so long renders don't drift

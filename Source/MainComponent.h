@@ -311,7 +311,7 @@ private:
         std::array<CurveableParamRow, 5> rows; // Level, Tune, Synth | Bits, Crush
         RawDub::DrumLayers* layers = nullptr;
     };
-    LayerPanel kickLayerPanel, snareLayerPanel, hihatLayerPanel;
+    LayerPanel kickLayerPanel, snareLayerPanel, hihatLayerPanel, percLayerPanel;
     // paramIds: the instrument's own ids for SampleLevel, SampleTune, SynthLevel, Bits, Crush
     void setupLayerPanel (LayerPanel& panel, RawDub::DrumLayers& layers, std::array<int, 5> paramIds, int ownerTab,
                           std::function<RawDub::StepPattern& ()> getPattern,
@@ -358,8 +358,9 @@ private:
     int layoutDelaySection (juce::Rectangle<int> area);
     int layoutSongSection (juce::Rectangle<int> area);
     int currentInstrumentTab = 0;
-    std::array<juce::TextButton, 7> instrumentTabButtons; // Kick / Bass / Skank / Snare / Hi-Hat / Delay / Song
-    std::vector<juce::Component*> kickComponents, bassComponents, skankComponents, snareComponents, hihatComponents, delayComponents, songComponents;
+    std::array<juce::TextButton, 8> instrumentTabButtons; // Kick / Bass / Skank / Snare / Hi-Hat / Delay / Song
+    std::vector<juce::Component*> kickComponents, bassComponents, skankComponents, snareComponents, hihatComponents, delayComponents, songComponents,
+                                   percComponents;
 
     // Bass in particular has grown too tall to fit one window (curves,
     // transient modules) - every per-instrument-tab component
@@ -591,6 +592,31 @@ private:
     juce::TextButton snareMakeUniqueButton { "Make Unique" };
     juce::TextButton snareCopyButton { "Copy" };   // see kickCopyButton's comment
     juce::TextButton snarePasteButton { "Paste" };
+
+    // Perc - tuned percussion (PercSynth.h, Resonator.h), SOUND_PLAN.txt
+    // Phase 6. Tab index 7 (shown between Hi-Hat and Delay); same
+    // pattern-bank/paging mechanism as Snare, no pitch.
+    juce::TextButton percTriggerButton { "Trigger" };
+    juce::TextButton percClearButton { "Clear" };
+    juce::TextButton percMuteButton { "Mute" };
+    std::array<RawDub::StepButton, RawDub::numSteps> percStepButtons;
+    juce::Label percTitleLabel { {}, "Perc" };
+    std::array<CurveableParamRow, 8> percCurveRows; // Tune, Ring, Crack, Noise Mix, Decay, Drive, Cutoff, Delay Send
+    ChoiceRow percModeRow, percPresetRow;
+    std::array<ParamRow, 1> percPlainRows; // Volume
+    juce::Label percLengthLabel { {}, "Length" };
+    std::array<juce::TextButton, 4> percLengthButtons;
+    std::array<juce::TextButton, maxPages> percPageButtons;
+    int percViewPage = 0;
+    int percPlayheadStep = -1;
+    juce::Label percPatternBankLabel { {}, "Pattern" };
+    std::array<juce::TextButton, RawDub::AudioEngine::bankSize> percPatternBankButtons;
+    juce::Label percSharedLabel;
+    juce::TextButton percMakeUniqueButton { "Make Unique" };
+    juce::TextButton percCopyButton { "Copy" };
+    juce::TextButton percPasteButton { "Paste" };
+    int layoutPercSection (juce::Rectangle<int> area);
+    void refreshPercModes();
 
     // Hi-Hat (closed) - noise + filter + envelope, even simpler than
     // Snare (no tonal body) - see HiHatSynth.h. Same pattern-bank/paging

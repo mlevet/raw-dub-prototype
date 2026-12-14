@@ -5,6 +5,7 @@
 #include "SkankSynth.h"
 #include "SnareSynth.h"
 #include "HiHatSynth.h"
+#include "PercSynth.h"
 #include "DubDelay.h"
 #include "ParamID.h"
 #include "StepPattern.h"
@@ -41,6 +42,7 @@ public:
     void requestManualSkankTrigger() { manualSkankTriggerRequested.store (true); }
     void requestManualSnareTrigger() { manualSnareTriggerRequested.store (true); }
     void requestManualHiHatTrigger() { manualHiHatTriggerRequested.store (true); }
+    void requestManualPercTrigger() { manualPercTriggerRequested.store (true); }
 
     void setTempoBpm (double bpm);
     double getTempoBpm() const { return tempoBpm.load(); }
@@ -64,6 +66,7 @@ public:
     int getCurrentSkankStep() const { return globalStepAtomic.load() % skankPattern().getActiveLength(); }
     int getCurrentSnareStep() const { return globalStepAtomic.load() % snarePattern().getActiveLength(); }
     int getCurrentHiHatStep() const { return globalStepAtomic.load() % hihatPattern().getActiveLength(); }
+    int getCurrentPercStep() const { return globalStepAtomic.load() % percPattern().getActiveLength(); }
     // Delay isn't triggered like an instrument, but delayPattern still
     // has its own Length and position within it, driven by the same
     // global step counter - see delayPattern's comment.
@@ -77,6 +80,8 @@ public:
     SkankSynth skank;
     SnareSynth snare;
     HiHatSynth hihat;
+    // tuned percussion voice (Resonator.h) - SOUND_PLAN.txt Phase 6
+    PercSynth perc;
     // Send effect, not a per-instrument voice - see DubDelay.h. Applies
     // to the whole mix bus, not sequenced/triggered like the three above.
     DubDelay delay;
@@ -105,17 +110,20 @@ public:
     std::vector<SkankPatternSlot> skankBank;
     std::vector<StepPattern> snareBank;
     std::vector<StepPattern> hihatBank;
+    std::vector<StepPattern> percBank;
 
     int getCurrentKickPatternIndex() const { return currentKickIndex.load(); }
     int getCurrentBassPatternIndex() const { return currentBassIndex.load(); }
     int getCurrentSkankPatternIndex() const { return currentSkankIndex.load(); }
     int getCurrentSnarePatternIndex() const { return currentSnareIndex.load(); }
     int getCurrentHiHatPatternIndex() const { return currentHiHatIndex.load(); }
+    int getCurrentPercPatternIndex() const { return currentPercIndex.load(); }
     void setCurrentKickPatternIndex (int index) { currentKickIndex.store (juce::jlimit (0, bankSize - 1, index)); }
     void setCurrentBassPatternIndex (int index) { currentBassIndex.store (juce::jlimit (0, bankSize - 1, index)); }
     void setCurrentSkankPatternIndex (int index) { currentSkankIndex.store (juce::jlimit (0, bankSize - 1, index)); }
     void setCurrentSnarePatternIndex (int index) { currentSnareIndex.store (juce::jlimit (0, bankSize - 1, index)); }
     void setCurrentHiHatPatternIndex (int index) { currentHiHatIndex.store (juce::jlimit (0, bankSize - 1, index)); }
+    void setCurrentPercPatternIndex (int index) { currentPercIndex.store (juce::jlimit (0, bankSize - 1, index)); }
 
     // Always refers to whichever bank slot is currently selected - the
     // "live" pattern being edited/played, same mental model as before
@@ -142,6 +150,8 @@ public:
     const StepPattern& snarePattern() const { return snareBank[(size_t) currentSnareIndex.load()]; }
     StepPattern& hihatPattern() { return hihatBank[(size_t) currentHiHatIndex.load()]; }
     const StepPattern& hihatPattern() const { return hihatBank[(size_t) currentHiHatIndex.load()]; }
+    StepPattern& percPattern() { return percBank[(size_t) currentPercIndex.load()]; }
+    const StepPattern& percPattern() const { return percBank[(size_t) currentPercIndex.load()]; }
 
     // Section-level voicing override (see project_raw_dub_song_architecture
     // memory: instrument params are the track's base identity, Global
@@ -279,11 +289,13 @@ public:
         int skankIndex = 0;
         int snareIndex = 0;
         int hihatIndex = 0;
+        int percIndex = 0;
         OverrideSlots bassOverrides;
         OverrideSlots kickOverrides;
         OverrideSlots skankOverrides;
         OverrideSlots snareOverrides;
         OverrideSlots hihatOverrides;
+        OverrideSlots percOverrides;
         // Delay has no per-Global-Pattern index (its curve isn't
         // "recalled" like an instrument pattern is - see delayPattern's
         // comment), but its section OVERRIDE still varies per Global
@@ -294,12 +306,13 @@ public:
         void reset()
         {
             used = false;
-            kickIndex = bassIndex = skankIndex = snareIndex = hihatIndex = 0;
+            kickIndex = bassIndex = skankIndex = snareIndex = hihatIndex = percIndex = 0;
             clearOverrides (bassOverrides);
             clearOverrides (kickOverrides);
             clearOverrides (skankOverrides);
             clearOverrides (snareOverrides);
             clearOverrides (hihatOverrides);
+            clearOverrides (percOverrides);
             clearOverrides (delayOverrides);
         }
     };
@@ -328,6 +341,7 @@ public:
         gp.skankIndex = getCurrentSkankPatternIndex();
         gp.snareIndex = getCurrentSnarePatternIndex();
         gp.hihatIndex = getCurrentHiHatPatternIndex();
+        gp.percIndex = getCurrentPercPatternIndex();
     }
 
     // Erases this slot's saved combination and overrides (back to an
@@ -353,6 +367,7 @@ public:
         copyOverrideMap (dst.skankOverrides, src.skankOverrides);
         copyOverrideMap (dst.snareOverrides, src.snareOverrides);
         copyOverrideMap (dst.hihatOverrides, src.hihatOverrides);
+        copyOverrideMap (dst.percOverrides, src.percOverrides);
         copyOverrideMap (dst.delayOverrides, src.delayOverrides);
     }
 
@@ -383,6 +398,7 @@ public:
         setCurrentSkankPatternIndex (gp.skankIndex);
         setCurrentSnarePatternIndex (gp.snareIndex);
         setCurrentHiHatPatternIndex (gp.hihatIndex);
+        setCurrentPercPatternIndex (gp.percIndex);
         return true;
     }
 
@@ -438,6 +454,14 @@ public:
                 result.push_back (i + 1);
         return result;
     }
+    std::vector<int> globalPatternsReferencingPerc (int percIndex) const
+    {
+        std::vector<int> result;
+        for (int i = 0; i < globalPatternBankSize; ++i)
+            if (globalPatterns[(size_t) i].used && globalPatterns[(size_t) i].percIndex == percIndex)
+                result.push_back (i + 1);
+        return result;
+    }
 
     // Finds a bank slot with no notes on - safe to treat as an available
     // fork destination, since instrument pattern banks (unlike Global
@@ -474,6 +498,13 @@ public:
     {
         for (int i = 0; i < bankSize; ++i)
             if (hihatBank[(size_t) i].isEmpty())
+                return i;
+        return -1;
+    }
+    int findEmptyPercPatternSlot() const
+    {
+        for (int i = 0; i < bankSize; ++i)
+            if (percBank[(size_t) i].isEmpty())
                 return i;
         return -1;
     }
@@ -530,6 +561,18 @@ public:
         saveCurrentAsGlobalPattern (getCurrentGlobalPatternSlot());
         return freeSlot;
     }
+    int makePercPatternUnique()
+    {
+        int currentIdx = getCurrentPercPatternIndex();
+        int freeSlot = findEmptyPercPatternSlot();
+        if (freeSlot < 0)
+            return -1;
+
+        percBank[(size_t) freeSlot].copyFrom (percBank[(size_t) currentIdx]);
+        setCurrentPercPatternIndex (freeSlot);
+        saveCurrentAsGlobalPattern (getCurrentGlobalPatternSlot());
+        return freeSlot;
+    }
     int makeHiHatPatternUnique()
     {
         int currentIdx = getCurrentHiHatPatternIndex();
@@ -561,12 +604,14 @@ public:
     void copyCurrentSkankPattern() { skankClipboard.copyFrom (skankPatternSlot()); skankClipboardHasContent = true; }
     void copyCurrentSnarePattern() { snareClipboard.copyFrom (snarePattern()); snareClipboardHasContent = true; }
     void copyCurrentHiHatPattern() { hihatClipboard.copyFrom (hihatPattern()); hihatClipboardHasContent = true; }
+    void copyCurrentPercPattern() { percClipboard.copyFrom (percPattern()); percClipboardHasContent = true; }
 
     bool hasKickClipboard() const { return kickClipboardHasContent; }
     bool hasBassClipboard() const { return bassClipboardHasContent; }
     bool hasSkankClipboard() const { return skankClipboardHasContent; }
     bool hasSnareClipboard() const { return snareClipboardHasContent; }
     bool hasHiHatClipboard() const { return hihatClipboardHasContent; }
+    bool hasPercClipboard() const { return percClipboardHasContent; }
 
     // No-ops if nothing has been copied yet for this instrument - see
     // hasXClipboard above, checked by the UI to grey out Paste until
@@ -576,6 +621,7 @@ public:
     void pasteToCurrentSkankPattern() { if (skankClipboardHasContent) skankPatternSlot().copyFrom (skankClipboard); }
     void pasteToCurrentSnarePattern() { if (snareClipboardHasContent) snarePattern().copyFrom (snareClipboard); }
     void pasteToCurrentHiHatPattern() { if (hihatClipboardHasContent) hihatPattern().copyFrom (hihatClipboard); }
+    void pasteToCurrentPercPattern() { if (percClipboardHasContent) percPattern().copyFrom (percClipboard); }
 
     // Song Mode - see project_raw_dub_song_architecture memory, "Song:
     // deliberately stupid - just an ordered list of Global Pattern
@@ -704,11 +750,13 @@ private:
     SkankPatternSlot skankClipboard { StepPattern::maxLength };
     StepPattern snareClipboard { numSteps };
     StepPattern hihatClipboard { numSteps };
+    StepPattern percClipboard { numSteps };
     bool kickClipboardHasContent = false;
     bool bassClipboardHasContent = false;
     bool skankClipboardHasContent = false;
     bool snareClipboardHasContent = false;
     bool hihatClipboardHasContent = false;
+    bool percClipboardHasContent = false;
 
     enum class TransportCmd { None, Play, Stop };
 
@@ -745,6 +793,7 @@ private:
     std::atomic<int> currentSkankIndex { 0 };
     std::atomic<int> currentSnareIndex { 0 };
     std::atomic<int> currentHiHatIndex { 0 };
+    std::atomic<int> currentPercIndex { 0 };
     std::atomic<int> currentGlobalPatternSlot { 0 }; // always valid, defaults to Pattern 1
 
     double sampleRate = 44100.0;
@@ -756,6 +805,7 @@ private:
     std::atomic<bool> manualSkankTriggerRequested { false };
     std::atomic<bool> manualSnareTriggerRequested { false };
     std::atomic<bool> manualHiHatTriggerRequested { false };
+    std::atomic<bool> manualPercTriggerRequested { false };
 
     // audio-thread-only transport state (mutated exclusively while
     // processing pendingCommand inside renderNextBlock)
@@ -771,7 +821,7 @@ private:
     // renderNextBlock to whatever numSamples turns out to be, rather
     // than assumed from prepare()'s blockSize - JUCE doesn't guarantee
     // every callback matches the size it announced up front.
-    std::vector<float> kickScratch, bassScratch, skankScratch, snareScratch, hihatScratch, sendScratch;
+    std::vector<float> kickScratch, bassScratch, skankScratch, snareScratch, hihatScratch, percScratch, sendScratch;
 
 public:
     // Delay Send, resolved fresh every STEP (not just on-steps, not
@@ -788,5 +838,6 @@ public:
     std::atomic<float> resolvedSkankSend { 0.0f };
     std::atomic<float> resolvedSnareSend { 0.0f };
     std::atomic<float> resolvedHihatSend { 0.0f };
+    std::atomic<float> resolvedPercSend { 0.0f };
 };
 }

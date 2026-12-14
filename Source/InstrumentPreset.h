@@ -4,6 +4,7 @@
 #include "BassSynth.h"
 #include "SkankSynth.h"
 #include "SnareSynth.h"
+#include "PercSynth.h"
 #include "ParamID.h"
 
 namespace RawDub
@@ -189,6 +190,39 @@ inline void applyPreset (SnareSynth& snare, const InstrumentPreset& preset)
         snare.engine.store (preset.engine);
     if (preset.modeSet >= 0)
         snare.modeSet.store (preset.modeSet);
+}
+
+// Perc presets (SOUND_PLAN.txt Phase 6). Block = TNT Roots' tuned click on
+// the last 16th of each beat (1.05-1.4 kHz, ~20 ms, almost no noise) -
+// measured: 20 ms, noise-free, but centroid ~1.15 kHz vs ~1.74 kHz there
+// (its upper partials are stronger than the Block mode set's);
+// the rest are classic tuned-percussion starting points, by design.
+inline const std::vector<InstrumentPreset>& percPresets()
+{
+    using P = PercParamID;
+    auto v = [] (P id, float value) { return PresetValue { (int) id, value }; };
+    auto shape = [&v] (float tune, float ring, float crack, float noise, float decay, float drive, float cutoff)
+    {
+        return std::vector<PresetValue> { v (P::Tune, tune), v (P::Ring, ring), v (P::Crack, crack), v (P::NoiseMix, noise),
+                                          v (P::Decay, decay), v (P::Drive, drive), v (P::Cutoff, cutoff) };
+    };
+    static const std::vector<InstrumentPreset> presets {
+        { "Block",   shape (1100.0f, 8.0f, 0.35f, 0.0f, 20.0f, 0.1f, 20000.0f),  -1, -1, -1, 3 },
+        { "Rim",     shape (900.0f, 8.0f, 0.6f, 0.2f, 20.0f, 0.2f, 20000.0f),    -1, -1, -1, 0 },
+        { "Clave",   shape (2200.0f, 25.0f, 0.1f, 0.0f, 10.0f, 0.0f, 20000.0f),  -1, -1, -1, 3 },
+        { "Bongo",   shape (380.0f, 70.0f, 0.15f, 0.05f, 30.0f, 0.1f, 20000.0f), -1, -1, -1, 2 },
+        { "Cowbell", shape (560.0f, 120.0f, 0.05f, 0.0f, 20.0f, 0.3f, 6000.0f),  -1, -1, -1, 4 },
+    };
+    return presets;
+}
+
+inline void applyPreset (PercSynth& perc, const InstrumentPreset& preset)
+{
+    for (const auto& pv : preset.values)
+        if (auto* param = perc.getParam ((PercParamID) pv.paramId))
+            param->store (pv.value);
+    if (preset.modeSet >= 0)
+        perc.modeSet.store (preset.modeSet);
 }
 
 inline void applyPreset (KickSynth& kick, const InstrumentPreset& preset)

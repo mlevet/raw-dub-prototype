@@ -95,6 +95,7 @@ MainComponent::MainComponent()
                     bassViewPage = 0;
                     skankViewPage = 0;
                     snareViewPage = 0;
+                    percViewPage = 0;
                     hihatViewPage = 0;
                     engine.setCurrentGlobalPatternSlot (0);
                     tempoSlider.setValue (engine.getTempoBpm(), juce::dontSendNotification);
@@ -128,6 +129,7 @@ MainComponent::MainComponent()
                 bassViewPage = 0;
                 skankViewPage = 0;
                 snareViewPage = 0;
+                percViewPage = 0;
                 hihatViewPage = 0;
                 engine.setCurrentGlobalPatternSlot (0);
                 tempoSlider.setValue (engine.getTempoBpm(), juce::dontSendNotification);
@@ -163,6 +165,7 @@ MainComponent::MainComponent()
             bassViewPage = 0;
             skankViewPage = 0;
             snareViewPage = 0;
+            percViewPage = 0;
             hihatViewPage = 0;
             refreshBassPitchViewport (true);
             refreshSkankPitchViewport (true);
@@ -225,8 +228,8 @@ MainComponent::MainComponent()
     // --- Instrument tabs: only one instrument's section is shown at a
     // time, not all three stacked/scrolled ---
     {
-        const char* names[7] = { "Kick", "Bass", "Skank", "Snare", "Hi-Hat", "Delay", "Song" };
-        for (int i = 0; i < 7; ++i)
+        const char* names[8] = { "Kick", "Bass", "Skank", "Snare", "Hi-Hat", "Delay", "Song", "Perc" };
+        for (int i = 0; i < 8; ++i)
         {
             auto& btn = instrumentTabButtons[(size_t) i];
             btn.setButtonText (names[i]);
@@ -1192,6 +1195,160 @@ MainComponent::MainComponent()
         }
     }
 
+    // --- Perc (tuned percussion, Phase 6) ---
+    pageContent.addAndMakeVisible (percTriggerButton);
+    percTriggerButton.onClick = [this] { engine.requestManualPercTrigger(); };
+
+    pageContent.addAndMakeVisible (percClearButton);
+    percClearButton.onClick = [this]
+    {
+        engine.percPattern().clearAll();
+        refreshStepColours();
+    };
+
+    pageContent.addAndMakeVisible (percMuteButton);
+    percMuteButton.onClick = [this]
+    {
+        bool newMuted = ! engine.perc.muted.load();
+        engine.perc.muted.store (newMuted);
+        percMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
+        percMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
+    };
+
+    for (int s = 0; s < RawDub::numSteps; ++s)
+    {
+        auto& btn = percStepButtons[(size_t) s];
+        pageContent.addAndMakeVisible (btn);
+        btn.onToggle = [this, s]
+        {
+            engine.percPattern().toggle (percViewPage * RawDub::numSteps + s);
+            refreshStepColours();
+        };
+        btn.onLevelDrag = [this, s] (RawDub::StepLevel lvl)
+        {
+            engine.percPattern().setLevel (percViewPage * RawDub::numSteps + s, lvl);
+        };
+    }
+
+    pageContent.addAndMakeVisible (percLengthLabel);
+    for (int i = 0; i < 4; ++i)
+    {
+        auto& btn = percLengthButtons[(size_t) i];
+        btn.setButtonText (juce::String (lengthOptions[i]));
+        pageContent.addAndMakeVisible (btn);
+        btn.onClick = [this, i] { setVoiceLength (engine.percPattern(), lengthOptions[i], percViewPage); };
+    }
+
+    for (int p = 0; p < maxPages; ++p)
+    {
+        auto& btn = percPageButtons[(size_t) p];
+        btn.setButtonText (juce::String (p * RawDub::numSteps + 1) + "-" + juce::String ((p + 1) * RawDub::numSteps));
+        pageContent.addAndMakeVisible (btn);
+        btn.onClick = [this, p]
+        {
+            percViewPage = p;
+            refreshStepColours();
+        };
+    }
+
+    pageContent.addAndMakeVisible (percPatternBankLabel);
+    for (int i = 0; i < RawDub::AudioEngine::bankSize; ++i)
+    {
+        auto& btn = percPatternBankButtons[(size_t) i];
+        btn.setButtonText (juce::String (i + 1));
+        pageContent.addAndMakeVisible (btn);
+        btn.onClick = [this, i]
+        {
+            engine.setCurrentPercPatternIndex (i);
+            percViewPage = 0;
+            refreshStepColours();
+            refreshPatternSharingIndicators();
+            resized();
+        };
+    }
+
+    pageContent.addAndMakeVisible (percSharedLabel);
+    pageContent.addAndMakeVisible (percMakeUniqueButton);
+    percMakeUniqueButton.onClick = [this]
+    {
+        engine.makePercPatternUnique();
+        refreshPatternSharingIndicators();
+        refreshGlobalPatternButtons();
+    };
+
+    pageContent.addAndMakeVisible (percCopyButton);
+    percCopyButton.onClick = [this]
+    {
+        engine.copyCurrentPercPattern();
+        refreshCopyPasteButtons();
+    };
+    pageContent.addAndMakeVisible (percPasteButton);
+    percPasteButton.onClick = [this]
+    {
+        engine.pasteToCurrentPercPattern();
+        refreshStepColours();
+        for (auto& row : percCurveRows)
+            refreshCurveRow (row);
+        resized();
+    };
+
+    pageContent.addAndMakeVisible (percTitleLabel);
+    percTitleLabel.setFont (juce::Font (20.0f, juce::Font::bold));
+
+    {
+        using RawDub::PercParamID;
+        auto percPattern = [this]() -> RawDub::StepPattern& { return engine.percPattern(); };
+        auto percOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].percOverrides; };
+
+        // currentInstrumentTab 7 = Perc. Ranges must match resolvePercVoicingOverrides.
+        struct PercRowSpec { const char* name; PercParamID id; double minV, maxV, step; };
+        const PercRowSpec specs[] = {
+            { "Tune",       PercParamID::Tune,      60.0,  4000.0,  1.0 },
+            { "Ring",       PercParamID::Ring,      3.0,   1500.0,  0.5 },
+            { "Crack",      PercParamID::Crack,     0.0,   1.0,     0.01 },
+            { "Noise Mix",  PercParamID::NoiseMix,  0.0,   1.0,     0.01 },
+            { "Decay",      PercParamID::Decay,     5.0,   500.0,   1.0 },
+            { "Drive",      PercParamID::Drive,     0.0,   1.0,     0.01 },
+            { "Cutoff",     PercParamID::Cutoff,    200.0, 20000.0, 10.0 },
+            { "Delay Send", PercParamID::DelaySend, 0.0,   1.0,     0.01 },
+        };
+        static_assert (std::size (specs) == std::tuple_size<decltype (percCurveRows)>::value);
+        for (size_t i = 0; i < percCurveRows.size(); ++i)
+            setupCurveableParam (percCurveRows[i], specs[i].name, *engine.perc.getParam (specs[i].id),
+                                 specs[i].minV, specs[i].maxV, specs[i].step, (int) specs[i].id, 7, percPattern, percOverrides);
+
+        juce::StringArray modeNames;
+        for (const auto& set : RawDub::modeSets)
+            modeNames.add (set.name);
+        setupChoiceRow (percModeRow, "Modes", modeNames, [this] (int i) { engine.perc.modeSet.store (i); refreshPercModes(); });
+        juce::StringArray percPresetNames;
+        for (const auto& preset : RawDub::percPresets())
+            percPresetNames.add (preset.name);
+        setupChoiceRow (percPresetRow, "Preset", percPresetNames, [this] (int i)
+        {
+            RawDub::applyPreset (engine.perc, RawDub::percPresets()[(size_t) i]);
+            for (auto& row : percCurveRows)
+                refreshOverrideControls (row);
+            refreshPercModes();
+        });
+
+        setupLayerPanel (percLayerPanel, engine.perc.layers,
+                         { (int) PercParamID::SampleLevel, (int) PercParamID::SampleTune, (int) PercParamID::SynthLevel,
+                           (int) PercParamID::Bits, (int) PercParamID::Crush },
+                         7, percPattern, percOverrides);
+
+        auto& row = percPlainRows[0];
+        pageContent.addAndMakeVisible (row.label);
+        row.label.setText ("Volume", juce::dontSendNotification);
+        pageContent.addAndMakeVisible (row.slider);
+        row.slider.setSliderStyle (juce::Slider::LinearHorizontal);
+        row.slider.setScrollWheelEnabled (false);
+        row.slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 70, 22);
+        row.slider.setRange (0.0, 1.0, 0.01);
+        row.slider.setValue ((double) engine.perc.volume.load(), juce::dontSendNotification);
+        row.slider.onValueChange = [this] { engine.perc.volume.store ((float) percPlainRows[0].slider.getValue()); };
+    }
+
     // --- Hi-Hat (closed) ---
     pageContent.addAndMakeVisible (hihatTriggerButton);
     hihatTriggerButton.onClick = [this] { engine.requestManualHiHatTrigger(); };
@@ -1569,6 +1726,23 @@ MainComponent::MainComponent()
     for (auto& btn : snarePageButtons) snareComponents.push_back (&btn);
     for (auto& btn : snarePatternBankButtons) snareComponents.push_back (&btn);
 
+    percComponents = { &percTriggerButton, &percClearButton, &percMuteButton, &percTitleLabel, &percLengthLabel, &percPatternBankLabel,
+                        &percSharedLabel, &percMakeUniqueButton, &percCopyButton, &percPasteButton };
+    for (auto& btn : percStepButtons) percComponents.push_back (&btn);
+    for (auto& row : percCurveRows)
+    {
+        percComponents.push_back (&row.label);
+        percComponents.push_back (&row.slider);
+        percComponents.push_back (&row.curveEditor);
+    }
+    for (auto& row : percPlainRows) { percComponents.push_back (&row.label); percComponents.push_back (&row.slider); }
+    addLayerPanelComponents (percLayerPanel, percComponents);
+    addChoiceRowComponents (percModeRow, percComponents);
+    addChoiceRowComponents (percPresetRow, percComponents);
+    for (auto& btn : percLengthButtons) percComponents.push_back (&btn);
+    for (auto& btn : percPageButtons) percComponents.push_back (&btn);
+    for (auto& btn : percPatternBankButtons) percComponents.push_back (&btn);
+
     hihatComponents = { &hihatTriggerButton, &hihatClearButton, &hihatMuteButton, &hihatTitleLabel, &hihatLengthLabel, &hihatPatternBankLabel,
                          &hihatSharedLabel, &hihatMakeUniqueButton, &hihatCopyButton, &hihatPasteButton };
     for (auto& btn : hihatStepButtons) hihatComponents.push_back (&btn);
@@ -1638,11 +1812,12 @@ void MainComponent::switchInstrumentTab (int tab)
     for (auto* c : bassComponents)  c->setVisible (tab == 1);
     for (auto* c : skankComponents) c->setVisible (tab == 2);
     for (auto* c : snareComponents) c->setVisible (tab == 3);
+    for (auto* c : percComponents)  c->setVisible (tab == 7);
     for (auto* c : hihatComponents) c->setVisible (tab == 4);
     for (auto* c : delayComponents) c->setVisible (tab == 5);
     for (auto* c : songComponents)  c->setVisible (tab == 6);
 
-    for (int i = 0; i < 7; ++i)
+    for (int i = 0; i < 8; ++i)
     {
         bool isActive = (i == tab);
         instrumentTabButtons[(size_t) i].setColour (juce::TextButton::buttonColourId, isActive ? juce::Colours::black : juce::Colours::white);
@@ -1770,19 +1945,12 @@ void MainComponent::resized()
     area.removeFromTop (20);
 
     auto tabsRow = area.removeFromTop (32);
-    instrumentTabButtons[0].setBounds (tabsRow.removeFromLeft (100));
-    tabsRow.removeFromLeft (6);
-    instrumentTabButtons[1].setBounds (tabsRow.removeFromLeft (100));
-    tabsRow.removeFromLeft (6);
-    instrumentTabButtons[2].setBounds (tabsRow.removeFromLeft (100));
-    tabsRow.removeFromLeft (6);
-    instrumentTabButtons[3].setBounds (tabsRow.removeFromLeft (100));
-    tabsRow.removeFromLeft (6);
-    instrumentTabButtons[4].setBounds (tabsRow.removeFromLeft (100));
-    tabsRow.removeFromLeft (6);
-    instrumentTabButtons[5].setBounds (tabsRow.removeFromLeft (100));
-    tabsRow.removeFromLeft (6);
-    instrumentTabButtons[6].setBounds (tabsRow.removeFromLeft (100));
+    // display order: Perc (tab 7, added last) sits with the other drums
+    for (int tab : { 0, 1, 2, 3, 4, 7, 5, 6 })
+    {
+        instrumentTabButtons[(size_t) tab].setBounds (tabsRow.removeFromLeft (94));
+        tabsRow.removeFromLeft (6);
+    }
 
     area.removeFromTop (16);
 
@@ -1817,6 +1985,8 @@ void MainComponent::resized()
         usedHeight = layoutSnareSection (contentArea);
     else if (currentInstrumentTab == 4)
         usedHeight = layoutHiHatSection (contentArea);
+    else if (currentInstrumentTab == 7)
+        usedHeight = layoutPercSection (contentArea);
     else if (currentInstrumentTab == 5)
         usedHeight = layoutDelaySection (contentArea);
     else
@@ -2238,6 +2408,78 @@ int MainComponent::layoutSkankSection (juce::Rectangle<int> area)
     return area.getY();
 }
 
+int MainComponent::layoutPercSection (juce::Rectangle<int> area)
+{
+    auto percHeader = area.removeFromTop (28);
+    percTitleLabel.setBounds (percHeader.removeFromLeft (200));
+    percTriggerButton.setBounds (percHeader.removeFromLeft (90));
+    percHeader.removeFromLeft (6);
+    percClearButton.setBounds (percHeader.removeFromLeft (70));
+    percHeader.removeFromLeft (6);
+    percMuteButton.setBounds (percHeader.removeFromLeft (70));
+
+    area.removeFromTop (8);
+
+    auto percLengthRow = area.removeFromTop (28);
+    percLengthLabel.setBounds (percLengthRow.removeFromLeft (60));
+    for (auto& btn : percLengthButtons)
+    {
+        btn.setBounds (percLengthRow.removeFromLeft (44));
+        percLengthRow.removeFromLeft (6);
+    }
+    percLengthRow.removeFromLeft (20);
+    int percNumPages = (engine.percPattern().getActiveLength() + RawDub::numSteps - 1) / RawDub::numSteps;
+    for (int p = 0; p < maxPages; ++p)
+    {
+        percPageButtons[(size_t) p].setVisible (p < percNumPages && percNumPages > 1);
+        percPageButtons[(size_t) p].setBounds (percLengthRow.removeFromLeft (64));
+        percLengthRow.removeFromLeft (6);
+    }
+
+    area.removeFromTop (8);
+
+    auto percPatternBankRow = area.removeFromTop (28);
+    percPatternBankLabel.setBounds (percPatternBankRow.removeFromLeft (50));
+    for (auto& btn : percPatternBankButtons)
+    {
+        btn.setBounds (percPatternBankRow.removeFromLeft (22));
+        percPatternBankRow.removeFromLeft (2);
+    }
+    percPatternBankRow.removeFromLeft (8);
+    percSharedLabel.setBounds (percPatternBankRow.removeFromLeft (130));
+    percMakeUniqueButton.setBounds (percPatternBankRow.removeFromLeft (90));
+    percPatternBankRow.removeFromLeft (8);
+    percCopyButton.setBounds (percPatternBankRow.removeFromLeft (60));
+    percPatternBankRow.removeFromLeft (6);
+    percPasteButton.setBounds (percPatternBankRow.removeFromLeft (60));
+
+    area.removeFromTop (8);
+
+    auto percStepRow = area.removeFromTop (50);
+    layoutStepRow (percStepRow, percStepButtons, engine.percPattern().getActiveLength(), percViewPage);
+
+    area.removeFromTop (10);
+    layoutChoiceRow (percPresetRow, area.removeFromTop (28), 80);
+    area.removeFromTop (8);
+    layoutChoiceRow (percModeRow, area.removeFromTop (28));
+    area.removeFromTop (10);
+
+    for (auto& row : percCurveRows)
+        layoutCurveRowInto (row, area);
+
+    layoutLayerPanel (percLayerPanel, area);
+
+    for (auto& row : percPlainRows)
+    {
+        auto rowArea = area.removeFromTop (36);
+        row.label.setBounds (rowArea.removeFromLeft (90));
+        row.slider.setBounds (rowArea);
+        area.removeFromTop (8);
+    }
+
+    return area.getY();
+}
+
 int MainComponent::layoutSnareSection (juce::Rectangle<int> area)
 {
     auto snareHeader = area.removeFromTop (28);
@@ -2518,16 +2760,19 @@ void MainComponent::timerCallback()
     int skankStep = engine.isPlaying() ? engine.getCurrentSkankStep() : -1;
     int snareStep = engine.isPlaying() ? engine.getCurrentSnareStep() : -1;
     int hihatStep = engine.isPlaying() ? engine.getCurrentHiHatStep() : -1;
+    int percStep = engine.isPlaying() ? engine.getCurrentPercStep() : -1;
     int delayStep = engine.isPlaying() ? engine.getCurrentDelayStep() : -1;
 
     if (kickStep != kickPlayheadStep || bassStep != bassPlayheadStep || skankStep != skankPlayheadStep
-        || snareStep != snarePlayheadStep || hihatStep != hihatPlayheadStep || delayStep != delayPlayheadStep)
+        || snareStep != snarePlayheadStep || hihatStep != hihatPlayheadStep || delayStep != delayPlayheadStep
+        || percStep != percPlayheadStep)
     {
         kickPlayheadStep = kickStep;
         bassPlayheadStep = bassStep;
         skankPlayheadStep = skankStep;
         snarePlayheadStep = snareStep;
         hihatPlayheadStep = hihatStep;
+        percPlayheadStep = percStep;
         delayPlayheadStep = delayStep;
         refreshStepColours();
     }
@@ -2651,6 +2896,21 @@ void MainComponent::refreshStepColours()
         hihatBtn.setPlayhead (hihatIndex == hihatPlayheadStep);
     }
 
+    int percLength = engine.percPattern().getActiveLength();
+    for (int s = 0; s < RawDub::numSteps; ++s)
+    {
+        int percIndex = percViewPage * RawDub::numSteps + s;
+        if (percIndex >= percLength)
+            continue;
+
+        auto& percBtn = percStepButtons[(size_t) s];
+        percBtn.setOn (engine.percPattern().isOn (percIndex));
+        percBtn.setLevel (engine.percPattern().getLevel (percIndex));
+        percBtn.setPlayhead (percIndex == percPlayheadStep);
+    }
+    for (auto& row : percCurveRows)
+        row.curveEditor.setPlayheadStep (percPlayheadStep);
+
     for (auto& row : kickCurveRows)
         row.curveEditor.setPlayheadStep (kickPlayheadStep);
     for (auto& row : bassCurveRows)
@@ -2691,6 +2951,7 @@ void MainComponent::refreshStepColours()
     refreshPageButtons (skankPageButtons, skankViewPage, skankPlayheadStep);
     refreshPageButtons (snarePageButtons, snareViewPage, snarePlayheadStep);
     refreshPageButtons (hihatPageButtons, hihatViewPage, hihatPlayheadStep);
+    refreshPageButtons (percPageButtons, percViewPage, percPlayheadStep);
 
     // length buttons: black = the length currently active for that voice -
     // same convention as page buttons, so you can tell each voice's
@@ -2710,6 +2971,7 @@ void MainComponent::refreshStepColours()
     refreshLengthButtons (skankLengthButtons, engine.skankPattern().getActiveLength());
     refreshLengthButtons (snareLengthButtons, engine.snarePattern().getActiveLength());
     refreshLengthButtons (hihatLengthButtons, engine.hihatPattern().getActiveLength());
+    refreshLengthButtons (percLengthButtons, engine.percPattern().getActiveLength());
     refreshLengthButtons (delayLengthButtons, engine.delayPattern.getActiveLength());
 
     // pattern bank buttons: black = the pattern slot currently selected
@@ -2729,6 +2991,7 @@ void MainComponent::refreshStepColours()
     refreshBankButtons (skankPatternBankButtons, engine.getCurrentSkankPatternIndex());
     refreshBankButtons (snarePatternBankButtons, engine.getCurrentSnarePatternIndex());
     refreshBankButtons (hihatPatternBankButtons, engine.getCurrentHiHatPatternIndex());
+    refreshBankButtons (percPatternBankButtons, engine.getCurrentPercPatternIndex());
 
     refreshGlobalPatternButtons();
 }
@@ -2801,6 +3064,10 @@ void MainComponent::refreshParamSlidersFromEngine()
 
     snarePlainRows[0].slider.setValue ((double) engine.snare.volume.load(), juce::dontSendNotification);
     refreshMuteButton (snareMuteButton, engine.snare.muted.load());
+    percPlainRows[0].slider.setValue ((double) engine.perc.volume.load(), juce::dontSendNotification);
+    refreshMuteButton (percMuteButton, engine.perc.muted.load());
+    refreshLayerPanel (percLayerPanel);
+    refreshPercModes();
 
     hihatPlainRows[0].slider.setValue ((double) engine.hihat.volume.load(), juce::dontSendNotification);
     refreshMuteButton (hihatMuteButton, engine.hihat.muted.load());
@@ -3056,6 +3323,12 @@ void MainComponent::setChoiceRowVisible (ChoiceRow& row, bool visible)
     row.label.setVisible (visible);
     for (auto& button : row.buttons)
         button->setVisible (visible);
+}
+
+void MainComponent::refreshPercModes()
+{
+    refreshChoiceRow (percModeRow, engine.perc.modeSet.load());
+    refreshChoiceRow (percPresetRow, -1);
 }
 
 void MainComponent::refreshSnareEngine()
@@ -3474,6 +3747,13 @@ void MainComponent::refreshPatternSharingIndicators()
     hihatMakeUniqueButton.setVisible (hihatShared);
     if (hihatShared)
         hihatSharedLabel.setText (formatSharedWith (hihatRefs), juce::dontSendNotification);
+
+    auto percRefs = engine.globalPatternsReferencingPerc (engine.getCurrentPercPatternIndex());
+    bool percShared = currentInstrumentTab == 7 && percRefs.size() > 1;
+    percSharedLabel.setVisible (percShared);
+    percMakeUniqueButton.setVisible (percShared);
+    if (percShared)
+        percSharedLabel.setText (formatSharedWith (percRefs), juce::dontSendNotification);
 }
 
 void MainComponent::refreshCopyPasteButtons()
@@ -3483,6 +3763,7 @@ void MainComponent::refreshCopyPasteButtons()
     skankPasteButton.setEnabled (engine.hasSkankClipboard());
     snarePasteButton.setEnabled (engine.hasSnareClipboard());
     hihatPasteButton.setEnabled (engine.hasHiHatClipboard());
+    percPasteButton.setEnabled (engine.hasPercClipboard());
 }
 
 // Full sync: row visibility/values from engine.song, plus which row (if

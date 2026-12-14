@@ -50,6 +50,7 @@ float resolve (const StepPattern& p, KickParamID id, float f, float lo, float hi
 float resolve (const StepPattern& p, SkankParamID id, float f, float lo, float hi, const AudioEngine::ParamOverride* ov) { return resolveParam (p, (int) id, f, lo, hi, ov); }
 float resolve (const StepPattern& p, SnareParamID id, float f, float lo, float hi, const AudioEngine::ParamOverride* ov) { return resolveParam (p, (int) id, f, lo, hi, ov); }
 float resolve (const StepPattern& p, HiHatParamID id, float f, float lo, float hi, const AudioEngine::ParamOverride* ov) { return resolveParam (p, (int) id, f, lo, hi, ov); }
+float resolve (const StepPattern& p, PercParamID id, float f, float lo, float hi, const AudioEngine::ParamOverride* ov)  { return resolveParam (p, (int) id, f, lo, hi, ov); }
 
 // Builds the full set of resolved overrides for one trigger, per
 // instrument. Ranges here must match the sliders' ranges in
@@ -162,6 +163,27 @@ HiHatVoicingOverrides resolveHiHatVoicingOverrides (const StepPattern& pattern, 
     overrides.crushHz     = resolve (pattern, HiHatParamID::Crush,       stepFraction, 2000.0f, 48000.0f, AE::findOverride (gp.hihatOverrides, (int) HiHatParamID::Crush));
     return overrides;
 }
+
+PercVoicingOverrides resolvePercVoicingOverrides (const StepPattern& pattern, const AudioEngine::GlobalPattern& gp, float stepFraction)
+{
+    using AE = AudioEngine;
+    PercVoicingOverrides overrides;
+    auto perc = [&] (PercParamID id, float lo, float hi) { return resolve (pattern, id, stepFraction, lo, hi, AE::findOverride (gp.percOverrides, (int) id)); };
+    // ranges must match the Perc tab's sliders (MainComponent.cpp)
+    overrides.tuneHz      = perc (PercParamID::Tune,        60.0f,   4000.0f);
+    overrides.ringMs      = perc (PercParamID::Ring,        3.0f,    1500.0f);
+    overrides.crack       = perc (PercParamID::Crack,       0.0f,    1.0f);
+    overrides.noiseMix    = perc (PercParamID::NoiseMix,    0.0f,    1.0f);
+    overrides.decayMs     = perc (PercParamID::Decay,       5.0f,    500.0f);
+    overrides.drive       = perc (PercParamID::Drive,       0.0f,    1.0f);
+    overrides.cutoffHz    = perc (PercParamID::Cutoff,      200.0f,  20000.0f);
+    overrides.sampleLevel = perc (PercParamID::SampleLevel, 0.0f,    1.0f);
+    overrides.sampleTune  = perc (PercParamID::SampleTune,  -24.0f,  24.0f);
+    overrides.synthLevel  = perc (PercParamID::SynthLevel,  0.0f,    1.0f);
+    overrides.bits        = perc (PercParamID::Bits,        4.0f,    16.0f);
+    overrides.crushHz     = perc (PercParamID::Crush,       2000.0f, 48000.0f);
+    return overrides;
+}
 }
 AudioEngine::AudioEngine()
 {
@@ -170,6 +192,7 @@ AudioEngine::AudioEngine()
     skankBank.reserve ((size_t) bankSize);
     snareBank.reserve ((size_t) bankSize);
     hihatBank.reserve ((size_t) bankSize);
+    percBank.reserve ((size_t) bankSize);
 
     for (int i = 0; i < bankSize; ++i)
     {
@@ -178,6 +201,7 @@ AudioEngine::AudioEngine()
         skankBank.emplace_back (StepPattern::maxLength);
         snareBank.emplace_back (numSteps);
         hihatBank.emplace_back (numSteps);
+        percBank.emplace_back (numSteps);
     }
 }
 
@@ -189,6 +213,7 @@ void AudioEngine::prepare (double newSampleRate, int blockSizeHint)
     skank.prepare (sampleRate);
     snare.prepare (sampleRate);
     hihat.prepare (sampleRate);
+    perc.prepare (sampleRate);
     delay.prepare (sampleRate);
 
     // Pre-size the scratch buffers here, on the message thread, before
@@ -204,6 +229,7 @@ void AudioEngine::prepare (double newSampleRate, int blockSizeHint)
     skankScratch.assign ((size_t) scratchSize, 0.0f);
     snareScratch.assign ((size_t) scratchSize, 0.0f);
     hihatScratch.assign ((size_t) scratchSize, 0.0f);
+    percScratch.assign ((size_t) scratchSize, 0.0f);
     sendScratch.assign ((size_t) scratchSize, 0.0f);
 }
 
@@ -244,6 +270,11 @@ void AudioEngine::resetToDefaults()
         p.clearAll();
         p.setActiveLength (numSteps);
     }
+    for (auto& p : percBank)
+    {
+        p.clearAll();
+        p.setActiveLength (numSteps);
+    }
     delayPattern.clearAll();
     delayPattern.setActiveLength (numSteps);
 
@@ -252,6 +283,7 @@ void AudioEngine::resetToDefaults()
     currentSkankIndex.store (0);
     currentSnareIndex.store (0);
     currentHiHatIndex.store (0);
+    currentPercIndex.store (0);
     currentGlobalPatternSlot.store (0);
 
     for (auto& gp : globalPatterns)
@@ -274,6 +306,7 @@ void AudioEngine::resetToDefaults()
     skank.resetToDefaults();
     snare.resetToDefaults();
     hihat.resetToDefaults();
+    perc.resetToDefaults();
     delay.resetToDefaults();
     // old audio energy must never linger into a freshly reset/loaded
     // project - see DubDelay::clearBuffer's comment
@@ -318,7 +351,8 @@ void AudioEngine::advanceStep()
     int cycleLength = juce::jmax (kickPattern().getActiveLength(),
                                   juce::jmax (bassPattern().getActiveLength(),
                                   juce::jmax (skankPattern().getActiveLength(),
-                                  juce::jmax (snarePattern().getActiveLength(), hihatPattern().getActiveLength()))));
+                                  juce::jmax (snarePattern().getActiveLength(),
+                                  juce::jmax (hihatPattern().getActiveLength(), percPattern().getActiveLength())))));
     globalStep = (globalStep + 1) % cycleLength;
     globalStepAtomic.store (globalStep);
 
@@ -381,6 +415,14 @@ void AudioEngine::advanceStep()
         hihat.trigger (stepLevelGain (hihatPattern().getLevel (hihatStep)), hihatOverrides);
     }
 
+    int percLen = percPattern().getActiveLength();
+    int percStep = globalStep % percLen;
+    if (percPattern().isOn (percStep))
+    {
+        float percFraction = percLen > 1 ? (float) percStep / (float) (percLen - 1) : 0.0f;
+        perc.trigger (stepLevelGain (percPattern().getLevel (percStep)), resolvePercVoicingOverrides (percPattern(), gp, percFraction));
+    }
+
     int bassLen = bassPattern().getActiveLength();
     int bassStep = globalStep % bassLen;
     if (bassPattern().isOn (bassStep))
@@ -435,6 +477,8 @@ void AudioEngine::resolveDelaySends()
                                            findOverride (gp.snareOverrides, (int) SnareParamID::DelaySend), snare.delaySend.load()));
     resolvedHihatSend.store (resolveSend (hihatPattern(), (int) HiHatParamID::DelaySend, hihatPattern().getActiveLength(),
                                            findOverride (gp.hihatOverrides, (int) HiHatParamID::DelaySend), hihat.delaySend.load()));
+    resolvedPercSend.store (resolveSend (percPattern(), (int) PercParamID::DelaySend, percPattern().getActiveLength(),
+                                          findOverride (gp.percOverrides, (int) PercParamID::DelaySend), perc.delaySend.load()));
 }
 
 // Feedback/Tone/Drive/Wet, resolved fresh every render block against
@@ -476,6 +520,7 @@ void AudioEngine::renderInstrumentsAndDelay (float* out, int numSamples)
         skankScratch.assign ((size_t) numSamples, 0.0f);
         snareScratch.assign ((size_t) numSamples, 0.0f);
         hihatScratch.assign ((size_t) numSamples, 0.0f);
+        percScratch.assign ((size_t) numSamples, 0.0f);
         sendScratch.assign ((size_t) numSamples, 0.0f);
     }
     else
@@ -485,6 +530,7 @@ void AudioEngine::renderInstrumentsAndDelay (float* out, int numSamples)
         std::fill (skankScratch.begin(), skankScratch.begin() + numSamples, 0.0f);
         std::fill (snareScratch.begin(), snareScratch.begin() + numSamples, 0.0f);
         std::fill (hihatScratch.begin(), hihatScratch.begin() + numSamples, 0.0f);
+        std::fill (percScratch.begin(), percScratch.begin() + numSamples, 0.0f);
     }
 
     // each instrument renders into its OWN buffer first, rather than
@@ -495,6 +541,7 @@ void AudioEngine::renderInstrumentsAndDelay (float* out, int numSamples)
     skank.renderAdd (skankScratch.data(), numSamples);
     snare.renderAdd (snareScratch.data(), numSamples);
     hihat.renderAdd (hihatScratch.data(), numSamples);
+    perc.renderAdd (percScratch.data(), numSamples);
 
     // instrument-level sends - "which instruments feed the delay," see
     // DELAY_FEEDBACK_LOOP_ANALYSIS.txt and each synth's delaySend field.
@@ -507,16 +554,18 @@ void AudioEngine::renderInstrumentsAndDelay (float* out, int numSamples)
     float skankSend = resolvedSkankSend.load();
     float snareSend = resolvedSnareSend.load();
     float hihatSend = resolvedHihatSend.load();
+    float percSend = resolvedPercSend.load();
 
     for (int i = 0; i < numSamples; ++i)
     {
         out[i] += kickScratch[(size_t) i] + bassScratch[(size_t) i] + skankScratch[(size_t) i]
-                + snareScratch[(size_t) i] + hihatScratch[(size_t) i];
+                + snareScratch[(size_t) i] + hihatScratch[(size_t) i] + percScratch[(size_t) i];
         sendScratch[(size_t) i] = kickScratch[(size_t) i] * kickSend
                                  + bassScratch[(size_t) i] * bassSend
                                  + skankScratch[(size_t) i] * skankSend
                                  + snareScratch[(size_t) i] * snareSend
-                                 + hihatScratch[(size_t) i] * hihatSend;
+                                 + hihatScratch[(size_t) i] * hihatSend
+                                 + percScratch[(size_t) i] * percSend;
     }
 
     float delayFeedback, delayTone, delayDrive, delayWet;
@@ -613,6 +662,9 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
         auto hihatOverrides = resolveHiHatVoicingOverrides (hihatPattern(), manualGp, 0.0f);
         hihat.trigger (stepLevelGain (StepLevel::Normal), hihatOverrides);
     }
+
+    if (manualPercTriggerRequested.exchange (false))
+        perc.trigger (stepLevelGain (StepLevel::Normal), resolvePercVoicingOverrides (percPattern(), manualGp, 0.0f));
 
     auto* out = buffer.getWritePointer (0);
 
