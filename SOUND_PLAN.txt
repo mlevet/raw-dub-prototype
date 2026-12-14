@@ -1,0 +1,129 @@
+RAW DUB PROTOTYPE - SOUND PLAN
+Making RawDub sound like the reference tracks - roadmap
+=======================================================================
+
+Targets: REFERENCE_MEASUREMENTS.txt. Tooling: Tools/RawDubRender.cpp
+(offline render) + Tools/analysis/ (measurement). Agreed 2026-12-14.
+
+PRINCIPLES
+-----------------------------------------------------------------------
+1. Measure, then listen. Every phase is checked by rendering with
+   RawDubRender and measuring with the same yardstick used on the
+   references - listening stays the final judge.
+2. Shared DSP building blocks instead of per-instrument copies:
+   saturation with an Asym (even-harmonic) control, a resonator bank,
+   a transient layer. Kick, Bass, Snare and Perc all draw on them.
+3. Old projects keep sounding the same. ProjectIO already falls back
+   to defaults for missing keys; where a param changes meaning (Kick
+   Tune) the loader converts the old value.
+4. Synthesis first. Samples are an optional layer, last.
+5. One commit + one measured check + the user's listening per phase.
+6. maxParamsPerInstrument (ParamID.h) is 16 - the new Kick lands at
+   about 15. Bump the cap rather than cramming if needed.
+
+
+PHASE 0 - GROUNDWORK                                              (done)
+-----------------------------------------------------------------------
+- Song Mode committed separately.
+- RawDubRender CMake target: renders one instrument dry to WAV.
+- Tools/analysis/rawdub_analysis.py: overview / kick / bass / skank /
+  delay / percs / lead / tone subcommands.
+- REFERENCE_MEASUREMENTS.txt + this plan.
+- Deferred to Phase 1: a per-instrument preset system (none exists
+  yet) - it is first needed by the Kick presets, and its UI is best
+  designed against a real use.
+
+
+PHASE 1 - KICK, REBUILT IN LAYERS                   (biggest gap today)
+-----------------------------------------------------------------------
+Today: start 60 Hz -> end start*0.5 = 30 Hz, exponential sweep,
+exponential decay from t=0, tanh drive. 99% of the energy sits below
+45 Hz; the references put 53-77% in 45-70 Hz and end by ~150-200 ms.
+
+Body (the existing sine, driven differently):
+- Tune = BODY pitch, 40-80 Hz (default 55) - decoupled from the sweep.
+- Sweep (semitones, 0-36, ~19 for Babylon) + Sweep Time; sweep shape
+  closer to Babylon's slow log-linear glide than a fast exponential.
+- Attack (soft sub onset, TNT) + Hold + Decay (Babylon: flat ~80 ms
+  then fast drop) instead of a pure exponential.
+Knock: short filtered resonance/noise burst, 150-600 Hz - level, tune,
+  decay. Most needed for Jungle Dub (-12.5 dB vs sub); Babylon and TNT
+  sit near -18 dB, which the sweep alone may already give.
+Click: high transient layer, level (Jungle Dub).
+Character: Drive + Asym (even vs odd harmonics: Jungle Dub H2 -10 dB,
+  TNT H2 -18 / H3 -24, Babylon H2 -27 / H3 -26).
+Migration: old Tune T -> new Tune T/2, Sweep 12 semitones, exponential
+  shape, same Punch/Decay -> identical sound for old projects.
+Presets: Babylon, Jungle Dub, TNT (+ preset system, see Phase 0).
+Check: `kick` subcommand on renders vs the three reference kicks
+  (bands, pitch curve, fall times, knock, click, H2..H5).
+Note: part of TNT's kick "texture" is its woody snare layered on 2 & 4
+  (Phase 4), not the kick alone.
+
+
+PHASE 2 - QUICK WINS
+-----------------------------------------------------------------------
+Delay: tempo-synced time in divisions (1/8, 1/8., 1/4, 1/4. ...) with
+  free ms kept. Babylon = dotted quarter (605 ms @149). Feedback and
+  per-repeat tone were not measurable - by ear.
+Skank: lowpass (Cutoff + Resonance) after the chord; optional open
+  voicing over several octaves (Babylon: G3 C4 G4 C5 Eb5 G5); preset
+  "Babylon" (C minor, ~260 Hz, higher sawMix behind the filter).
+Check: `skank` centroid ~1.4 kHz with ~5% above 3 kHz; `delay` echo.
+
+
+PHASE 3 - BASS, COVERING BOTH POLES
+-----------------------------------------------------------------------
+- Warmth: expose the fixed 0.12 2nd-harmonic amount (-24 dB today;
+  Solomon And Sheba wants ~-18 dB, i.e. ~0.24).
+- Finer Drive at low values, so H3 can sit near -26 dB (Babylon)
+  without turning buzzy.
+- Legato + Glide: consecutive notes re-envelope without the choke and
+  without a phase reset - the legato 16th roll of Solomon And Sheba;
+  glide for the G1 -> C2 pickups.
+- Drift: slow ~20 cent wander, or a second oscillator ~1 Hz off, for
+  the slow beating.
+- Presets: Babylon (detached, stable) and Solomon And Sheba (legato,
+  warm, drift).
+- RECENT_CHANGES.txt records an earlier two-layer bass judged "too
+  dead"; this phase changes one oscillator's character instead of
+  stacking layers.
+Check: `tone` harmonics on renders; `bass` on a rendered roll.
+
+
+PHASE 4 - RESONANT PERCUSSION
+-----------------------------------------------------------------------
+- Resonator bank (3-4 tuned modes) excited by an impulse / short noise.
+- Snare: "woody" mode using the bank instead of the single sine (TNT:
+  233 / 283 / 375 Hz, little noise, ~60 ms).
+- New "Perc" voice: woodblock / rim / bell, 1-1.5 kHz, ~20 ms, own
+  pattern (TNT plays it on the last 16th of every beat).
+- HiHatSynth unchanged - already covers TNT's offbeat hat.
+Check: `percs` clusters on a rendered groove vs TNT's.
+
+
+PHASE 5 - LEAD (NEW INSTRUMENT)
+-----------------------------------------------------------------------
+- Mono synth: saw/square mix, lowpass + filter envelope, organ-like
+  amp envelope (~50 ms attack, flat hold), glide / detune / vibrato
+  available but 0 by default (TNT has none), delay send.
+- Note entry reuses Bass's per-step pitch editing, in line with
+  MELODIC_EDITOR_DESIGN.txt (which already plans a Lead).
+- The heaviest phase on the UI side.
+Check: `lead` / `tone` harmonic rolloff ~0, -12, -17, -21 dB.
+
+
+PHASE 6 (OPTIONAL) - SAMPLE LAYER
+-----------------------------------------------------------------------
+- SamplePlayer: one-shots loaded off the audio thread; pitch, start,
+  length, level.
+- Optional layer on Kick, Snare and Perc, blended with the synthesis.
+- Projects store a relative path, not the audio.
+- Use case: a kick extracted from a reference (`kick --export`) - the
+  most direct route to Jungle Dub's lo-fi character, which synthesis
+  only imitates.
+
+
+ORDER
+-----------------------------------------------------------------------
+0 -> 1 Kick -> 2 Quick wins -> 3 Bass -> 4 Percussion -> 5 Lead -> 6 Samples

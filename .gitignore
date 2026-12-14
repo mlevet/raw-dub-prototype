@@ -6,3 +6,4 @@ cmake-build-*/
 *.mp3
 *.wav
 *.aiff
+__pycache__/

@@ -1,0 +1,224 @@
+// RawDubRender - offline, command-line renderer for a single instrument.
+//
+// Drives the exact same synth classes the app uses (no AudioEngine, no
+// GUI), so a sound change can be rendered to WAV and measured against
+// the reference tracks with tools/analysis/rawdub_analysis.py - see
+// SOUND_PLAN.txt, Phase 0. Output is the instrument's dry signal only:
+// no delay send, no master stage.
+//
+// Usage:
+//   RawDubRender <kick|bass|skank|snare|hihat> <out.wav> [options] [param=value ...]
+//
+// Options:
+//   --bpm <n>         tempo, steps are 16th notes (default 149)
+//   --pattern <str>   one char per 16th step: x = hit, . = rest (default per instrument)
+//   --notes <a,b,..>  semitone offset per HIT, cycled (bass/kick/skank only, default 0)
+//   --loops <n>       how many times the pattern plays (default 2)
+//   --tail <sec>      extra silence rendered after the last step (default 1)
+//   --sr <n>          sample rate (default 44100)
+//
+// Params are the synth's own atomics, by short name - run with no
+// arguments to list them per instrument.
+//
+// Example:
+//   RawDubRender kick /tmp/kick.wav --pattern x...x...x...x... tune=55 decay=150
+
+#include <JuceHeader.h>
+#include "../Source/KickSynth.h"
+#include "../Source/BassSynth.h"
+#include "../Source/SkankSynth.h"
+#include "../Source/SnareSynth.h"
+#include "../Source/HiHatSynth.h"
+
+#include <functional>
+#include <iostream>
+#include <map>
+
+using namespace RawDub;
+
+namespace
+{
+using ParamMap = std::map<juce::String, std::function<void (float)>>;
+
+template <typename T>
+std::function<void (float)> setter (std::atomic<T>& a)
+{
+    return [&a] (float v) { a.store ((T) v); };
+}
+
+struct Instrument
+{
+    ParamMap params;
+    juce::String defaultPattern;
+    std::function<void (int semitoneOffset)> trigger;
+    std::function<void (float*, int)> renderAdd;
+};
+
+void printUsage (const std::map<juce::String, Instrument>& instruments)
+{
+    std::cout << "Usage: RawDubRender <instrument> <out.wav> [--bpm n] [--pattern x...] [--notes 0,7,..]\n"
+                 "                    [--loops n] [--tail sec] [--sr n] [param=value ...]\n\nParams:\n";
+    for (auto& [name, inst] : instruments)
+    {
+        std::cout << "  " << name << ":";
+        for (auto& [p, _] : inst.params)
+            std::cout << " " << p;
+        std::cout << "  (default pattern " << inst.defaultPattern << ")\n";
+    }
+}
+}
+
+int main (int argc, char* argv[])
+{
+    KickSynth kick;
+    BassSynth bass;
+    SkankSynth skank;
+    SnareSynth snare;
+    HiHatSynth hihat;
+
+    std::map<juce::String, Instrument> instruments;
+
+    instruments["kick"] = { { { "tune", setter (kick.tuneHz) }, { "punch", setter (kick.punchMs) },
+                              { "decay", setter (kick.decayMs) }, { "drive", setter (kick.drive) },
+                              { "cutoff", setter (kick.cutoffHz) }, { "resonance", setter (kick.resonance) },
+                              { "volume", setter (kick.volume) } },
+                            "x...x...x...x...",
+                            [&] (int st) { kick.trigger (st); },
+                            [&] (float* o, int n) { kick.renderAdd (o, n); } };
+
+    instruments["bass"] = { { { "tune", setter (bass.tuneHz) }, { "drive", setter (bass.drive) },
+                              { "cutoff", setter (bass.cutoffHz) }, { "resonance", setter (bass.resonance) },
+                              { "length", setter (bass.decayMs) }, { "am", setter (bass.useAMMode) },
+                              { "amRatio", setter (bass.amRatio) }, { "amDepth", setter (bass.amDepth) },
+                              { "pitchEnvAmount", setter (bass.pitchEnvAmount) }, { "pitchEnvDecay", setter (bass.pitchEnvDecayMs) },
+                              { "filterEnvAmount", setter (bass.filterEnvAmount) }, { "filterEnvDecay", setter (bass.filterEnvDecayMs) },
+                              { "driveTransient", setter (bass.driveTransientAmount) }, { "volume", setter (bass.volume) } },
+                            "x.x.x.x.x.x.x.x.",
+                            [&] (int st) { bass.trigger (st); },
+                            [&] (float* o, int n) { bass.renderAdd (o, n); } };
+
+    instruments["skank"] = { { { "tune", setter (skank.tuneHz) }, { "sawMix", setter (skank.sawMix) },
+                               { "decay", setter (skank.decayMs) }, { "drive", setter (skank.drive) },
+                               { "minor", setter (skank.minorChord) }, { "volume", setter (skank.volume) } },
+                             "....x.......x...",
+                             [&] (int st) { skank.triggerChord (st); },
+                             [&] (float* o, int n) { skank.renderAdd (o, n); } };
+
+    instruments["snare"] = { { { "tune", setter (snare.tuneHz) }, { "noiseMix", setter (snare.noiseMix) },
+                               { "cutoff", setter (snare.cutoffHz) }, { "resonance", setter (snare.resonance) },
+                               { "decay", setter (snare.decayMs) }, { "drive", setter (snare.drive) },
+                               { "volume", setter (snare.volume) } },
+                             "....x.......x...",
+                             [&] (int) { snare.trigger(); },
+                             [&] (float* o, int n) { snare.renderAdd (o, n); } };
+
+    instruments["hihat"] = { { { "cutoff", setter (hihat.cutoffHz) }, { "resonance", setter (hihat.resonance) },
+                               { "decay", setter (hihat.decayMs) }, { "drive", setter (hihat.drive) },
+                               { "volume", setter (hihat.volume) } },
+                             "..x...x...x...x.",
+                             [&] (int) { hihat.trigger(); },
+                             [&] (float* o, int n) { hihat.renderAdd (o, n); } };
+
+    if (argc < 3 || instruments.count (argv[1]) == 0)
+    {
+        printUsage (instruments);
+        return 1;
+    }
+
+    auto& inst = instruments[argv[1]];
+    juce::File outFile = juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]);
+
+    double bpm = 149.0, tailSeconds = 1.0, sampleRate = 44100.0;
+    int loops = 2;
+    juce::String pattern = inst.defaultPattern;
+    juce::Array<int> notes { 0 };
+
+    for (int i = 3; i < argc; ++i)
+    {
+        juce::String arg (argv[i]);
+        auto next = [&]() -> juce::String { return (i + 1 < argc) ? juce::String (argv[++i]) : juce::String(); };
+
+        if (arg == "--bpm")          bpm = next().getDoubleValue();
+        else if (arg == "--pattern") pattern = next();
+        else if (arg == "--loops")   loops = juce::jmax (1, next().getIntValue());
+        else if (arg == "--tail")    tailSeconds = juce::jmax (0.0, next().getDoubleValue());
+        else if (arg == "--sr")      sampleRate = next().getDoubleValue();
+        else if (arg == "--notes")
+        {
+            notes.clear();
+            for (auto& n : juce::StringArray::fromTokens (next(), ",", ""))
+                notes.add (n.trim().getIntValue());
+            if (notes.isEmpty())
+                notes.add (0);
+        }
+        else if (arg.contains ("="))
+        {
+            auto name = arg.upToFirstOccurrenceOf ("=", false, false);
+            auto it = inst.params.find (name);
+            if (it == inst.params.end())
+            {
+                std::cerr << "Unknown param for " << argv[1] << ": " << name << "\n";
+                return 1;
+            }
+            it->second (arg.fromFirstOccurrenceOf ("=", false, false).getFloatValue());
+        }
+        else
+        {
+            std::cerr << "Unknown argument: " << arg << "\n";
+            return 1;
+        }
+    }
+
+    if (bpm <= 0.0 || sampleRate <= 0.0 || pattern.isEmpty())
+    {
+        std::cerr << "Invalid --bpm, --sr or --pattern\n";
+        return 1;
+    }
+
+    kick.prepare (sampleRate);
+    bass.prepare (sampleRate);
+    skank.prepare (sampleRate);
+    snare.prepare (sampleRate);
+    hihat.prepare (sampleRate);
+
+    // same step length as AudioEngine::samplesPerStep (16th notes),
+    // accumulated in double so long renders don't drift
+    const double samplesPerStep = sampleRate / ((bpm / 60.0) * 4.0);
+    const int totalSteps = pattern.length() * loops;
+    const int totalSamples = (int) std::ceil (samplesPerStep * totalSteps + tailSeconds * sampleRate);
+
+    juce::AudioBuffer<float> buffer (1, totalSamples);
+    buffer.clear();
+    float* out = buffer.getWritePointer (0);
+
+    int hitIndex = 0;
+    for (int step = 0; step < totalSteps; ++step)
+    {
+        int start = (int) std::llround (step * samplesPerStep);
+        int end = (step + 1 < totalSteps) ? (int) std::llround ((step + 1) * samplesPerStep) : totalSamples;
+
+        if (pattern[step % pattern.length()] == 'x')
+            inst.trigger (notes[hitIndex++ % notes.size()]);
+
+        inst.renderAdd (out + start, end - start);
+    }
+
+    outFile.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::OutputStream> stream (outFile.createOutputStream());
+    if (stream == nullptr)
+    {
+        std::cerr << "Cannot write " << outFile.getFullPathName() << "\n";
+        return 1;
+    }
+
+    auto options = juce::AudioFormatWriterOptions{}.withSampleRate (sampleRate).withNumChannels (1).withBitsPerSample (24);
+    auto writer = wav.createWriterFor (stream, options); // takes ownership of stream on success
+    if (writer == nullptr)
+        return 1;
+
+    writer->writeFromAudioSampleBuffer (buffer, 0, totalSamples);
+    std::cout << "Wrote " << outFile.getFullPathName() << " (" << totalSamples / sampleRate << " s, peak "
+              << juce::Decibels::gainToDecibels (buffer.getMagnitude (0, totalSamples)) << " dBFS)\n";
+    return 0;
+}

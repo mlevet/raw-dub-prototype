@@ -56,3 +56,31 @@ target_link_libraries(RawDubPrototype PRIVATE
     juce::juce_recommended_lto_flags
     juce::juce_recommended_warning_flags
 )
+
+# Offline single-instrument renderer for measuring sound changes against
+# the reference tracks - see Tools/RawDubRender.cpp and SOUND_PLAN.txt.
+juce_add_console_app(RawDubRender
+    PRODUCT_NAME "RawDubRender"
+)
+
+juce_generate_juce_header(RawDubRender)
+
+target_sources(RawDubRender PRIVATE
+    Tools/RawDubRender.cpp
+    Source/KickSynth.cpp
+    Source/BassSynth.cpp
+    Source/SkankSynth.cpp
+    Source/SnareSynth.cpp
+    Source/HiHatSynth.cpp
+)
+
+target_compile_definitions(RawDubRender PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+)
+
+target_link_libraries(RawDubRender PRIVATE
+    juce::juce_audio_formats
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)
