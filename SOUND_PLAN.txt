@@ -4,7 +4,7 @@ Making RawDub sound like the reference tracks - roadmap
 
 Targets: REFERENCE_MEASUREMENTS.txt. Tooling: Tools/RawDubRender.cpp
 (offline render) + Tools/analysis/ (measurement). Agreed 2026-12-14,
-reordered the same day (see "Why samples moved up" below).
+reordered the same day (see "Why samples moved up" and "Engines" below).
 
 WHY SAMPLES MOVED UP
 -----------------------------------------------------------------------
@@ -21,6 +21,34 @@ Which machine any reference track used is NOT confirmed. Consequence:
 the sample layer is no longer an optional last step, and a "Machine"
 stage brings the PCM character to the synthesized drums too.
 
+ENGINES - WHAT RAWDUB BUILDS ITSELF
+-----------------------------------------------------------------------
+UK digital roots took its skanks, leads and horns mostly from PCM
+rompler modules (Roland U-220 / JV-1080, Korg M1) and FM keys (DX7),
+its basses from FM (DX100 / TX81Z / TX7), phase distortion (Casio CZ,
+VZ) and analog monos (SH-101, CS01), its drums from PCM drum machines
+and samplers (HR-16, Akai S950). The dated, approximate imitation of
+acoustic instruments, against an enormous bass, is part of the style.
+
+So instead of one bespoke synth per instrument, RawDub builds a few
+engines of its own and every instrument picks from them:
+  Sampler     pitched one-shots / multisamples, retuned by playback
+              rate, through the Machine stage   -> drums, skank, leads, horns
+  FM (2-op)   ratio, index + index envelope, feedback -> bass, dry EP, leads
+  PD          phase distortion with its own envelope  -> bass, leads
+  Analog mono saw/pulse + sub, 24 dB lowpass + env, drift, portamento,
+              vibrato                                  -> bass, leads
+  Organ       a few additive drawbars                  -> skank, bubble
+  (+ the layered kick and, Phase 6, a resonator bank for percussion)
+All engines are written from scratch in this codebase. Nothing is taken
+from other products except SAMPLE CONTENT the user owns or has
+installed, loaded at runtime (see principle 4).
+
+Measured support (REFERENCE_MEASUREMENTS.txt, last section): on all four
+measured basslines a filtered saw or phase distortion matches the
+harmonics within ~2-7 dB; the current BassSynth core (sine + tanh) is
+~100 dB off because it only makes odd harmonics.
+
 PRINCIPLES
 -----------------------------------------------------------------------
 1. Measure, then listen. Every phase is checked by rendering with
@@ -32,16 +60,22 @@ PRINCIPLES
 3. Old projects keep sounding the same. ProjectIO already falls back
    to defaults for missing keys; where a param changes meaning (Kick
    Tune) the loader converts the old value.
-4. Synthesis and samples side by side: every drum voice stays fully
-   synthesizable, and can also load the user's own one-shots. No
-   factory sounds of the machines above are downloaded or shipped -
-   they belong to their makers.
+4. Synthesis and samples side by side. Every instrument stays fully
+   playable from RawDub's own engines; the Sampler can additionally load
+   sample files at runtime - the user's recordings, packs they licensed,
+   or the samples installed with Ableton Live 12 Suite on this Mac
+   (Core Library: 808/909 kits, Upright Home / Grand Piano, Ikembe,
+   Mallet Guitar, one-shot drums / stabs / instruments). Those files are
+   referenced by path, NEVER copied into the repo or shipped: Ableton's
+   licence covers using them in music, not redistributing them. No
+   factory ROMs of the machines above are downloaded either.
 5. One commit + one measured check + the user's listening per phase.
 6. maxParamsPerInstrument (ParamID.h) is 24 since Phase 1 - bump it
    rather than cramming if needed.
-7. Best references: single hits recorded straight from one of those
-   machines (several tunings each) beat anything extracted from a full
-   mix - no bass residue, no mastering. Use them if one becomes available.
+7. Best references: isolated, clean sounds beat anything extracted from
+   a full mix (no bass residue, no mastering). Recordings from one of the
+   machines above are ideal; Ableton's 808/909 kick multisamples are a
+   handy stand-in for checking the kick and Machine stage's range.
 
 
 PHASE 0 - GROUNDWORK                                              (done)
@@ -80,7 +114,7 @@ Presets: Babylon, Jungle Dub, TNT (+ preset system, see Phase 0).
 Check: `kick` subcommand on renders vs the three reference kicks
   (bands, pitch curve, fall times, knock, click, H2..H5).
 Note: part of TNT's kick "texture" is its woody snare layered on 2 & 4
-  (Phase 5), not the kick alone.
+  (Phase 6), not the kick alone.
 
 Outcome (2026-12-14):
 - Built as above, minus the separate sweep-shape control: Babylon's
@@ -98,64 +132,90 @@ Outcome (2026-12-14):
 - maxParamsPerInstrument raised to 24 (Kick now has 15).
 
 
-PHASE 2 - QUICK WINS
+PHASE 2 - DELAY SYNC                                       (quick win)
 -----------------------------------------------------------------------
 Delay: tempo-synced time in divisions (1/8, 1/8., 1/4, 1/4. ...) with
   free ms kept. Babylon = dotted quarter (605 ms @149). Feedback and
   per-repeat tone were not measurable - by ear.
-Skank: lowpass (Cutoff + Resonance) after the chord; optional open
-  voicing over several octaves (Babylon: G3 C4 G4 C5 Eb5 G5); preset
-  "Babylon" (C minor, ~260 Hz, higher sawMix behind the filter).
-Check: `skank` centroid ~1.4 kHz with ~5% above 3 kHz; `delay` echo.
+(The skank lowpass that used to sit here moved into Phase 5, where the
+skank gets real engines.)
+Check: `delay` echo time on a render with a sparse pattern.
 
 
-PHASE 3 - DRUM-MACHINE CHARACTER + SAMPLE LAYER
+PHASE 3 - SAMPLER + MACHINE STAGE
 -----------------------------------------------------------------------
-Machine stage (shared DSP block, on the kick first, then every drum):
+Machine stage (shared DSP block):
 - Rate: retune by playback rate - pitch AND every time constant move
   together (down = deeper, longer, darker), like an HR-16 / R-8 Tune.
-- Bits: reduced resolution (12-bit RX-style down to cruder), grain on
-  decaying tails; 16 = off.
-- Output filter: fixed reconstruction-style lowpass whose cutoff drops
-  as Rate goes down, the way a slowed sample loses its top end.
-- Presets: "RX" (12-bit), "HR" (16-bit, clean), plus a re-fit of the
-  Jungle kick with the stage available (fit_kick.py, add the new params).
-Sample layer:
-- SamplePlayer: one-shots (WAV/AIFF) loaded off the audio thread; Rate
-  (pitch+length, same meaning as above), start, length, level; runs
-  through the same Machine stage.
-- A layer on Kick first, blended with the synthesis (sample only,
-  synth only, or both), then Snare / HiHat / Perc.
-- Projects store a path relative to the project file, never the audio;
-  a missing file loads as silence plus a visible warning, not an error.
-- User's own sounds only: recordings of a machine they own, licensed
-  packs, or a kick extracted from a reference (`kick --export`) for
-  study.
-Check: re-run fit_kick.py on Jungle with the Machine params (target:
-  distance clearly under 9.6); render a loaded one-shot at several Rate
-  values and confirm length scales with pitch.
+- Bits: reduced resolution (12-bit RX / S950-style down to cruder),
+  grain on decaying tails; 16 = off.
+- Output filter: reconstruction-style lowpass whose cutoff drops as Rate
+  goes down, the way a slowed sample loses its top end.
+- Usable on the synthesized kick too. Presets "RX" (12-bit), "HR"
+  (16-bit, clean); re-fit the Jungle kick with it (fit_kick.py + params).
+Sampler engine:
+- Loads WAV/AIFF off the audio thread; root note, Rate, start, length,
+  level, simple amp envelope; plays through the Machine stage.
+- Step 1 - drums: one-shot layer on Kick (sample only / synth only /
+  both), then Snare / HiHat.
+- Step 2 - pitched: a sample mapped to a root note and played across
+  the keyboard by rate; several samples over a range (multisample) so a
+  piano or Ikembe stays usable over the skank/lead range.
+- Projects store a path (relative when inside the project folder),
+  never the audio; a missing file loads as silence plus a visible
+  warning, not an error.
+- A small file browser rooted at chosen folders (User Library, the
+  Ableton Core Library samples, any folder the user adds).
+Check: Jungle re-fit distance clearly under 9.6; a one-shot rendered at
+  several Rate values gets longer as it gets lower; 808/909 multisamples
+  load and track pitch.
 
 
-PHASE 4 - BASS, COVERING BOTH POLES
+PHASE 4 - BASS ENGINES
 -----------------------------------------------------------------------
-- Warmth: expose the fixed 0.12 2nd-harmonic amount (-24 dB today;
-  Solomon And Sheba wants ~-18 dB, i.e. ~0.24).
-- Finer Drive at low values, so H3 can sit near -26 dB (Babylon)
-  without turning buzzy.
+BassSynth gains selectable cores sharing one envelope / legato / glide
+/ drift / pattern layer:
+- Analog: saw or pulse + sub-oscillator, 24 dB/oct lowpass with its own
+  envelope (SH-101-style). Priority - best overall harmonic match.
+- PD: phase distortion, curvature + its own envelope (CZ-style).
+  Priority - best match on Babylon, simple to build.
+- FM: 2 operators - ratio, index, index envelope (the DX/TX attack that
+  brightens then settles), feedback.
+- Classic: today's sine/drive/AM core, so old projects sound the same
+  (migration like the kick's: missing "core" = Classic).
+Shared behaviour:
 - Legato + Glide: consecutive notes re-envelope without the choke and
-  without a phase reset - the legato 16th roll of Solomon And Sheba;
-  glide for the G1 -> C2 pickups.
-- Drift: slow ~20 cent wander, or a second oscillator ~1 Hz off, for
-  the slow beating.
-- Presets: Babylon (detached, stable) and Solomon And Sheba (legato,
-  warm, drift).
+  without a phase reset - Solomon And Sheba's and Nomadix's legato 16th
+  rolls; glide for the pickups (G1 -> C2).
+- Drift: slow ~20 cent wander or a slightly detuned second oscillator,
+  for the slow beating.
+- Range down to C#1 (~35 Hz, Mixman's lowest notes).
+Presets fitted per reference (a fit_bass.py like fit_kick.py, on
+harmonics + envelope + note behaviour): Babylon (detached, near-sine),
+Solomon And Sheba (legato, warm, drift), Mixman (deep, round),
+Nomadix (bright: H2 -8 dB).
+Check: `tone` harmonics on renders vs the four basslines; `bass` on a
+  rendered roll; listening.
 - RECENT_CHANGES.txt records an earlier two-layer bass judged "too
-  dead"; this phase changes one oscillator's character instead of
-  stacking layers.
-Check: `tone` harmonics on renders; `bass` on a rendered roll.
+  dead" - these cores replace the oscillator itself instead of stacking.
 
 
-PHASE 5 - RESONANT PERCUSSION
+PHASE 5 - SKANK ENGINES
+-----------------------------------------------------------------------
+SkankSynth (one chord per hit) picks an engine:
+- Sampler: piano / guitar / clavinet / organ stabs, from the user's
+  samples (e.g. Ableton's Upright Home Piano for a "slightly cramped"
+  PCM piano). One sample per chord note, or a sampled chord retuned.
+- FM: dry 2-op electric piano (DX-style tine).
+- Organ: additive drawbars.
+- Today's sine/saw triad kept as Classic, plus the lowpass (Cutoff /
+  Resonance) it always lacked.
+Voicings: close or open over several octaves (Babylon: G3 C4 G4 C5 Eb5
+  G5), minor default; preset "Babylon" (C minor, ~260 Hz).
+Check: `skank` spectral peaks / centroid (~1.4 kHz, ~5% above 3 kHz).
+
+
+PHASE 6 - RESONANT PERCUSSION
 -----------------------------------------------------------------------
 - Resonator bank (3-4 tuned modes) excited by an impulse / short noise.
 - Snare: "woody" mode using the bank instead of the single sine (TNT:
@@ -163,24 +223,27 @@ PHASE 5 - RESONANT PERCUSSION
 - New "Perc" voice: woodblock / rim / bell, 1-1.5 kHz, ~20 ms, own
   pattern (TNT plays it on the last 16th of every beat).
 - HiHatSynth unchanged - already covers TNT's offbeat hat.
-- Snare / Perc / HiHat get the Phase 3 Machine stage and sample layer
-  like the kick, if not already given them there.
+- Snare / Perc / HiHat use the Phase 3 Sampler + Machine stage like the
+  kick, if not already given them there.
 Check: `percs` clusters on a rendered groove vs TNT's.
 
 
-PHASE 6 - LEAD (NEW INSTRUMENT)
+PHASE 7 - LEAD + HORNS (NEW INSTRUMENTS)
 -----------------------------------------------------------------------
-- Mono synth: saw/square mix, lowpass + filter envelope, organ-like
-  amp envelope (~50 ms attack, flat hold), glide / detune / vibrato
-  available but 0 by default (TNT has none), delay send.
+- Lead: mono, picks Analog (CS01-like: vibrato, portamento - TNT's lead
+  has no vibrato, so 0 by default), FM, PD or Sampler (synth flute,
+  melodica / harmonica, digital oboe / clarinet, marimba / Ikembe).
+  Organ-like envelope default (~50 ms attack, flat hold), delay send.
+- Horns: Sampler-based stabs and lines (deliberately artificial PCM
+  brass), optionally FM.
 - Note entry reuses Bass's per-step pitch editing, in line with
   MELODIC_EDITOR_DESIGN.txt (which already plans a Lead).
 - The heaviest phase on the UI side.
-Check: `lead` / `tone` harmonic rolloff ~0, -12, -17, -21 dB.
+Check: `lead` / `tone` harmonic rolloff ~0, -12, -17, -21 dB (TNT).
 
 
 ORDER
 -----------------------------------------------------------------------
-0 Groundwork (done) -> 1 Kick (done) -> 2 Quick wins (delay sync, skank
-filter) -> 3 Drum-machine character + samples -> 4 Bass -> 5 Percussion
--> 6 Lead
+0 Groundwork (done) -> 1 Kick (done) -> 2 Delay sync -> 3 Sampler +
+Machine stage -> 4 Bass engines -> 5 Skank engines -> 6 Percussion ->
+7 Lead + Horns
