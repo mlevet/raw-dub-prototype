@@ -69,6 +69,9 @@ public:
     // global step counter - see delayPattern's comment.
     int getCurrentDelayStep() const { return globalStepAtomic.load() % delayPattern.getActiveLength(); }
 
+    // every sample loaded by any instrument - see SampleStore (Sampler.h)
+    SampleStore samples;
+
     KickSynth kick;
     BassSynth bass;
     SkankSynth skank;

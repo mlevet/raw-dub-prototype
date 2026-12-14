@@ -223,7 +223,49 @@ const std::pair<const char*, KickParamID> kickParamKeys[] = {
     { "knockLevel", KickParamID::KnockLevel }, { "knockTune", KickParamID::KnockTune },
     { "knockDecay", KickParamID::KnockDecay }, { "click", KickParamID::Click },
     { "asym", KickParamID::Asym },
+    { "sampleLevel", KickParamID::SampleLevel }, { "sampleTune", KickParamID::SampleTune },
+    { "synthLevel", KickParamID::SynthLevel }, { "bits", KickParamID::Bits },
+    { "crush", KickParamID::Crush },
 };
+
+// Drum sample layers (Sampler.h, DrumLayers): the five knobs live in the
+// instrument's "params"; the file itself as "sample" (absolute path) +
+// "sampleRel" (relative to the project file, tried first on load, so a
+// project folder that moves with its samples still finds them). Never
+// the audio itself.
+const std::pair<const char*, std::atomic<float> DrumLayers::*> layerParamKeys[] = {
+    { "sampleLevel", &DrumLayers::sampleLevel }, { "sampleTune", &DrumLayers::sampleTune },
+    { "synthLevel", &DrumLayers::synthLevel }, { "bits", &DrumLayers::bits }, { "crush", &DrumLayers::crushHz },
+};
+
+void saveLayers (juce::DynamicObject* params, juce::DynamicObject* obj, DrumLayers& layers, const juce::File& projectFile)
+{
+    if (params != nullptr)
+        for (const auto& [key, member] : layerParamKeys)
+            params->setProperty (key, (double) (layers.*member).load());
+    if (layers.samplePath.isNotEmpty())
+    {
+        obj->setProperty ("sample", layers.samplePath);
+        obj->setProperty ("sampleRel", juce::File (layers.samplePath).getRelativePathFrom (projectFile.getParentDirectory()));
+    }
+}
+
+void loadLayers (const juce::var& params, const juce::var& obj, DrumLayers& layers, SampleStore& store, const juce::File& projectFile, bool withParams)
+{
+    if (withParams)
+        for (const auto& [key, member] : layerParamKeys)
+            (layers.*member).store ((float) (double) params.getProperty (key, (double) (layers.*member).load()));
+
+    auto path = obj.getProperty ("sample", juce::String()).toString();
+    if (path.isEmpty())
+    {
+        layers.clearSample(); // this project has none - don't keep the previous project's
+        return;
+    }
+    auto relative = projectFile.getParentDirectory().getChildFile (obj.getProperty ("sampleRel", juce::String()).toString());
+    bool useRelative = obj.hasProperty ("sampleRel") && (relative.existsAsFile() || relative.isDirectory());
+    layers.loadSample (store, useRelative ? relative : juce::File (path));
+}
 
 // Bumped when Kick's params change meaning. 1 (absent in the file) = the
 // pre-layers kick: Tune was the sweep's START pitch (30-150 Hz, always
@@ -378,6 +420,7 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
 
     auto* kickObj = new juce::DynamicObject();
     kickObj->setProperty ("version", kickFormatVersion);
+    saveLayers (nullptr, kickObj, engine.kick.layers, file);
     kickObj->setProperty ("params", juce::var (kickParams));
     kickObj->setProperty ("currentPatternIndex", engine.getCurrentKickPatternIndex());
     kickObj->setProperty ("patternBank", kickBankToVar (engine));
@@ -435,6 +478,7 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     snareParams->setProperty ("delaySend",(double) engine.snare.delaySend.load());
 
     auto* snareObj = new juce::DynamicObject();
+    saveLayers (snareParams, snareObj, engine.snare.layers, file);
     snareObj->setProperty ("params", juce::var (snareParams));
     snareObj->setProperty ("currentPatternIndex", engine.getCurrentSnarePatternIndex());
     snareObj->setProperty ("patternBank", snareBankToVar (engine));
@@ -450,6 +494,7 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     hihatParams->setProperty ("delaySend",(double) engine.hihat.delaySend.load());
 
     auto* hihatObj = new juce::DynamicObject();
+    saveLayers (hihatParams, hihatObj, engine.hihat.layers, file);
     hihatObj->setProperty ("params", juce::var (hihatParams));
     hihatObj->setProperty ("currentPatternIndex", engine.getCurrentHiHatPatternIndex());
     hihatObj->setProperty ("patternBank", hihatBankToVar (engine));
@@ -560,6 +605,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         engine.kick.volume.store  ((float) (double) p.getProperty ("volume", (double) engine.kick.volume.load()));
         engine.kick.muted.store  ((bool) p.getProperty ("muted", engine.kick.muted.load()));
         legacyKick = (int) kickVar.getProperty ("version", 1) < kickFormatVersion;
+        loadLayers (p, kickVar, engine.kick.layers, engine.samples, file, false); // its knobs are in kickParamKeys
 
         auto* bankArr = kickVar.getProperty ("patternBank", juce::var()).getArray();
         if (bankArr != nullptr)
@@ -665,6 +711,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         engine.snare.volume.store    ((float) (double) p.getProperty ("volume",    (double) engine.snare.volume.load()));
         engine.snare.muted.store    ((bool) p.getProperty ("muted", engine.snare.muted.load()));
         engine.snare.delaySend.store ((float) (double) p.getProperty ("delaySend", (double) engine.snare.delaySend.load()));
+        loadLayers (p, snareVar, engine.snare.layers, engine.samples, file, true);
 
         auto* bankArr = snareVar.getProperty ("patternBank", juce::var()).getArray();
         if (bankArr != nullptr)
@@ -686,6 +733,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         engine.hihat.volume.store    ((float) (double) p.getProperty ("volume",    (double) engine.hihat.volume.load()));
         engine.hihat.muted.store    ((bool) p.getProperty ("muted", engine.hihat.muted.load()));
         engine.hihat.delaySend.store ((float) (double) p.getProperty ("delaySend", (double) engine.hihat.delaySend.load()));
+        loadLayers (p, hihatVar, engine.hihat.layers, engine.samples, file, true);
 
         auto* bankArr = hihatVar.getProperty ("patternBank", juce::var()).getArray();
         if (bankArr != nullptr)

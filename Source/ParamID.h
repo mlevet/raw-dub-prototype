@@ -111,6 +111,12 @@ enum class KickParamID
     KnockDecay,
     Click,
     Asym,
+    // Sample layer + Machine stage (SOUND_PLAN.txt Phase 3) - appended.
+    SampleLevel,
+    SampleTune,
+    SynthLevel,
+    Bits,
+    Crush,
     Count,
 };
 
@@ -133,6 +139,12 @@ enum class SnareParamID
     Decay,
     Drive,
     DelaySend,
+    // Sample layer + Machine stage (SOUND_PLAN.txt Phase 3) - appended.
+    SampleLevel,
+    SampleTune,
+    SynthLevel,
+    Bits,
+    Crush,
     Count,
 };
 
@@ -143,6 +155,12 @@ enum class HiHatParamID
     Decay,
     Drive,
     DelaySend,
+    // Sample layer + Machine stage (SOUND_PLAN.txt Phase 3) - appended.
+    SampleLevel,
+    SampleTune,
+    SynthLevel,
+    Bits,
+    Crush,
     Count,
 };
 

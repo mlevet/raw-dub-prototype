@@ -146,7 +146,7 @@ Outcome: Sync row (Free, 1/16, 1/8, 1/8., 1/4, 1/4., 1/2) in the Delay
   --delay-send); RawDubTests covers the maths and the legacy load.
 
 
-PHASE 3 - SAMPLER + MACHINE STAGE
+PHASE 3 - SAMPLER + MACHINE STAGE                     (drums done; pitched: 5/7)
 -----------------------------------------------------------------------
 Machine stage (shared DSP block):
 - Rate: retune by playback rate - pitch AND every time constant move
@@ -173,6 +173,25 @@ Sampler engine:
 Check: Jungle re-fit distance clearly under 9.6; a one-shot rendered at
   several Rate values gets longer as it gets lower; 808/909 multisamples
   load and track pitch.
+Outcome (2026-12-14):
+- Sampler.h/.cpp: SampleStore (cached, never freed while playing - the
+  audio thread only reads atomics to immutable sets), SampleVoice
+  (rate = pitch + length), MachineStage (Bits, Crush + reconstruction
+  lowpass), DrumLayers. Folders load as multisamples by note name
+  (C3 = 60, Ableton's naming). Pitched use comes with Skank / Lead.
+- Kick, Snare, HiHat: Sample (Load.../Clear + Level / Tune / Synth) and
+  Machine (Bits / Crush) sections, all curve/override-capable. Without
+  a sample and with Machine off the synths render sample-identical to
+  before (kick bit-exact; snare/hat noise is time-seeded, so compared
+  statistically - same envelope and spectrum as old-vs-old).
+- Projects save the path (+ project-relative), never audio; missing
+  files load silent with "Missing: ..." in the tab. RawDubTests: note
+  parsing, rate/length, Machine, sample-only kick, multisample zones,
+  save/reload/missing.
+- Jungle kick re-fit WITH Machine: 11.8 (vs 9.4 without) - the kick
+  features don't see grain, so Machine didn't help the fit; by ear.
+  The user's priority in Jungle Dub is the snare / resonances / lead
+  anyway (Phases 6-7, REFERENCE_MEASUREMENTS.txt section 2).
 
 
 PHASE 4 - BASS ENGINES
@@ -224,7 +243,11 @@ PHASE 6 - RESONANT PERCUSSION
 -----------------------------------------------------------------------
 - Resonator bank (3-4 tuned modes) excited by an impulse / short noise.
 - Snare: "woody" mode using the bank instead of the single sine (TNT:
-  233 / 283 / 375 Hz, little noise, ~60 ms).
+  233 / 283 / 375 Hz, little noise, ~60 ms) - and, the user's main
+  interest in Jungle Dub, a RINGING mode: modes ~814 / 968 / 1130 /
+  1236 / 1800 Hz, long ring (-40 dB at ~470 ms), hard 1.5-6 kHz crack,
+  almost no noise, loud (peak +5 dB over the kick). Ring length and
+  mode tuning as knobs (the "violent resonance").
 - New "Perc" voice: woodblock / rim / bell, 1-1.5 kHz, ~20 ms, own
   pattern (TNT plays it on the last 16th of every beat).
 - HiHatSynth unchanged - already covers TNT's offbeat hat.
@@ -244,7 +267,9 @@ PHASE 7 - LEAD + HORNS (NEW INSTRUMENTS)
 - Note entry reuses Bass's per-step pitch editing, in line with
   MELODIC_EDITOR_DESIGN.txt (which already plans a Lead).
 - The heaviest phase on the UI side.
-Check: `lead` / `tone` harmonic rolloff ~0, -12, -17, -21 dB (TNT).
+Check: `lead` / `tone` harmonic rolloff ~0, -12, -17, -21 dB (TNT);
+  Jungle Dub's near-sine lead (H2 ~-14 dB, G minor, G4-D5) as a second
+  target; a high-resonance filter on the lead for its ringing peaks.
 
 
 ORDER

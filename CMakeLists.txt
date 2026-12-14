@@ -33,6 +33,8 @@ target_sources(RawDubPrototype PRIVATE
     Source/HiHatSynth.cpp
     Source/DubDelay.h
     Source/DubDelay.cpp
+    Source/Sampler.h
+    Source/Sampler.cpp
     Source/PointCurve.h
     Source/SkankPatternSlot.h
     Source/StepPattern.h
@@ -73,6 +75,7 @@ target_sources(RawDubRender PRIVATE
     Source/SnareSynth.cpp
     Source/HiHatSynth.cpp
     Source/DubDelay.cpp
+    Source/Sampler.cpp
 )
 
 target_compile_definitions(RawDubRender PUBLIC
@@ -103,6 +106,7 @@ target_sources(RawDubTests PRIVATE
     Source/SnareSynth.cpp
     Source/HiHatSynth.cpp
     Source/DubDelay.cpp
+    Source/Sampler.cpp
 )
 
 target_compile_definitions(RawDubTests PUBLIC
@@ -111,7 +115,7 @@ target_compile_definitions(RawDubTests PUBLIC
 )
 
 target_link_libraries(RawDubTests PRIVATE
-    juce::juce_audio_basics
+    juce::juce_audio_formats
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags
 )

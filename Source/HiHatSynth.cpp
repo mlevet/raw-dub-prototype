@@ -6,6 +6,8 @@ namespace RawDub
 void HiHatSynth::prepare (double newSampleRate)
 {
     sampleRate = newSampleRate;
+    layers.prepare (sampleRate);
+    synthBuffer.assign (1024, 0.0);
 }
 
 void HiHatSynth::resetToDefaults()
@@ -17,6 +19,26 @@ void HiHatSynth::resetToDefaults()
     volume.store (0.7f);
     muted.store (false);
     delaySend.store (0.0f);
+    layers.resetToDefaults();
+}
+
+std::atomic<float>* HiHatSynth::getParam (HiHatParamID id)
+{
+    switch (id)
+    {
+        case HiHatParamID::Cutoff: return &cutoffHz;
+        case HiHatParamID::Resonance: return &resonance;
+        case HiHatParamID::Decay: return &decayMs;
+        case HiHatParamID::Drive: return &drive;
+        case HiHatParamID::DelaySend: return &delaySend;
+        case HiHatParamID::SampleLevel: return &layers.sampleLevel;
+        case HiHatParamID::SampleTune:  return &layers.sampleTune;
+        case HiHatParamID::SynthLevel:  return &layers.synthLevel;
+        case HiHatParamID::Bits:        return &layers.bits;
+        case HiHatParamID::Crush:       return &layers.crushHz;
+        case HiHatParamID::Count:       break;
+    }
+    return nullptr;
 }
 
 void HiHatSynth::trigger (float levelGain, const HiHatVoicingOverrides& overrides)
@@ -62,15 +84,36 @@ void HiHatSynth::trigger (float levelGain, const HiHatVoicingOverrides& override
     svfQ = 1.0 - res;
     // filter state carries over between hits, same reasoning as
     // SnareSynth::trigger's comment on not resetting svfLow/svfBand
+
+    auto pick = [] (float overrideValue, const std::atomic<float>& knob) { return overrideValue >= 0.0f ? overrideValue : knob.load(); };
+    layers.trigger (levelGain, pick (overrides.sampleLevel, layers.sampleLevel), pick (overrides.sampleTune, layers.sampleTune),
+                    pick (overrides.synthLevel, layers.synthLevel), pick (overrides.bits, layers.bits), pick (overrides.crushHz, layers.crushHz));
 }
 
 void HiHatSynth::renderAdd (float* out, int numSamples)
+{
+    if (! active && ! layers.isRinging())
+        return;
+
+    const double vol = muted.load() ? 0.0 : (double) volume.load();
+
+    // same chunked synth -> layers -> Volume path as KickSynth::renderAdd
+    for (int done = 0; done < numSamples;)
+    {
+        int len = juce::jmin (numSamples - done, (int) synthBuffer.size());
+        std::fill (synthBuffer.begin(), synthBuffer.begin() + len, 0.0);
+        renderSynth (synthBuffer.data(), len);
+        layers.mixAndAdd (synthBuffer.data(), out + done, len, vol);
+        done += len;
+    }
+}
+
+void HiHatSynth::renderSynth (double* out, int numSamples)
 {
     if (! active)
         return;
 
     const double dt = 1.0 / sampleRate;
-    const double vol = muted.load() ? 0.0 : (double) volume.load();
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -109,7 +152,7 @@ void HiHatSynth::renderAdd (float* out, int numSamples)
             }
         }
 
-        out[i] += (float) (sample * vol);
+        out[i] = sample;
         lastOutputSample = sample;
 
         t += dt;

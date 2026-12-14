@@ -61,7 +61,37 @@ Kick
 
 2. TENA STELIN - "JUNGLE DUB" (IRATION STEPPAS, TOPDON SELECTIONS)
 -----------------------------------------------------------------------
-Goal: the lo-fi but powerful kick pole.
+Goals (user, 2026-12-14): above all the SNARE's impact, the violent
+resonances, and the lead. Also the lo-fi but powerful kick pole.
+
+Overall: ~140 BPM, 4.1 min, G minor-ish, unusually mid-heavy (500 Hz -
+2 kHz = 32% of the energy), mids peaking around 1:30-1:45.
+
+Snare (isolated: average of the snare beats minus the other beats, so
+kick and bass cancel - Tools/analysis method in the plan, file
+6_JungleDub_snare.wav in the analysis scratch):
+- Loud: its peak sits 5 dB above the kick beats' peak.
+- Almost purely TONAL (spectral flatness 0.01): resonances at 814 and
+  968 Hz (strongest), ~1.12-1.24 kHz and ~1.8 kHz.
+- Long ring in 600 Hz-1.5 kHz: -20 dB after 93 ms, -40 dB only after
+  ~470 ms. Body 100-600 Hz short (-20 dB at 55 ms).
+- Hard, instant crack 1.5-6 kHz (peaks at 0 ms, -20 dB at 108 ms);
+  almost no air above 6 kHz.
+- = the "violent resonances" on every snare hit: a tuned, ringing,
+  barely-noisy drum, not a noise snare.
+
+Resonances elsewhere:
+- Narrow, near-sine tonal peaks dominate the 250 Hz-6 kHz band 91% of
+  the time (+50-75 dB above the band's median), on the key's notes -
+  G4 393 Hz, C5 523, D5 587 - with octave jumps (484 -> 969 -> 1938 Hz).
+  Either a very high-resonance filter ringing at notes or a sine-like
+  voice; they overlap with the lead's notes.
+
+Lead (1:15-2:00): G minor - G4, D5, A4, A#4 most frequent, range ~A#3-
+  D#5; near-sine: H2 about 14 dB under H1, H3 ~19 dB, steep rolloff
+  after (flute / whistle-like), short notes and riffs.
+
+Kick:
 
 - Start ~110 Hz, body ~48-55 Hz. 45-70 Hz 73%, <45 Hz only 3%.
 - Very short: strong first hit then lower body, -6/-20 dB at 10/25 ms

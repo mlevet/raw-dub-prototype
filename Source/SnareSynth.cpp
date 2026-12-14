@@ -6,6 +6,8 @@ namespace RawDub
 void SnareSynth::prepare (double newSampleRate)
 {
     sampleRate = newSampleRate;
+    layers.prepare (sampleRate);
+    synthBuffer.assign (1024, 0.0);
 }
 
 void SnareSynth::resetToDefaults()
@@ -19,6 +21,28 @@ void SnareSynth::resetToDefaults()
     volume.store (0.8f);
     muted.store (false);
     delaySend.store (0.0f);
+    layers.resetToDefaults();
+}
+
+std::atomic<float>* SnareSynth::getParam (SnareParamID id)
+{
+    switch (id)
+    {
+        case SnareParamID::Tune: return &tuneHz;
+        case SnareParamID::NoiseMix: return &noiseMix;
+        case SnareParamID::Cutoff: return &cutoffHz;
+        case SnareParamID::Resonance: return &resonance;
+        case SnareParamID::Decay: return &decayMs;
+        case SnareParamID::Drive: return &drive;
+        case SnareParamID::DelaySend: return &delaySend;
+        case SnareParamID::SampleLevel: return &layers.sampleLevel;
+        case SnareParamID::SampleTune:  return &layers.sampleTune;
+        case SnareParamID::SynthLevel:  return &layers.synthLevel;
+        case SnareParamID::Bits:        return &layers.bits;
+        case SnareParamID::Crush:       return &layers.crushHz;
+        case SnareParamID::Count:       break;
+    }
+    return nullptr;
 }
 
 void SnareSynth::trigger (float levelGain, const SnareVoicingOverrides& overrides)
@@ -66,15 +90,36 @@ void SnareSynth::trigger (float levelGain, const SnareVoicingOverrides& override
     // closely-spaced hits colour each other slightly, which reads as
     // alive rather than a bug for a percussive voice. Only the filter
     // COEFFICIENTS (svfF/svfQ) are re-resolved per trigger.
+
+    auto pick = [] (float overrideValue, const std::atomic<float>& knob) { return overrideValue >= 0.0f ? overrideValue : knob.load(); };
+    layers.trigger (levelGain, pick (overrides.sampleLevel, layers.sampleLevel), pick (overrides.sampleTune, layers.sampleTune),
+                    pick (overrides.synthLevel, layers.synthLevel), pick (overrides.bits, layers.bits), pick (overrides.crushHz, layers.crushHz));
 }
 
 void SnareSynth::renderAdd (float* out, int numSamples)
+{
+    if (! active && ! layers.isRinging())
+        return;
+
+    const double vol = muted.load() ? 0.0 : (double) volume.load();
+
+    // same chunked synth -> layers -> Volume path as KickSynth::renderAdd
+    for (int done = 0; done < numSamples;)
+    {
+        int len = juce::jmin (numSamples - done, (int) synthBuffer.size());
+        std::fill (synthBuffer.begin(), synthBuffer.begin() + len, 0.0);
+        renderSynth (synthBuffer.data(), len);
+        layers.mixAndAdd (synthBuffer.data(), out + done, len, vol);
+        done += len;
+    }
+}
+
+void SnareSynth::renderSynth (double* out, int numSamples)
 {
     if (! active)
         return;
 
     const double dt = 1.0 / sampleRate;
-    const double vol = muted.load() ? 0.0 : (double) volume.load();
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -116,7 +161,7 @@ void SnareSynth::renderAdd (float* out, int numSamples)
             }
         }
 
-        out[i] += (float) (sample * vol);
+        out[i] = sample;
         lastOutputSample = sample;
 
         t += dt;

@@ -1,6 +1,8 @@
 #pragma once
 #include <JuceHeader.h>
 #include <atomic>
+#include "ParamID.h"
+#include "Sampler.h"
 
 namespace RawDub
 {
@@ -14,6 +16,11 @@ struct SnareVoicingOverrides
     float resonance = -1.0f;
     float decayMs = -1.0f;
     float drive = -1.0f;
+    float sampleLevel = -1.0f;
+    float sampleTune = -1.0f;
+    float synthLevel = -1.0f;
+    float bits = -1.0f;
+    float crushHz = -1.0f;
 };
 
 // Minimal synthesized snare - noise + a small tonal body, summed, then
@@ -32,6 +39,8 @@ public:
     void trigger (float levelGain = 1.0f, const SnareVoicingOverrides& overrides = {});
     void renderAdd (float* out, int numSamples);
     void resetToDefaults(); // for "New Project" - restores every param to its shipped default
+    // the base knob for one continuous param, by id - see KickSynth::getParam
+    std::atomic<float>* getParam (SnareParamID id);
 
     std::atomic<float> tuneHz    { 180.0f }; // tonal body's pitch
     std::atomic<float> noiseMix  { 0.6f };   // 0 = all tonal body, 1 = all noise
@@ -47,8 +56,12 @@ public:
     // Skank's delaySend (see those for the full reasoning). Off by
     // default.
     std::atomic<float> delaySend { 0.0f };
+    // Sample layer + Machine stage - see KickSynth::layers / Sampler.h.
+    DrumLayers layers;
 
 private:
+    void renderSynth (double* out, int numSamples); // the synthesized voice only, overwriting out
+    std::vector<double> synthBuffer;
     double sampleRate = 44100.0;
     bool active = false;
     double phase = 0.0;

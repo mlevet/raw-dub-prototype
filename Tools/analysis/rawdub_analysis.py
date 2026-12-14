@@ -8,6 +8,9 @@ Subcommands (times in seconds; --start/--dur pick a section of the track):
   kick      FILE [--export WAV] [--save-hit NPY] [--bpm]
                                          coherent average of every kick hit, then pitch/envelope/band/harmonic profile
   bass      FILE --start --dur [--bpm]   note-per-16th transcription, harmonics, amplitude modulation
+  snare     FILE [--start --dur] [--bpm] [--export WAV]
+                                         the snare alone: average of the snare beats MINUS the other beats
+                                         (kick + bass cancel), then resonances, tonality, decay per band
   skank     FILE --start --dur           spectral peaks / chord, brightness of the mid band
   delay     FILE --start --dur [--bpm]   echo times from envelope autocorrelation
   percs     FILE --start --dur [--bpm]   percussion hits clustered by timbre, with grid position
@@ -262,6 +265,81 @@ def cmd_bass(a):
           f"| beat {beat_hz:.2f} Hz, 16th {4 * beat_hz:.2f} Hz")
 
 
+# ---------------------------------------------------------------- snare
+def snare_features(snare, pre):
+    """Measures of one isolated snare hit (pre samples of lead-in) - printed by `snare`."""
+    feats = {}
+    seg = snare[pre:pre + int(0.25 * SR)]
+    X = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), 1 << 16)) ** 2
+    f = np.fft.rfftfreq(1 << 16, 1 / SR)
+    tot = X[f > 20].sum()
+    for lo, hi in SNARE_BANDS:
+        feats[f'band{lo}_{hi}_pct'] = 100 * X[(f >= lo) & (f < hi)].sum() / tot
+    pk, _ = sg.find_peaks(10 * np.log10(X + 1e-20), prominence=10, distance=20)
+    pk = pk[(f[pk] > 150) & (f[pk] < 8000)]
+    top = sorted(np.argsort(-X[pk])[:6], key=lambda i: f[pk][i])
+    feats['resonances'] = [(int(f[pk][i]), round(float(10 * np.log10(X[pk][i] / X[pk].max())), 1)) for i in top]
+    m = (f > 200) & (f < 10000)
+    feats['flatness'] = float(np.exp(np.mean(np.log(X[m] + 1e-20))) / np.mean(X[m]))
+    for lo, hi, name in SNARE_DECAY_BANDS:
+        e = sg.savgol_filter(np.abs(sg.hilbert(bp(snare, lo, hi))), 221, 2)
+        p = np.argmax(e[:pre + int(0.05 * SR)])
+        d = db(e[p:] / e[p])
+        for level in (20, 40):
+            below = np.where(d < -level)[0]
+            feats[f'{name}_fall{level}_ms'] = below[0] / SR * 1000 if len(below) else float('nan')
+        feats[f'{name}_level_db'] = float(db(e[p] / np.abs(snare).max()))
+    return feats
+
+
+SNARE_BANDS = [(20, 100), (100, 250), (250, 600), (600, 1500), (1500, 4000), (4000, 10000), (10000, 20000)]
+SNARE_DECAY_BANDS = [(100, 600, 'body'), (600, 1500, 'ring'), (1500, 6000, 'crack'), (6000, 16000, 'air')]
+
+
+def cmd_snare(a):
+    y = load(a.file, a.start, a.dur)
+    P = librosa.effects.percussive(y, margin=2.0)
+    _, beats = librosa.beat.beat_track(y=P, sr=SR, hop_length=128, start_bpm=a.bpm, tightness=600)
+    bt = librosa.frames_to_samples(beats, hop_length=128)
+    hi = bp(P, 1000, 5000)
+    energy = np.array([np.sqrt(np.mean(hi[b:b + int(0.05 * SR)] ** 2)) for b in bt[:-1]])
+    parity = 0 if energy[0::2].mean() > energy[1::2].mean() else 1
+    print(f"{len(bt)} beats; snare every other beat (parity {parity}, "
+          f"{db(energy[parity::2].mean() / energy[1 - parity::2].mean()):.1f} dB more 1-5 kHz than the others)")
+    pre, length = int(0.02 * SR), int(0.5 * SR)
+
+    def average(idx):
+        return np.mean([y[b - pre:b + length] for b in idx if b - pre > 0 and b + length < len(y)], axis=0)
+
+    snare_beats = [b for i, b in enumerate(bt[:-1]) if i % 2 == parity]
+    other_beats = [b for i, b in enumerate(bt[:-1]) if i % 2 != parity]
+    ref = average(snare_beats)
+    aligned = []
+    for b in snare_beats:  # align on the 1-8 kHz crack
+        if b - pre - 300 < 0 or b + length + 300 > len(y):
+            continue
+        seg = bp(y[b - pre - 300:b + pre + int(0.04 * SR) + 300], 1000, 8000)
+        r = bp(ref, 1000, 8000)[:2 * pre + int(0.04 * SR)]
+        aligned.append(b + np.argmax(np.correlate(seg, r, 'valid')) - 300)
+    others = average(other_beats)
+    snare = average(aligned) - others
+    print(f"snare peak vs the other beats' peak: {db(np.abs(snare).max() / np.abs(others).max()):.1f} dB")
+    describe_snare(snare, pre)
+    if a.export:
+        import soundfile as sf
+        sf.write(a.export, snare / np.abs(snare).max() * 0.9, SR)
+        print("exported the isolated snare to", a.export)
+
+
+def describe_snare(snare, pre):
+    f = snare_features(snare, pre)
+    print("bands:", ", ".join(f"{lo}-{hi}Hz {f[f'band{lo}_{hi}_pct']:.1f}%" for lo, hi in SNARE_BANDS),
+          "(20-100 Hz on a mix is mostly bass residue)")
+    print("resonances (Hz, dB):", f['resonances'], f"| flatness {f['flatness']:.3f} (0 tonal, 1 noise)")
+    for _, _, name in SNARE_DECAY_BANDS:
+        print(f"  {name:6s}: level {f[f'{name}_level_db']:4.0f} dB, -20/-40 dB after {f[f'{name}_fall20_ms']:4.0f} / {f[f'{name}_fall40_ms']:4.0f} ms")
+
+
 # ---------------------------------------------------------------- skank
 def cmd_skank(a):
     y = load(a.file, a.start, a.dur)
@@ -432,6 +510,7 @@ def main():
     add('overview', cmd_overview)
     add('kick', cmd_kick, bpm=0.0, export={'default': None}, **{'save-hit': {'default': None}})
     add('bass', cmd_bass, section=True, bpm=149.0)
+    add('snare', cmd_snare, bpm=140.0, export={'default': None})
     add('skank', cmd_skank, section=True)
     add('delay', cmd_delay, section=True, bpm=149.0)
     add('percs', cmd_percs, section=True, bpm=129.0, clusters={'type': int, 'default': 5})

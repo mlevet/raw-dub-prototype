@@ -397,6 +397,11 @@ MainComponent::MainComponent()
             kickPresetButtons.push_back (std::move (button));
         }
 
+        setupLayerPanel (kickLayerPanel, engine.kick.layers,
+                         { (int) KickParamID::SampleLevel, (int) KickParamID::SampleTune, (int) KickParamID::SynthLevel,
+                           (int) KickParamID::Bits, (int) KickParamID::Crush },
+                         0, kickPattern, kickOverrides);
+
         // Volume - continuously-read mixing control, plain row, see
         // kickPlainRows' comment in MainComponent.h.
         ParamSpec plainSpecs[1] = {
@@ -1037,6 +1042,10 @@ MainComponent::MainComponent()
         setupCurveableParam (snareCurveRows[4], "Decay",     engine.snare.decayMs,   30.0,  500.0,  1.0,  (int) SnareParamID::Decay,     3, snarePattern, snareOverrides);
         setupCurveableParam (snareCurveRows[5], "Drive",     engine.snare.drive,     0.0,   1.0,    0.01, (int) SnareParamID::Drive,     3, snarePattern, snareOverrides);
         setupCurveableParam (snareCurveRows[6], "Delay Send", engine.snare.delaySend, 0.0,  1.0,    0.01, (int) SnareParamID::DelaySend, 3, snarePattern, snareOverrides);
+        setupLayerPanel (snareLayerPanel, engine.snare.layers,
+                         { (int) SnareParamID::SampleLevel, (int) SnareParamID::SampleTune, (int) SnareParamID::SynthLevel,
+                           (int) SnareParamID::Bits, (int) SnareParamID::Crush },
+                         3, snarePattern, snareOverrides);
 
         // Volume - continuously-read mixing control, plain row, see
         // snarePlainRows' comment in MainComponent.h.
@@ -1174,6 +1183,10 @@ MainComponent::MainComponent()
         setupCurveableParam (hihatCurveRows[2], "Decay",     engine.hihat.decayMs,   20.0,   400.0,   1.0,  (int) HiHatParamID::Decay,     4, hihatPattern, hihatOverrides);
         setupCurveableParam (hihatCurveRows[3], "Drive",     engine.hihat.drive,     0.0,    1.0,     0.01, (int) HiHatParamID::Drive,     4, hihatPattern, hihatOverrides);
         setupCurveableParam (hihatCurveRows[4], "Delay Send", engine.hihat.delaySend, 0.0,   1.0,     0.01, (int) HiHatParamID::DelaySend, 4, hihatPattern, hihatOverrides);
+        setupLayerPanel (hihatLayerPanel, engine.hihat.layers,
+                         { (int) HiHatParamID::SampleLevel, (int) HiHatParamID::SampleTune, (int) HiHatParamID::SynthLevel,
+                           (int) HiHatParamID::Bits, (int) HiHatParamID::Crush },
+                         4, hihatPattern, hihatOverrides);
 
         // Volume - continuously-read mixing control, plain row, see
         // hihatPlainRows' comment in MainComponent.h.
@@ -1345,6 +1358,7 @@ MainComponent::MainComponent()
                         &kickSharedLabel, &kickMakeUniqueButton, &kickCopyButton, &kickPasteButton, &kickPresetLabel };
     for (auto& label : kickSectionLabels) kickComponents.push_back (&label);
     for (auto& button : kickPresetButtons) kickComponents.push_back (button.get());
+    addLayerPanelComponents (kickLayerPanel, kickComponents);
     for (auto& btn : kickStepButtons) kickComponents.push_back (&btn);
     for (auto& row : kickCurveRows)
     {
@@ -1402,6 +1416,7 @@ MainComponent::MainComponent()
         snareComponents.push_back (&row.curveEditor);
     }
     for (auto& row : snarePlainRows) { snareComponents.push_back (&row.label); snareComponents.push_back (&row.slider); }
+    addLayerPanelComponents (snareLayerPanel, snareComponents);
     for (auto& btn : snareLengthButtons) snareComponents.push_back (&btn);
     for (auto& btn : snarePageButtons) snareComponents.push_back (&btn);
     for (auto& btn : snarePatternBankButtons) snareComponents.push_back (&btn);
@@ -1416,6 +1431,7 @@ MainComponent::MainComponent()
         hihatComponents.push_back (&row.curveEditor);
     }
     for (auto& row : hihatPlainRows) { hihatComponents.push_back (&row.label); hihatComponents.push_back (&row.slider); }
+    addLayerPanelComponents (hihatLayerPanel, hihatComponents);
     for (auto& btn : hihatLengthButtons) hihatComponents.push_back (&btn);
     for (auto& btn : hihatPageButtons) hihatComponents.push_back (&btn);
     for (auto& btn : hihatPatternBankButtons) hihatComponents.push_back (&btn);
@@ -1750,6 +1766,8 @@ int MainComponent::layoutKickSection (juce::Rectangle<int> area)
         layoutCurveRow (kickCurveRows[i]);
     }
 
+    layoutLayerPanel (kickLayerPanel, area);
+
     for (auto& row : kickPlainRows)
     {
         auto rowArea = area.removeFromTop (36);
@@ -2055,6 +2073,8 @@ int MainComponent::layoutSnareSection (juce::Rectangle<int> area)
     for (auto& row : snareCurveRows)
         layoutCurveRow (row);
 
+    layoutLayerPanel (snareLayerPanel, area);
+
     for (auto& row : snarePlainRows)
     {
         auto rowArea = area.removeFromTop (36);
@@ -2133,6 +2153,8 @@ int MainComponent::layoutHiHatSection (juce::Rectangle<int> area)
     };
     for (auto& row : hihatCurveRows)
         layoutCurveRow (row);
+
+    layoutLayerPanel (hihatLayerPanel, area);
 
     for (auto& row : hihatPlainRows)
     {
@@ -2491,6 +2513,9 @@ void MainComponent::updatePlayButtonText()
 void MainComponent::refreshParamSlidersFromEngine()
 {
     refreshAllOverrideControls();
+    refreshLayerPanel (kickLayerPanel);
+    refreshLayerPanel (snareLayerPanel);
+    refreshLayerPanel (hihatLayerPanel);
 
     auto refreshMuteButton = [] (juce::TextButton& btn, bool muted)
     {
@@ -2529,6 +2554,125 @@ void MainComponent::refreshParamSlidersFromEngine()
     bool bypassed = engine.delay.bypass.load();
     delayBypassButton.setColour (juce::TextButton::buttonColourId, bypassed ? juce::Colours::black : juce::Colours::white);
     delayBypassButton.setColour (juce::TextButton::textColourOffId, bypassed ? juce::Colours::white : juce::Colours::black);
+}
+
+void MainComponent::layoutCurveRowInto (CurveableParamRow& row, juce::Rectangle<int>& area)
+{
+    auto rowArea = area.removeFromTop (36);
+    row.label.setBounds (rowArea.removeFromLeft (90));
+    row.slider.setBounds (rowArea);
+    area.removeFromTop (8);
+
+    if (activeCurveExists (row) && row.curveExpanded)
+    {
+        row.curveEditor.setBounds (area.removeFromTop (70));
+        area.removeFromTop (6);
+    }
+}
+
+void MainComponent::setupLayerPanel (LayerPanel& panel, RawDub::DrumLayers& layers, std::array<int, 5> paramIds, int ownerTab,
+                                      std::function<RawDub::StepPattern& ()> getPattern,
+                                      std::function<RawDub::AudioEngine::OverrideSlots& ()> getOverrideSlots)
+{
+    panel.layers = &layers;
+    for (auto* heading : { &panel.sampleHeading, &panel.machineHeading })
+    {
+        pageContent.addAndMakeVisible (*heading);
+        heading->setFont (juce::Font (14.0f, juce::Font::bold));
+    }
+    pageContent.addAndMakeVisible (panel.loadButton);
+    pageContent.addAndMakeVisible (panel.clearButton);
+    pageContent.addAndMakeVisible (panel.nameLabel);
+
+    panel.loadButton.onClick = [this, &panel]
+    {
+        // start where the last sample came from, else Ableton's installed
+        // one-shots if present (Sampler.h: the user's own content, read in
+        // place), else the Music folder
+        auto start = lastSampleFolder;
+        if (! start.isDirectory())
+            for (auto& app : juce::File ("/Applications").findChildFiles (juce::File::findDirectories, false, "Ableton Live*"))
+                if (auto oneShots = app.getChildFile ("Contents/App-Resources/Core Library/Samples/One Shots"); oneShots.isDirectory())
+                    start = oneShots;
+        if (! start.isDirectory())
+            start = juce::File::getSpecialLocation (juce::File::userMusicDirectory);
+
+        sampleChooser = std::make_unique<juce::FileChooser> ("Load a sample (a file, or a folder of notes for a multisample)", start,
+                                                             "*.wav;*.aif;*.aiff;*.flac");
+        sampleChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                                        | juce::FileBrowserComponent::canSelectDirectories,
+                                    [this, &panel] (const juce::FileChooser& fc)
+                                    {
+                                        auto picked = fc.getResult();
+                                        if (picked == juce::File())
+                                            return;
+                                        lastSampleFolder = picked.getParentDirectory();
+                                        panel.layers->loadSample (engine.samples, picked);
+                                        refreshLayerPanel (panel);
+                                    });
+    };
+    panel.clearButton.onClick = [this, &panel]
+    {
+        panel.layers->clearSample();
+        refreshLayerPanel (panel);
+    };
+
+    // ranges must match each instrument's resolve*VoicingOverrides in AudioEngine.cpp
+    setupCurveableParam (panel.rows[0], "Level", layers.sampleLevel, 0.0,    1.0,     0.01,  paramIds[0], ownerTab, getPattern, getOverrideSlots);
+    setupCurveableParam (panel.rows[1], "Tune",  layers.sampleTune,  -24.0,  24.0,    0.1,   paramIds[1], ownerTab, getPattern, getOverrideSlots);
+    setupCurveableParam (panel.rows[2], "Synth", layers.synthLevel,  0.0,    1.0,     0.01,  paramIds[2], ownerTab, getPattern, getOverrideSlots);
+    setupCurveableParam (panel.rows[3], "Bits",  layers.bits,        4.0,    16.0,    0.1,   paramIds[3], ownerTab, getPattern, getOverrideSlots);
+    setupCurveableParam (panel.rows[4], "Crush", layers.crushHz,     2000.0, 48000.0, 100.0, paramIds[4], ownerTab, getPattern, getOverrideSlots);
+    refreshLayerPanel (panel);
+}
+
+void MainComponent::addLayerPanelComponents (LayerPanel& panel, std::vector<juce::Component*>& components)
+{
+    for (juce::Component* c : { (juce::Component*) &panel.sampleHeading, (juce::Component*) &panel.machineHeading,
+                                (juce::Component*) &panel.loadButton, (juce::Component*) &panel.clearButton, (juce::Component*) &panel.nameLabel })
+        components.push_back (c);
+    for (auto& row : panel.rows)
+    {
+        components.push_back (&row.label);
+        components.push_back (&row.slider);
+        components.push_back (&row.curveEditor);
+    }
+}
+
+void MainComponent::layoutLayerPanel (LayerPanel& panel, juce::Rectangle<int>& area)
+{
+    area.removeFromTop (6);
+    panel.sampleHeading.setBounds (area.removeFromTop (22));
+    area.removeFromTop (4);
+    auto fileRow = area.removeFromTop (28);
+    panel.loadButton.setBounds (fileRow.removeFromLeft (80));
+    fileRow.removeFromLeft (6);
+    panel.clearButton.setBounds (fileRow.removeFromLeft (60));
+    fileRow.removeFromLeft (10);
+    panel.nameLabel.setBounds (fileRow);
+    area.removeFromTop (8);
+    for (int i = 0; i < 3; ++i)
+        layoutCurveRowInto (panel.rows[(size_t) i], area);
+
+    area.removeFromTop (6);
+    panel.machineHeading.setBounds (area.removeFromTop (22));
+    area.removeFromTop (4);
+    for (int i = 3; i < 5; ++i)
+        layoutCurveRowInto (panel.rows[(size_t) i], area);
+}
+
+void MainComponent::refreshLayerPanel (LayerPanel& panel)
+{
+    if (panel.layers == nullptr)
+        return;
+    auto& layers = *panel.layers;
+    juce::String text = "No sample";
+    if (layers.sampleError.isNotEmpty())
+        text = "Missing: " + juce::File (layers.samplePath).getFileName();
+    else if (const auto* set = layers.sampleSet.load())
+        text = set->displayName + (set->zones.size() > 1 ? " (" + juce::String ((int) set->zones.size()) + " notes)" : juce::String());
+    panel.nameLabel.setText (text, juce::dontSendNotification);
+    panel.clearButton.setEnabled (layers.samplePath.isNotEmpty());
 }
 
 void MainComponent::refreshDelaySync()

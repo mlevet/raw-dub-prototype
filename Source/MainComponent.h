@@ -120,6 +120,8 @@ private:
     juce::TextButton newProjectButton { "New" };
     juce::File currentProjectFile;
     std::unique_ptr<juce::FileChooser> fileChooser; // must outlive an async chooser dialog
+    std::unique_ptr<juce::FileChooser> sampleChooser; // same, for Load... on sample layers
+    juce::File lastSampleFolder; // where the last sample was picked - the next Load... starts there
 
     // Global Patterns - see project_raw_dub_song_architecture memory. A
     // Global Pattern has no musical data of its own, just a saved
@@ -292,6 +294,30 @@ private:
     // only where these components live (pageContent, not MainComponent
     // directly) and how much of it is actually used.
     int layoutKickSection (juce::Rectangle<int> area);
+
+    // Sample layer + Machine stage controls (Sampler.h, DrumLayers) - one
+    // instance per drum tab, same row language as the rest of the tab:
+    // a Load.../Clear row naming the file, then five curve-capable rows.
+    struct LayerPanel
+    {
+        juce::Label sampleHeading { {}, "Sample" };
+        juce::Label machineHeading { {}, "Machine" };
+        juce::TextButton loadButton { "Load..." };
+        juce::TextButton clearButton { "Clear" };
+        juce::Label nameLabel;
+        std::array<CurveableParamRow, 5> rows; // Level, Tune, Synth | Bits, Crush
+        RawDub::DrumLayers* layers = nullptr;
+    };
+    LayerPanel kickLayerPanel, snareLayerPanel, hihatLayerPanel;
+    // paramIds: the instrument's own ids for SampleLevel, SampleTune, SynthLevel, Bits, Crush
+    void setupLayerPanel (LayerPanel& panel, RawDub::DrumLayers& layers, std::array<int, 5> paramIds, int ownerTab,
+                          std::function<RawDub::StepPattern& ()> getPattern,
+                          std::function<RawDub::AudioEngine::OverrideSlots& ()> getOverrideSlots);
+    void addLayerPanelComponents (LayerPanel& panel, std::vector<juce::Component*>& components);
+    void layoutLayerPanel (LayerPanel& panel, juce::Rectangle<int>& area);
+    void refreshLayerPanel (LayerPanel& panel);
+    // shared row geometry for every tab's CurveableParamRow (label + slider, curve editor when expanded)
+    void layoutCurveRowInto (CurveableParamRow& row, juce::Rectangle<int>& area);
     int layoutBassSection (juce::Rectangle<int> area);
     int layoutSkankSection (juce::Rectangle<int> area);
     int layoutSnareSection (juce::Rectangle<int> area);

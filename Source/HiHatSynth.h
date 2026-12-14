@@ -1,6 +1,8 @@
 #pragma once
 #include <JuceHeader.h>
 #include <atomic>
+#include "ParamID.h"
+#include "Sampler.h"
 
 namespace RawDub
 {
@@ -12,6 +14,11 @@ struct HiHatVoicingOverrides
     float resonance = -1.0f;
     float decayMs = -1.0f;
     float drive = -1.0f;
+    float sampleLevel = -1.0f;
+    float sampleTune = -1.0f;
+    float synthLevel = -1.0f;
+    float bits = -1.0f;
+    float crushHz = -1.0f;
 };
 
 // Closed hi-hat - the simplest voice in the instrument: noise shaped by
@@ -29,6 +36,8 @@ public:
     void trigger (float levelGain = 1.0f, const HiHatVoicingOverrides& overrides = {});
     void renderAdd (float* out, int numSamples);
     void resetToDefaults(); // for "New Project" - restores every param to its shipped default
+    // the base knob for one continuous param, by id - see KickSynth::getParam
+    std::atomic<float>* getParam (HiHatParamID id);
 
     std::atomic<float> cutoffHz  { 6000.0f }; // highpass over the noise - same SVF as Bass/Snare's Cutoff, high tap instead of low
     std::atomic<float> resonance { 0.1f };    // filter resonance, 0-0.95
@@ -41,8 +50,12 @@ public:
     // Instrument-level send to DubDelay - same convention as the other
     // three voices' delaySend. Off by default.
     std::atomic<float> delaySend { 0.0f };
+    // Sample layer + Machine stage - see KickSynth::layers / Sampler.h.
+    DrumLayers layers;
 
 private:
+    void renderSynth (double* out, int numSamples); // the synthesized voice only, overwriting out
+    std::vector<double> synthBuffer;
     double sampleRate = 44100.0;
     bool active = false;
     double t = 0.0;

@@ -36,6 +36,8 @@ SEARCH_SPACE = [
     ('decay', 10, 300), ('knockLevel', 0, 1), ('knockTune', 100, 800), ('knockDecay', 5, 100),
     ('click', 0, 1), ('drive', 0, 1), ('asym', 0, 1),
 ]
+# the Phase 3 Machine stage, added with --machine
+MACHINE_SPACE = [('bits', 4, 16), ('crush', 2000, 48000)]
 
 
 def render_hit(render, params):
@@ -94,11 +96,12 @@ def main():
     ap.add_argument('--fix', nargs='*', default=[], help='name=value params held fixed')
     ap.add_argument('--maxiter', type=int, default=40)
     ap.add_argument('--workers', type=int, default=4)
+    ap.add_argument('--machine', action='store_true', help='also search Bits / Crush')
     a = ap.parse_args()
 
     ref = ra.kick_features(np.load(a.ref), PRE)
     fixed = {k: float(v) for k, v in (item.split('=') for item in a.fix)}
-    space = [s for s in SEARCH_SPACE if s[0] not in fixed]
+    space = [s for s in SEARCH_SPACE + (MACHINE_SPACE if a.machine else []) if s[0] not in fixed]
     obj = Objective(os.path.abspath(a.render), ref, [s[0] for s in space], fixed)
     result = differential_evolution(obj, [(lo, hi) for _, lo, hi in space], maxiter=a.maxiter, popsize=12,
                                     seed=1, tol=1e-6, workers=a.workers, updating='deferred', polish=False)

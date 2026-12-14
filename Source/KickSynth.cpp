@@ -20,6 +20,8 @@ constexpr double clickGain = 1.5;
 void KickSynth::prepare (double newSampleRate)
 {
     sampleRate = newSampleRate;
+    layers.prepare (sampleRate);
+    synthBuffer.assign (1024, 0.0);
     // ~5 Hz DC blocker pole
     dcR = 1.0 - (2.0 * juce::MathConstants<double>::pi * 5.0 / sampleRate);
 }
@@ -40,6 +42,7 @@ void KickSynth::resetToDefaults()
     knockDecayMs.store (25.0f);
     clickLevel.store (0.07f);
     asym.store (0.12f);
+    layers.resetToDefaults();
     volume.store (1.0f);
     muted.store (false);
     delaySend.store (0.0f);
@@ -64,6 +67,11 @@ std::atomic<float>* KickSynth::getParam (KickParamID id)
         case KickParamID::KnockDecay: return &knockDecayMs;
         case KickParamID::Click:      return &clickLevel;
         case KickParamID::Asym:       return &asym;
+        case KickParamID::SampleLevel: return &layers.sampleLevel;
+        case KickParamID::SampleTune:  return &layers.sampleTune;
+        case KickParamID::SynthLevel:  return &layers.synthLevel;
+        case KickParamID::Bits:        return &layers.bits;
+        case KickParamID::Crush:       return &layers.crushHz;
         case KickParamID::Count:      break;
     }
     return nullptr;
@@ -108,6 +116,10 @@ void KickSynth::trigger (int semitoneOffset, float levelGain, const KickVoicingO
 
     noise.setSeed (noiseSeed);
 
+    layers.trigger (levelGain, (float) pick (overrides.sampleLevel, layers.sampleLevel), (float) pick (overrides.sampleTune, layers.sampleTune),
+                    (float) pick (overrides.synthLevel, layers.synthLevel), (float) pick (overrides.bits, layers.bits),
+                    (float) pick (overrides.crushHz, layers.crushHz));
+
     // engage the DC blocker only when asymmetry is actually in use - see
     // dcBlockActive's comment. State carries over between hits while it
     // stays engaged (a blocker reset mid-tail would itself step).
@@ -131,14 +143,32 @@ void KickSynth::trigger (int semitoneOffset, float levelGain, const KickVoicingO
 
 void KickSynth::renderAdd (float* out, int numSamples)
 {
-    if (! active)
+    if (! active && ! layers.isRinging())
         return;
 
-    const double dt = 1.0 / sampleRate;
     // read once per block, not per sample - Volume is a real-time mixing
     // control (unlike the voicing params, which only take effect on the
     // next trigger), but per-sample atomic reads would be wasteful
     const double vol = muted.load() ? 0.0 : (double) volume.load();
+
+    // synth into synthBuffer chunk by chunk, then sample layer + Machine
+    // + Volume on the way out (Sampler.h, DrumLayers)
+    for (int done = 0; done < numSamples;)
+    {
+        int len = juce::jmin (numSamples - done, (int) synthBuffer.size());
+        std::fill (synthBuffer.begin(), synthBuffer.begin() + len, 0.0);
+        renderSynth (synthBuffer.data(), len);
+        layers.mixAndAdd (synthBuffer.data(), out + done, len, vol);
+        done += len;
+    }
+}
+
+void KickSynth::renderSynth (double* out, int numSamples)
+{
+    if (! active)
+        return;
+
+    const double dt = 1.0 / sampleRate;
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -241,7 +271,7 @@ void KickSynth::renderAdd (float* out, int numSamples)
             }
         }
 
-        out[i] += (float) (sample * vol);
+        out[i] = sample;
         lastOutputSample = sample;
 
         t += dt;

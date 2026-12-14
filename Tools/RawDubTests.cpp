@@ -12,6 +12,7 @@
 #include "../Source/AudioEngine.h"
 #include "../Source/ProjectIO.h"
 #include "../Source/InstrumentPreset.h"
+#include "../Source/Sampler.h"
 
 #include <iostream>
 
@@ -132,6 +133,112 @@ void testDelaySync (const juce::File& file)
     ProjectIO::load (loaded, file);
     expectNear ("legacy delay loads as Free", loaded.delay.syncDivision.load(), 0.0);
 }
+
+void writeWav (const juce::File& file, const std::vector<float>& data, double sampleRate)
+{
+    file.deleteFile();
+    juce::AudioBuffer<float> buffer (1, (int) data.size());
+    for (int i = 0; i < (int) data.size(); ++i)
+        buffer.setSample (0, i, data[(size_t) i]);
+    std::unique_ptr<juce::OutputStream> stream (file.createOutputStream());
+    auto writer = juce::WavAudioFormat().createWriterFor (stream, juce::AudioFormatWriterOptions{}.withSampleRate (sampleRate).withNumChannels (1).withBitsPerSample (24));
+    writer->writeFromAudioSampleBuffer (buffer, 0, buffer.getNumSamples());
+}
+
+void testSampler()
+{
+    std::cout << "sampler\n";
+    expectNear ("note C3 = 60", SampleStore::noteFromName ("Upright Home Piano C3"), 60);
+    expectNear ("note A1 = 45", SampleStore::noteFromName ("Ikembe A1"), 45);
+    expectNear ("note F#1 = 42", SampleStore::noteFromName ("Bass F#1"), 42);
+    expectNear ("note Eb-1 = 15", SampleStore::noteFromName ("x Eb-1"), 15);
+    expectNear ("no note in 'Kick 808 Tone1 f'", SampleStore::noteFromName ("Kick 808 Tone1 f"), -1);
+
+    // a 1 s, 100 Hz sine named with its note; at speed 2 it lasts 0.5 s
+    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("RawDubTests-samples");
+    dir.deleteRecursively();
+    dir.createDirectory();
+    std::vector<float> sine (44100);
+    for (size_t i = 0; i < sine.size(); ++i)
+        sine[i] = 0.5f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 100.0 * (double) i / 44100.0);
+    auto file = dir.getChildFile ("Test G2.wav");
+    writeWav (file, sine, 44100.0);
+
+    SampleStore store;
+    juce::String error;
+    const auto* set = store.load (file, error);
+    expectNear ("one-shot loads", set != nullptr ? (double) set->zones.size() : 0.0, 1.0);
+    if (set == nullptr)
+        return;
+    expectNear ("root from name G2 (196 Hz, C3 = 60)", set->zones[0]->rootHz, 440.0 * std::pow (2.0, (55 - 69) / 12.0), 1e-6);
+    expectNear ("same path is cached", store.load (file, error) == set ? 1.0 : 0.0, 1.0);
+
+    SampleVoice voice;
+    voice.prepare (44100.0);
+    voice.start (set->zones[0], 2.0, 1.0f, 0.0);
+    std::vector<double> out (44100, 0.0);
+    voice.renderAdd (out.data(), (int) out.size());
+    int lastNonZero = 0;
+    for (int i = 0; i < (int) out.size(); ++i)
+        if (std::abs (out[(size_t) i]) > 1e-6)
+            lastNonZero = i;
+    expectNear ("speed 2 halves the length (samples)", lastNonZero, 22050, 5);
+
+    MachineStage machine;
+    machine.prepare (44100.0);
+    std::vector<double> x = { 0.1, -0.33, 0.77 }, y = x;
+    machine.process (y.data(), 3, 16.0, 48000.0);
+    expectNear ("Machine off is untouched", std::abs (y[0] - x[0]) + std::abs (y[1] - x[1]) + std::abs (y[2] - x[2]), 0.0, 0.0);
+    std::vector<double> q = { 0.3 };
+    machine.process (q.data(), 1, 3.0, 48000.0); // 3 bits: steps of 1/4
+    expectNear ("3 bits quantizes 0.3 -> 0.25", q[0], 0.25, 1e-12);
+
+    // kick, synth muted, sample at full: output is the sample
+    KickSynth kick;
+    kick.prepare (44100.0);
+    kick.layers.loadSample (store, file);
+    kick.layers.synthLevel.store (0.0f);
+    kick.layers.sampleLevel.store (1.0f);
+    kick.trigger();
+    std::vector<float> rendered (2000, 0.0f);
+    kick.renderAdd (rendered.data(), (int) rendered.size());
+    double maxDiff = 0.0;
+    for (int i = 0; i < 2000; ++i)
+        maxDiff = std::max (maxDiff, std::abs ((double) rendered[(size_t) i] - (double) sine[(size_t) i]));
+    expectNear ("kick sample-only plays the sample", maxDiff, 0.0, 1e-4);
+
+    // a folder of noted files = multisample, nearest root wins
+    writeWav (dir.getChildFile ("Test C4.wav"), sine, 44100.0);
+    const auto* multi = store.load (dir, error);
+    expectNear ("folder -> 2 zones", multi != nullptr ? (double) multi->zones.size() : 0.0, 2.0);
+    if (multi != nullptr)
+        expectNear ("zone for 450 Hz is C4 (523 Hz), not G2 (196 Hz)", multi->zoneFor (450.0)->name == "Test C4" ? 1.0 : 0.0, 1.0);
+}
+
+void testSampleInProject (const juce::File& projectFile)
+{
+    std::cout << "sample reference in a project\n";
+    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("RawDubTests-samples");
+    auto sample = dir.getChildFile ("Test G2.wav");
+    auto project = dir.getChildFile ("project.json");
+
+    AudioEngine engine;
+    engine.snare.layers.loadSample (engine.samples, sample);
+    ProjectIO::save (engine, project);
+
+    AudioEngine loaded;
+    ProjectIO::load (loaded, project);
+    expectNear ("snare sample reloaded", loaded.snare.layers.sampleSet.load() != nullptr ? 1.0 : 0.0, 1.0);
+    expectNear ("kick has none", loaded.kick.layers.sampleSet.load() == nullptr ? 1.0 : 0.0, 1.0);
+
+    sample.moveFileTo (dir.getChildFile ("moved.wav"));
+    AudioEngine missing;
+    ProjectIO::load (missing, project);
+    expectNear ("missing file: no crash, error set, path kept",
+                missing.snare.layers.sampleError.isNotEmpty() && missing.snare.layers.samplePath == sample.getFullPathName() ? 1.0 : 0.0, 1.0);
+    juce::ignoreUnused (projectFile);
+    dir.deleteRecursively();
+}
 }
 
 int main()
@@ -140,6 +247,8 @@ int main()
     testLegacyKickMigration (temp.getFile());
     testCurrentKickRoundTrip (temp.getFile());
     testDelaySync (temp.getFile());
+    testSampler();
+    testSampleInProject (temp.getFile());
 
     std::cout << (failures == 0 ? "\nall tests passed\n" : "\n" + std::to_string (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;

@@ -18,6 +18,8 @@
 //   --sr <n>          sample rate (default 44100)
 //   --preset <name>   kick only: apply a factory preset first (params given
 //                     after it on the command line still override it)
+//   --sample <path>   kick/snare/hihat: load a one-shot into the sample
+//                     layer (sampleLevel/sampleTune/synthLevel/bits/crush)
 //   --delay-send <x>  also run the output through DubDelay with this send
 //                     (0-1); the delay's own knobs via delay.sync=<0-6>,
 //                     delay.time=<ms>, delay.feedback, delay.tone,
@@ -93,6 +95,9 @@ int main (int argc, char* argv[])
                               { "hold", setter (*kick.getParam (KickParamID::Hold)) }, { "knockLevel", setter (*kick.getParam (KickParamID::KnockLevel)) },
                               { "knockTune", setter (*kick.getParam (KickParamID::KnockTune)) }, { "knockDecay", setter (*kick.getParam (KickParamID::KnockDecay)) },
                               { "click", setter (*kick.getParam (KickParamID::Click)) }, { "asym", setter (*kick.getParam (KickParamID::Asym)) },
+                              { "sampleLevel", setter (kick.layers.sampleLevel) }, { "sampleTune", setter (kick.layers.sampleTune) },
+                              { "synthLevel", setter (kick.layers.synthLevel) }, { "bits", setter (kick.layers.bits) },
+                              { "crush", setter (kick.layers.crushHz) },
                               { "volume", setter (kick.volume) } },
                             "x...x...x...x...",
                             [&] (int st) { kick.trigger (st); },
@@ -119,14 +124,18 @@ int main (int argc, char* argv[])
     instruments["snare"] = { { { "tune", setter (snare.tuneHz) }, { "noiseMix", setter (snare.noiseMix) },
                                { "cutoff", setter (snare.cutoffHz) }, { "resonance", setter (snare.resonance) },
                                { "decay", setter (snare.decayMs) }, { "drive", setter (snare.drive) },
-                               { "volume", setter (snare.volume) } },
+                               { "sampleLevel", setter (snare.layers.sampleLevel) }, { "sampleTune", setter (snare.layers.sampleTune) },
+                               { "synthLevel", setter (snare.layers.synthLevel) }, { "bits", setter (snare.layers.bits) },
+                               { "crush", setter (snare.layers.crushHz) }, { "volume", setter (snare.volume) } },
                              "....x.......x...",
                              [&] (int) { snare.trigger(); },
                              [&] (float* o, int n) { snare.renderAdd (o, n); } };
 
     instruments["hihat"] = { { { "cutoff", setter (hihat.cutoffHz) }, { "resonance", setter (hihat.resonance) },
                                { "decay", setter (hihat.decayMs) }, { "drive", setter (hihat.drive) },
-                               { "volume", setter (hihat.volume) } },
+                               { "sampleLevel", setter (hihat.layers.sampleLevel) }, { "sampleTune", setter (hihat.layers.sampleTune) },
+                               { "synthLevel", setter (hihat.layers.synthLevel) }, { "bits", setter (hihat.layers.bits) },
+                               { "crush", setter (hihat.layers.crushHz) }, { "volume", setter (hihat.volume) } },
                              "..x...x...x...x.",
                              [&] (int) { hihat.trigger(); },
                              [&] (float* o, int n) { hihat.renderAdd (o, n); } };
@@ -141,6 +150,8 @@ int main (int argc, char* argv[])
     juce::File outFile = juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]);
 
     double bpm = 149.0, tailSeconds = 1.0, sampleRate = 44100.0, delaySend = 0.0;
+    SampleStore samples;
+    std::map<juce::String, DrumLayers*> drumLayers { { "kick", &kick.layers }, { "snare", &snare.layers }, { "hihat", &hihat.layers } };
     DubDelay delay;
     std::map<juce::String, std::function<void (float)>> delayParams {
         { "delay.sync", [&] (float v) { delay.syncDivision.store ((int) v); } }, { "delay.time", setter (delay.timeMs) },
@@ -161,6 +172,16 @@ int main (int argc, char* argv[])
         else if (arg == "--tail")    tailSeconds = juce::jmax (0.0, next().getDoubleValue());
         else if (arg == "--sr")      sampleRate = next().getDoubleValue();
         else if (arg == "--delay-send") delaySend = next().getDoubleValue();
+        else if (arg == "--sample")
+        {
+            auto path = next();
+            auto layers = drumLayers.find (argv[1]);
+            if (layers == drumLayers.end() || ! layers->second->loadSample (samples, juce::File::getCurrentWorkingDirectory().getChildFile (path)))
+            {
+                std::cerr << "Can't load sample for " << argv[1] << ": " << (layers == drumLayers.end() ? juce::String ("not a drum") : layers->second->sampleError) << "\n";
+                return 1;
+            }
+        }
         else if (arg == "--preset")
         {
             auto name = next();

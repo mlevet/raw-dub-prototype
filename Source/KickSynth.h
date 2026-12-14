@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include <atomic>
 #include "ParamID.h"
+#include "Sampler.h"
 
 namespace RawDub
 {
@@ -24,6 +25,11 @@ struct KickVoicingOverrides
     float knockDecayMs = -1.0f;
     float clickLevel = -1.0f;
     float asym = -1.0f;
+    float sampleLevel = -1.0f;
+    float sampleTune = -1.0f;
+    float synthLevel = -1.0f;
+    float bits = -1.0f;
+    float crushHz = -1.0f;
 };
 
 // Kick, in layers - see SOUND_PLAN.txt Phase 1 and REFERENCE_MEASUREMENTS.txt.
@@ -92,7 +98,12 @@ public:
     std::atomic<float> knockHz      { 250.0f }; // knock band centre
     std::atomic<float> knockDecayMs { 25.0f };
     std::atomic<float> clickLevel   { 0.07f };   // 0-1
-    std::atomic<float> asym { 0.12f };       // 0 = odd harmonics only (old Drive), 1 = strongly even/tape-like
+    std::atomic<float> asym { 0.12f };
+    // Sample layer + Machine stage (Sampler.h) - a user-loaded one-shot
+    // blended with the synthesis, and the PCM drum-machine character
+    // over both. Its knobs are layers.sampleLevel / sampleTune /
+    // synthLevel / bits / crushHz (see getParam).
+    DrumLayers layers;       // 0 = odd harmonics only (old Drive), 1 = strongly even/tape-like
     std::atomic<float> volume  { 1.0f };    // basic level balancing against Bass, 0-1, applied before the master limiter
     // Mute - a discrete performance toggle, same category as Volume
     // (continuously-read per-block mixing control, not a trigger-time
@@ -111,6 +122,9 @@ public:
     std::atomic<float> delaySend { 0.0f };
 
 private:
+    void renderSynth (double* out, int numSamples); // the synthesized kick only, overwriting out
+    std::vector<double> synthBuffer;
+
     double sampleRate = 44100.0;
     bool active = false;
     double phase = 0.0;
