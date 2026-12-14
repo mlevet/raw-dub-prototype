@@ -132,7 +132,7 @@ Outcome (2026-12-14):
 - maxParamsPerInstrument raised to 24 (Kick now has 15).
 
 
-PHASE 2 - DELAY SYNC                                       (quick win)
+PHASE 2 - DELAY SYNC                                              (done)
 -----------------------------------------------------------------------
 Delay: tempo-synced time in divisions (1/8, 1/8., 1/4, 1/4. ...) with
   free ms kept. Babylon = dotted quarter (605 ms @149). Feedback and
@@ -140,6 +140,10 @@ Delay: tempo-synced time in divisions (1/8, 1/8., 1/4, 1/4. ...) with
 (The skank lowpass that used to sit here moved into Phase 5, where the
 skank gets real engines.)
 Check: `delay` echo time on a render with a sparse pattern.
+Outcome: Sync row (Free, 1/16, 1/8, 1/8., 1/4, 1/4., 1/2) in the Delay
+  tab, default 1/4.; Time max 2000 ms; projects without "sync" load as
+  Free. Rendered echoes land every 604 ms at 149 BPM (RawDubRender
+  --delay-send); RawDubTests covers the maths and the legacy load.
 
 
 PHASE 3 - SAMPLER + MACHINE STAGE

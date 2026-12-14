@@ -33,8 +33,11 @@ namespace RawDub
 // the SAME buffer, tapping the whole mix rather than per-instrument
 // sends - see project history for why that changed).
 //
-// Explicitly NOT built here, per the first-pass scope: stereo/ping-
-// pong, multitap, shimmer, reverse, any modulation/wander, tempo sync.
+// Tempo sync (SOUND_PLAN.txt Phase 2): syncDivision picks a length in
+// 16th notes - AudioEngine turns it into ms from the current tempo and
+// passes that in, so this class still knows nothing about tempo. Free
+// (0) keeps the manual Time knob. Explicitly NOT built here: stereo/
+// ping-pong, multitap, shimmer, reverse, any modulation/wander.
 // Feedback is deliberately capped well below 1.0 (not just under it) -
 // tanh bounds amplitude but a saturating loop can still converge to a
 // musically dead, unchanging drone at feedback near unity; capping
@@ -54,11 +57,12 @@ public:
     // resolveDelayParams) - this class has no idea whether a value came
     // from a curve, an override, or is just the feedback/toneHz/drive/
     // wet knob passed through, same separation of concerns every synth's
-    // trigger() already has. Time is deliberately NOT resolved this way
-    // and stays read internally from timeMs - see ParamID.h's
-    // DelayParamID comment on why animating Time isn't safe yet.
+    // trigger() already has. timeMsResolved is either the Time knob or
+    // the tempo-synced length (AudioEngine::resolveDelayTimeMs) - never
+    // curve-resolved, see ParamID.h's DelayParamID comment on why
+    // animating Time isn't safe yet.
     void process (float* mixOut, const float* sendInput, int numSamples,
-                  float feedbackAmt, float toneCutoffHz, float driveAmt, float wetAmt);
+                  float feedbackAmt, float toneCutoffHz, float driveAmt, float wetAmt, float timeMsResolved);
     void resetToDefaults(); // for "New Project" - restores every param to its shipped default
     // Zeroes the delay line and filter state - called on New/Open
     // Project so old audio energy never lingers into a freshly loaded
@@ -81,7 +85,15 @@ public:
     // lands within a few milliseconds - imperceptible for this purpose.
     void clearBuffer() { clearRequested.store (true); }
 
-    std::atomic<float> timeMs   { 350.0f };  // delay length, 10-1500ms - not tempo-synced, see class comment
+    std::atomic<float> timeMs   { 350.0f };  // delay length when Free, 10-2000ms
+    // Tempo sync: index into syncDivisionSteps (0 = Free). Default is the
+    // dotted quarter - Babylon's measured ~600 ms echo at 149 BPM.
+    std::atomic<int> syncDivision { 5 };
+    static constexpr int numSyncDivisions = 7;
+    // length of each division in 16th notes; [0] (Free) unused
+    static constexpr int syncDivisionSteps[numSyncDivisions] = { 0, 1, 2, 3, 4, 6, 8 };
+    static constexpr const char* syncDivisionNames[numSyncDivisions] = { "Free", "1/16", "1/8", "1/8.", "1/4", "1/4.", "1/2" };
+    static constexpr float maxTimeMs = 2000.0f; // a synced 1/2 at 60 BPM
     std::atomic<float> feedback { 0.4f };    // 0 - maxFeedback (capped well below 1.0, see maxFeedback)
     std::atomic<float> toneHz   { 3000.0f }; // lowpass cutoff INSIDE the loop - lower = darkens faster per repeat
     std::atomic<float> drive    { 0.15f };   // tanh saturation INSIDE the loop, 0-1 - same shaping curve BassSynth::drive uses

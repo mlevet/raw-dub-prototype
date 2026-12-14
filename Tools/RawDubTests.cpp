@@ -110,6 +110,28 @@ void testCurrentKickRoundTrip (const juce::File& file)
     auto* loadedCurve = loaded.kickBank[0].findCurve (tuneId);
     expectNear ("Tune curve not rescaled", loadedCurve != nullptr ? loadedCurve->getPointValue (0) : -1.0, tuneCurve.getPointValue (0));
 }
+
+void testDelaySync (const juce::File& file)
+{
+    std::cout << "delay tempo sync\n";
+    AudioEngine engine;
+    engine.setTempoBpm (149.0);
+    engine.delay.syncDivision.store (5); // dotted quarter = 6 sixteenths
+    expectNear ("1/4. at 149 BPM", engine.resolveDelayTimeMs(), 6 * 60000.0 / 149.0 / 4.0, 1e-3);
+    engine.delay.syncDivision.store (0);
+    engine.delay.timeMs.store (333.0f);
+    expectNear ("Free uses the Time knob", engine.resolveDelayTimeMs(), 333.0, 1e-3);
+
+    // a project saved before sync existed has no "sync" key - it must stay on its Time knob
+    engine.delay.syncDivision.store (3);
+    ProjectIO::save (engine, file);
+    auto root = juce::JSON::parse (file);
+    root.getProperty ("delay", {}).getDynamicObject()->removeProperty ("sync");
+    file.replaceWithText (juce::JSON::toString (root));
+    AudioEngine loaded;
+    ProjectIO::load (loaded, file);
+    expectNear ("legacy delay loads as Free", loaded.delay.syncDivision.load(), 0.0);
+}
 }
 
 int main()
@@ -117,6 +139,7 @@ int main()
     juce::TemporaryFile temp (".json");
     testLegacyKickMigration (temp.getFile());
     testCurrentKickRoundTrip (temp.getFile());
+    testDelaySync (temp.getFile());
 
     std::cout << (failures == 0 ? "\nall tests passed\n" : "\n" + std::to_string (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;

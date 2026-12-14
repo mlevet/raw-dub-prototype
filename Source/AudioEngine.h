@@ -44,6 +44,9 @@ public:
 
     void setTempoBpm (double bpm);
     double getTempoBpm() const { return tempoBpm.load(); }
+    // Delay length actually used - the Time knob, or the tempo-synced
+    // division (see DubDelay::syncDivision).
+    float resolveDelayTimeMs() const;
 
     // "New Project" - stops transport, resets tempo/patterns/synth params
     // to their shipped defaults. Mutates existing atomics in place, never

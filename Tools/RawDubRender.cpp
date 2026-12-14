@@ -18,6 +18,10 @@
 //   --sr <n>          sample rate (default 44100)
 //   --preset <name>   kick only: apply a factory preset first (params given
 //                     after it on the command line still override it)
+//   --delay-send <x>  also run the output through DubDelay with this send
+//                     (0-1); the delay's own knobs via delay.sync=<0-6>,
+//                     delay.time=<ms>, delay.feedback, delay.tone,
+//                     delay.drive, delay.wet (DubDelay defaults otherwise)
 //
 // Params are the synth's own atomics, by short name - run with no
 // arguments to list them per instrument.
@@ -32,6 +36,7 @@
 #include "../Source/SnareSynth.h"
 #include "../Source/HiHatSynth.h"
 #include "../Source/InstrumentPreset.h"
+#include "../Source/DubDelay.h"
 
 #include <functional>
 #include <iostream>
@@ -135,7 +140,12 @@ int main (int argc, char* argv[])
     auto& inst = instruments[argv[1]];
     juce::File outFile = juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]);
 
-    double bpm = 149.0, tailSeconds = 1.0, sampleRate = 44100.0;
+    double bpm = 149.0, tailSeconds = 1.0, sampleRate = 44100.0, delaySend = 0.0;
+    DubDelay delay;
+    std::map<juce::String, std::function<void (float)>> delayParams {
+        { "delay.sync", [&] (float v) { delay.syncDivision.store ((int) v); } }, { "delay.time", setter (delay.timeMs) },
+        { "delay.feedback", setter (delay.feedback) }, { "delay.tone", setter (delay.toneHz) },
+        { "delay.drive", setter (delay.drive) }, { "delay.wet", setter (delay.wet) } };
     int loops = 2;
     juce::String pattern = inst.defaultPattern;
     juce::Array<int> notes { 0 };
@@ -150,6 +160,7 @@ int main (int argc, char* argv[])
         else if (arg == "--loops")   loops = juce::jmax (1, next().getIntValue());
         else if (arg == "--tail")    tailSeconds = juce::jmax (0.0, next().getDoubleValue());
         else if (arg == "--sr")      sampleRate = next().getDoubleValue();
+        else if (arg == "--delay-send") delaySend = next().getDoubleValue();
         else if (arg == "--preset")
         {
             auto name = next();
@@ -178,6 +189,11 @@ int main (int argc, char* argv[])
         else if (arg.contains ("="))
         {
             auto name = arg.upToFirstOccurrenceOf ("=", false, false);
+            if (auto d = delayParams.find (name); d != delayParams.end())
+            {
+                d->second (arg.fromFirstOccurrenceOf ("=", false, false).getFloatValue());
+                continue;
+            }
             auto it = inst.params.find (name);
             if (it == inst.params.end())
             {
@@ -225,6 +241,19 @@ int main (int argc, char* argv[])
             inst.trigger (notes[hitIndex++ % notes.size()]);
 
         inst.renderAdd (out + start, end - start);
+    }
+
+    if (delaySend > 0.0)
+    {
+        // same time resolution as AudioEngine::resolveDelayTimeMs
+        int division = juce::jlimit (0, DubDelay::numSyncDivisions - 1, delay.syncDivision.load());
+        float timeMs = division == 0 ? delay.timeMs.load() : (float) (DubDelay::syncDivisionSteps[division] * 60000.0 / bpm / 4.0);
+        delay.prepare (sampleRate);
+        std::vector<float> send ((size_t) totalSamples);
+        for (int i = 0; i < totalSamples; ++i)
+            send[(size_t) i] = out[i] * (float) delaySend;
+        delay.process (out, send.data(), totalSamples, delay.feedback.load(), delay.toneHz.load(), delay.drive.load(), delay.wet.load(), timeMs);
+        std::cout << "Delay: " << timeMs << " ms\n";
     }
 
     outFile.deleteFile();

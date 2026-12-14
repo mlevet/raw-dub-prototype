@@ -1233,9 +1233,23 @@ MainComponent::MainComponent()
     delayTimeRow.slider.setSliderStyle (juce::Slider::LinearHorizontal);
     delayTimeRow.slider.setScrollWheelEnabled (false);
     delayTimeRow.slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 70, 22);
-    delayTimeRow.slider.setRange (10.0, 1500.0, 5.0);
+    delayTimeRow.slider.setRange (10.0, (double) RawDub::DubDelay::maxTimeMs, 5.0);
     delayTimeRow.slider.setValue ((double) engine.delay.timeMs.load(), juce::dontSendNotification);
     delayTimeRow.slider.onValueChange = [this] { engine.delay.timeMs.store ((float) delayTimeRow.slider.getValue()); };
+
+    pageContent.addAndMakeVisible (delaySyncLabel);
+    for (int i = 0; i < RawDub::DubDelay::numSyncDivisions; ++i)
+    {
+        auto& btn = delaySyncButtons[(size_t) i];
+        btn.setButtonText (RawDub::DubDelay::syncDivisionNames[i]);
+        pageContent.addAndMakeVisible (btn);
+        btn.onClick = [this, i]
+        {
+            engine.delay.syncDivision.store (i);
+            refreshDelaySync();
+        };
+    }
+    refreshDelaySync();
 
     {
         using RawDub::DelayParamID;
@@ -1406,7 +1420,8 @@ MainComponent::MainComponent()
     for (auto& btn : hihatPageButtons) hihatComponents.push_back (&btn);
     for (auto& btn : hihatPatternBankButtons) hihatComponents.push_back (&btn);
 
-    delayComponents = { &delayTitleLabel, &delayBypassButton, &delayLengthLabel, &delayTimeRow.label, &delayTimeRow.slider };
+    delayComponents = { &delayTitleLabel, &delayBypassButton, &delayLengthLabel, &delayTimeRow.label, &delayTimeRow.slider, &delaySyncLabel };
+    for (auto& btn : delaySyncButtons) delayComponents.push_back (&btn);
     for (auto& btn : delayLengthButtons) delayComponents.push_back (&btn);
     for (auto& row : delayCurveRows)
     {
@@ -2148,6 +2163,16 @@ int MainComponent::layoutDelaySection (juce::Rectangle<int> area)
 
     area.removeFromTop (16);
 
+    auto delaySyncRow = area.removeFromTop (28);
+    delaySyncLabel.setBounds (delaySyncRow.removeFromLeft (60));
+    for (auto& btn : delaySyncButtons)
+    {
+        btn.setBounds (delaySyncRow.removeFromLeft (50));
+        delaySyncRow.removeFromLeft (6);
+    }
+
+    area.removeFromTop (8);
+
     {
         auto rowArea = area.removeFromTop (36);
         delayTimeRow.label.setBounds (rowArea.removeFromLeft (90));
@@ -2500,9 +2525,23 @@ void MainComponent::refreshParamSlidersFromEngine()
     refreshMuteButton (hihatMuteButton, engine.hihat.muted.load());
 
     delayTimeRow.slider.setValue ((double) engine.delay.timeMs.load(), juce::dontSendNotification);
+    refreshDelaySync();
     bool bypassed = engine.delay.bypass.load();
     delayBypassButton.setColour (juce::TextButton::buttonColourId, bypassed ? juce::Colours::black : juce::Colours::white);
     delayBypassButton.setColour (juce::TextButton::textColourOffId, bypassed ? juce::Colours::white : juce::Colours::black);
+}
+
+void MainComponent::refreshDelaySync()
+{
+    int current = engine.delay.syncDivision.load();
+    for (int i = 0; i < RawDub::DubDelay::numSyncDivisions; ++i)
+    {
+        bool isActive = (i == current);
+        delaySyncButtons[(size_t) i].setColour (juce::TextButton::buttonColourId, isActive ? juce::Colours::black : juce::Colours::white);
+        delaySyncButtons[(size_t) i].setColour (juce::TextButton::textColourOffId, isActive ? juce::Colours::white : juce::Colours::black);
+    }
+    delayTimeRow.slider.setEnabled (current == 0);
+    delayTimeRow.slider.setAlpha (current == 0 ? 1.0f : 0.35f);
 }
 
 // Slider's numeric VALUE only - see MainComponent.h's comment on why

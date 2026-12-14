@@ -356,6 +356,7 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     // pattern bank, just its five params plus bypass (see DubDelay.h).
     auto* delayParams = new juce::DynamicObject();
     delayParams->setProperty ("timeMs",   (double) engine.delay.timeMs.load());
+    delayParams->setProperty ("sync",     engine.delay.syncDivision.load());
     delayParams->setProperty ("feedback", (double) engine.delay.feedback.load());
     delayParams->setProperty ("toneHz",   (double) engine.delay.toneHz.load());
     delayParams->setProperty ("drive",    (double) engine.delay.drive.load());
@@ -532,6 +533,8 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
     if (delayVar.isObject())
     {
         engine.delay.timeMs.store   ((float) (double) delayVar.getProperty ("timeMs",   (double) engine.delay.timeMs.load()));
+        // absent = saved before tempo sync existed: those projects used the Time knob, so Free (0)
+        engine.delay.syncDivision.store (juce::jlimit (0, DubDelay::numSyncDivisions - 1, (int) delayVar.getProperty ("sync", 0)));
         engine.delay.feedback.store ((float) (double) delayVar.getProperty ("feedback", (double) engine.delay.feedback.load()));
         engine.delay.toneHz.store   ((float) (double) delayVar.getProperty ("toneHz",   (double) engine.delay.toneHz.load()));
         engine.delay.drive.store    ((float) (double) delayVar.getProperty ("drive",    (double) engine.delay.drive.load()));

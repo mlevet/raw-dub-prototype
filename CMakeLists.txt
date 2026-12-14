@@ -72,6 +72,7 @@ target_sources(RawDubRender PRIVATE
     Source/SkankSynth.cpp
     Source/SnareSynth.cpp
     Source/HiHatSynth.cpp
+    Source/DubDelay.cpp
 )
 
 target_compile_definitions(RawDubRender PUBLIC

@@ -542,6 +542,11 @@ private:
     // plain slider (see its own comment on why).
     juce::Label delayTitleLabel { {}, "Delay" };
     ParamRow delayTimeRow;
+    // Tempo sync - Free uses delayTimeRow, any other division ignores it
+    // (the slider greys out). See DubDelay::syncDivision.
+    juce::Label delaySyncLabel { {}, "Sync" };
+    std::array<juce::TextButton, RawDub::DubDelay::numSyncDivisions> delaySyncButtons;
+    void refreshDelaySync();
     std::array<CurveableParamRow, 4> delayCurveRows; // Feedback, Tone, Drive, Wet
     juce::TextButton delayBypassButton { "Bypass" };
     juce::Label delayLengthLabel { {}, "Length" };

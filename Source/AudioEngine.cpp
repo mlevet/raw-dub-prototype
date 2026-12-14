@@ -491,7 +491,18 @@ void AudioEngine::renderInstrumentsAndDelay (float* out, int numSamples)
 
     float delayFeedback, delayTone, delayDrive, delayWet;
     resolveDelayParams (delayFeedback, delayTone, delayDrive, delayWet);
-    delay.process (out, sendScratch.data(), numSamples, delayFeedback, delayTone, delayDrive, delayWet);
+    delay.process (out, sendScratch.data(), numSamples, delayFeedback, delayTone, delayDrive, delayWet, resolveDelayTimeMs());
+}
+
+// Free = the Time knob; otherwise the division's length in 16ths at the
+// current tempo (DubDelay::process clamps to its own max).
+float AudioEngine::resolveDelayTimeMs() const
+{
+    int division = juce::jlimit (0, DubDelay::numSyncDivisions - 1, delay.syncDivision.load());
+    if (division == 0)
+        return delay.timeMs.load();
+    double sixteenthMs = 60000.0 / tempoBpm.load() / 4.0;
+    return (float) (DubDelay::syncDivisionSteps[division] * sixteenthMs);
 }
 
 void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamples)

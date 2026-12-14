@@ -5,8 +5,7 @@ namespace RawDub
 {
 namespace
 {
-constexpr double maxTimeMs = 1500.0;
-constexpr double bufferHeadroomMs = 2000.0; // > maxTimeMs, so Time can sit right at its ceiling with room to spare
+constexpr double bufferHeadroomMs = 2500.0; // > maxTimeMs, so Time can sit right at its ceiling with room to spare
 }
 
 void DubDelay::prepare (double newSampleRate)
@@ -24,11 +23,12 @@ void DubDelay::resetToDefaults()
     toneHz.store (3000.0f);
     drive.store (0.15f);
     wet.store (0.35f);
+    syncDivision.store (5);
     bypass.store (false);
 }
 
 void DubDelay::process (float* mixOut, const float* sendInput, int numSamples,
-                         float feedbackAmt, float toneCutoffHz, float driveAmt, float wetAmt)
+                         float feedbackAmt, float toneCutoffHz, float driveAmt, float wetAmt, float timeMsResolved)
 {
     // audio-thread-owned consumption of a message-thread request - see
     // clearBuffer()'s comment in DubDelay.h.
@@ -42,9 +42,9 @@ void DubDelay::process (float* mixOut, const float* sendInput, int numSamples,
     if (buffer.empty() || bypass.load())
         return;
 
-    // Time stays a raw per-block knob read (not curve/override-resolved
-    // - see class header). The other four arrive already resolved.
-    double time = juce::jlimit (10.0, maxTimeMs, (double) timeMs.load());
+    // Time arrives as knob-or-synced ms (not curve/override-resolved -
+    // see class header). The other four arrive already resolved.
+    double time = juce::jlimit (10.0, (double) maxTimeMs, (double) timeMsResolved);
     int delaySamples = juce::jlimit (1, (int) buffer.size() - 1, (int) (time / 1000.0 * sampleRate));
     double fb = juce::jlimit (0.0, (double) maxFeedback, (double) feedbackAmt);
     double toneCutoff = juce::jlimit (200.0, sampleRate * 0.45, (double) toneCutoffHz);
