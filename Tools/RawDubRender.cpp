@@ -16,7 +16,7 @@
 //   --loops <n>       how many times the pattern plays (default 2)
 //   --tail <sec>      extra silence rendered after the last step (default 1)
 //   --sr <n>          sample rate (default 44100)
-//   --preset <name>   kick only: apply a factory preset first (params given
+//   --preset <name>   kick / bass: apply a factory preset first (params given
 //                     after it on the command line still override it)
 //   --sample <path>   kick/snare/hihat: load a one-shot into the sample
 //                     layer (sampleLevel/sampleTune/synthLevel/bits/crush)
@@ -109,7 +109,13 @@ int main (int argc, char* argv[])
                               { "amRatio", setter (bass.amRatio) }, { "amDepth", setter (bass.amDepth) },
                               { "pitchEnvAmount", setter (bass.pitchEnvAmount) }, { "pitchEnvDecay", setter (bass.pitchEnvDecayMs) },
                               { "filterEnvAmount", setter (bass.filterEnvAmount) }, { "filterEnvDecay", setter (bass.filterEnvDecayMs) },
-                              { "driveTransient", setter (bass.driveTransientAmount) }, { "volume", setter (bass.volume) } },
+                              { "driveTransient", setter (bass.driveTransientAmount) }, { "volume", setter (bass.volume) },
+                              { "engine", setter (bass.engine) }, { "legato", setter (bass.legato) },
+                              { "warmth", setter (bass.warmth) }, { "color", setter (bass.color) },
+                              { "colorEnv", setter (bass.colorEnv) }, { "colorDecay", setter (bass.colorDecayMs) },
+                              { "sub", setter (bass.sub) }, { "ratio", setter (bass.ratio) },
+                              { "feedback", setter (bass.feedback) }, { "glide", setter (bass.glideMs) },
+                              { "drift", setter (bass.driftCents) } },
                             "x.x.x.x.x.x.x.x.",
                             [&] (int st) { bass.trigger (st); },
                             [&] (float* o, int n) { bass.renderAdd (o, n); } };
@@ -185,19 +191,24 @@ int main (int argc, char* argv[])
         else if (arg == "--preset")
         {
             auto name = next();
+            bool isKick = juce::String (argv[1]) == "kick", isBass = juce::String (argv[1]) == "bass";
+            const auto& presets = isKick ? kickPresets() : bassPresets();
             const InstrumentPreset* found = nullptr;
-            for (const auto& preset : kickPresets())
+            for (const auto& preset : presets)
                 if (name.equalsIgnoreCase (preset.name))
                     found = &preset;
-            if (juce::String (argv[1]) != "kick" || found == nullptr)
+            if ((! isKick && ! isBass) || found == nullptr)
             {
-                std::cerr << "Unknown preset (kick presets:";
-                for (const auto& preset : kickPresets())
+                std::cerr << "Unknown preset (kick or bass only; this instrument's:";
+                for (const auto& preset : presets)
                     std::cerr << " " << preset.name;
                 std::cerr << ")\n";
                 return 1;
             }
-            applyPreset (kick, *found);
+            if (isKick)
+                applyPreset (kick, *found);
+            else
+                applyPreset (bass, *found);
         }
         else if (arg == "--notes")
         {

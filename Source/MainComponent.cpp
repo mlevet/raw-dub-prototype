@@ -665,6 +665,65 @@ MainComponent::MainComponent()
         setupCurveableParam (bassCurveRows[10], "Amount", engine.bass.driveTransientAmount, 0.0, 1.0, 0.01, (int) BassParamID::DriveTransientAmount, 1, bassPattern, bassOverrides);
         setupCurveableParam (bassCurveRows[11], "Delay Send", engine.bass.delaySend, 0.0, 1.0, 0.01, (int) BassParamID::DelaySend, 1, bassPattern, bassOverrides);
 
+        // engine + motion rows - ranges must match resolveBassVoicingOverrides
+        struct EngineRowSpec { const char* name; BassParamID id; double minV, maxV, step; };
+        const EngineRowSpec engineSpecs[] = {
+            { "Color",       BassParamID::Color,      0.0, 1.0,    0.01 },
+            { "Color Env",   BassParamID::ColorEnv,   0.0, 1.0,    0.01 },
+            { "Color Decay", BassParamID::ColorDecay, 5.0, 1000.0, 1.0 },
+            { "Sub",         BassParamID::Sub,        0.0, 1.0,    0.01 },
+            { "Ratio",       BassParamID::Ratio,      0.5, 8.0,    0.5 },
+            { "Feedback",    BassParamID::Feedback,   0.0, 1.0,    0.01 },
+            { "Warmth",      BassParamID::Warmth,     0.0, 1.0,    0.01 },
+            { "Glide",       BassParamID::Glide,      0.0, 300.0,  1.0 },
+            { "Drift",       BassParamID::Drift,      0.0, 50.0,   0.5 },
+        };
+        static_assert (std::size (engineSpecs) == std::tuple_size<decltype (bassEngineRows)>::value);
+        for (size_t i = 0; i < bassEngineRows.size(); ++i)
+            setupCurveableParam (bassEngineRows[i], engineSpecs[i].name, *engine.bass.getParam (engineSpecs[i].id),
+                                 engineSpecs[i].minV, engineSpecs[i].maxV, engineSpecs[i].step, (int) engineSpecs[i].id, 1, bassPattern, bassOverrides);
+
+        for (auto* heading : { &bassSoundHeading, &bassMotionHeading })
+        {
+            pageContent.addAndMakeVisible (*heading);
+            heading->setFont (juce::Font (14.0f, juce::Font::bold));
+        }
+        pageContent.addAndMakeVisible (bassEngineLabel);
+        const char* engineNames[] = { "Classic", "Analog", "PD", "FM" };
+        for (int i = 0; i < (int) bassEngineButtons.size(); ++i)
+        {
+            auto& btn = bassEngineButtons[(size_t) i];
+            btn.setButtonText (engineNames[i]);
+            pageContent.addAndMakeVisible (btn);
+            btn.onClick = [this, i]
+            {
+                engine.bass.engine.store (i);
+                refreshBassEngine();
+            };
+        }
+        pageContent.addAndMakeVisible (bassLegatoButton);
+        bassLegatoButton.onClick = [this]
+        {
+            engine.bass.legato.store (! engine.bass.legato.load());
+            refreshBassEngine();
+        };
+        pageContent.addAndMakeVisible (bassPresetLabel);
+        for (const auto& preset : RawDub::bassPresets())
+        {
+            auto button = std::make_unique<juce::TextButton> (preset.name);
+            pageContent.addAndMakeVisible (*button);
+            button->onClick = [this, &preset]
+            {
+                RawDub::applyPreset (engine.bass, preset);
+                for (auto& row : bassCurveRows)
+                    refreshOverrideControls (row);
+                for (auto& row : bassEngineRows)
+                    refreshOverrideControls (row);
+                refreshBassEngine();
+            };
+            bassPresetButtons.push_back (std::move (button));
+        }
+
         // Volume - continuously-read mixing control, plain row, see
         // bassPlainRows' comment in MainComponent.h.
         ParamSpec plainSpecs[1] = {
@@ -1389,6 +1448,16 @@ MainComponent::MainComponent()
     for (auto& btn : bassPageButtons) bassComponents.push_back (&btn);
     for (auto& btn : bassPatternBankButtons) bassComponents.push_back (&btn);
     for (auto& btn : bassAmRatioButtons) bassComponents.push_back (&btn);
+    for (auto& row : bassEngineRows)
+    {
+        bassComponents.push_back (&row.label);
+        bassComponents.push_back (&row.slider);
+        bassComponents.push_back (&row.curveEditor);
+    }
+    for (auto* c : std::initializer_list<juce::Component*> { &bassEngineLabel, &bassLegatoButton, &bassPresetLabel, &bassSoundHeading, &bassMotionHeading })
+        bassComponents.push_back (c);
+    for (auto& btn : bassEngineButtons) bassComponents.push_back (&btn);
+    for (auto& btn : bassPresetButtons) bassComponents.push_back (btn.get());
 
     skankComponents = { &skankTriggerButton, &skankClearButton, &skankMuteButton, &skankTitleLabel, &skankMajorButton, &skankMinorButton,
                          &skankLengthLabel, &skankPatternBankLabel,
@@ -1829,15 +1898,46 @@ int MainComponent::layoutBassSection (juce::Rectangle<int> area)
 
     area.removeFromTop (8);
 
-    auto bassAmRatioRow = area.removeFromTop (28);
-    bassAmRatioLabel.setBounds (bassAmRatioRow.removeFromLeft (70));
-    for (auto& btn : bassAmRatioButtons)
+    auto bassEngineRow = area.removeFromTop (28);
+    bassEngineLabel.setBounds (bassEngineRow.removeFromLeft (60));
+    for (auto& btn : bassEngineButtons)
     {
-        btn.setBounds (bassAmRatioRow.removeFromLeft (50));
-        bassAmRatioRow.removeFromLeft (6);
+        btn.setBounds (bassEngineRow.removeFromLeft (70));
+        bassEngineRow.removeFromLeft (6);
+    }
+    bassEngineRow.removeFromLeft (14);
+    bassLegatoButton.setBounds (bassEngineRow.removeFromLeft (80));
+
+    area.removeFromTop (8);
+
+    auto bassPresetRow = area.removeFromTop (28);
+    bassPresetLabel.setBounds (bassPresetRow.removeFromLeft (60));
+    for (auto& btn : bassPresetButtons)
+    {
+        btn->setBounds (bassPresetRow.removeFromLeft (80));
+        bassPresetRow.removeFromLeft (6);
     }
 
     area.removeFromTop (8);
+
+    // AM ratio and the Drive/AM switch are Classic-engine controls
+    bool classic = engine.bass.engine.load() == (int) RawDub::BassEngine::Classic;
+    bassHarmonicModeButton.setVisible (classic && currentInstrumentTab == 1);
+    bassAmRatioLabel.setVisible (classic && currentInstrumentTab == 1);
+    for (auto& btn : bassAmRatioButtons)
+        btn.setVisible (classic && currentInstrumentTab == 1);
+    if (classic)
+    {
+        auto bassAmRatioRow = area.removeFromTop (28);
+        bassAmRatioLabel.setBounds (bassAmRatioRow.removeFromLeft (70));
+        for (auto& btn : bassAmRatioButtons)
+        {
+            btn.setBounds (bassAmRatioRow.removeFromLeft (50));
+            bassAmRatioRow.removeFromLeft (6);
+        }
+
+        area.removeFromTop (8);
+    }
 
     // Bass needs real vertical room: it's the only voice with pitch, and at
     // 50px (Kick's height) each semitone gets under 2px - indistinguishable.
@@ -1860,6 +1960,11 @@ int MainComponent::layoutBassSection (juce::Rectangle<int> area)
     // this became curveable.
     auto layoutCurveRow = [&] (CurveableParamRow& row)
     {
+        // rows for another engine take no space (see refreshBassEngine)
+        row.label.setVisible (! row.hidden && currentInstrumentTab == 1);
+        row.slider.setVisible (! row.hidden && currentInstrumentTab == 1);
+        if (row.hidden)
+            return;
         auto rowArea = area.removeFromTop (36);
         row.label.setBounds (rowArea.removeFromLeft (90));
         row.slider.setBounds (rowArea);
@@ -1888,6 +1993,18 @@ int MainComponent::layoutBassSection (juce::Rectangle<int> area)
         area.removeFromTop (8);
     }
 
+    bassSoundHeading.setBounds (area.removeFromTop (22));
+    area.removeFromTop (4);
+    for (size_t r = 0; r < 7; ++r)
+        layoutCurveRow (bassEngineRows[r]);
+
+    area.removeFromTop (6);
+    bassMotionHeading.setBounds (area.removeFromTop (22));
+    area.removeFromTop (4);
+    layoutCurveRow (bassEngineRows[7]);
+    layoutCurveRow (bassEngineRows[8]);
+
+    area.removeFromTop (6);
     bassPitchTransientLabel.setBounds (area.removeFromTop (22));
     area.removeFromTop (4);
     layoutCurveRow (bassCurveRows[6]);
@@ -2516,6 +2633,7 @@ void MainComponent::refreshParamSlidersFromEngine()
     refreshLayerPanel (kickLayerPanel);
     refreshLayerPanel (snareLayerPanel);
     refreshLayerPanel (hihatLayerPanel);
+    refreshBassEngine();
 
     auto refreshMuteButton = [] (juce::TextButton& btn, bool muted)
     {
@@ -2673,6 +2791,34 @@ void MainComponent::refreshLayerPanel (LayerPanel& panel)
         text = set->displayName + (set->zones.size() > 1 ? " (" + juce::String ((int) set->zones.size()) + " notes)" : juce::String());
     panel.nameLabel.setText (text, juce::dontSendNotification);
     panel.clearButton.setEnabled (layers.samplePath.isNotEmpty());
+}
+
+void MainComponent::refreshBassEngine()
+{
+    using RawDub::BassEngine;
+    int current = engine.bass.engine.load();
+    for (int i = 0; i < (int) bassEngineButtons.size(); ++i)
+    {
+        bool isActive = (i == current);
+        bassEngineButtons[(size_t) i].setColour (juce::TextButton::buttonColourId, isActive ? juce::Colours::black : juce::Colours::white);
+        bassEngineButtons[(size_t) i].setColour (juce::TextButton::textColourOffId, isActive ? juce::Colours::white : juce::Colours::black);
+    }
+    bool legato = engine.bass.legato.load();
+    bassLegatoButton.setColour (juce::TextButton::buttonColourId, legato ? juce::Colours::black : juce::Colours::white);
+    bassLegatoButton.setColour (juce::TextButton::textColourOffId, legato ? juce::Colours::white : juce::Colours::black);
+
+    bool classic = current == (int) BassEngine::Classic;
+    bassCurveRows[5].hidden = ! classic;                              // AM Depth
+    for (size_t r = 0; r < 3; ++r)
+        bassEngineRows[r].hidden = classic;                           // Color, Color Env, Color Decay
+    bassEngineRows[3].hidden = current != (int) BassEngine::Analog;   // Sub
+    bassEngineRows[4].hidden = current != (int) BassEngine::FM;       // Ratio
+    bassEngineRows[5].hidden = current != (int) BassEngine::FM;       // Feedback
+
+    resized();
+    refreshCurveRow (bassCurveRows[5]);
+    for (auto& row : bassEngineRows)
+        refreshCurveRow (row);
 }
 
 void MainComponent::refreshDelaySync()
@@ -2985,7 +3131,7 @@ void MainComponent::refreshCurveRow (CurveableParamRow& row)
     // curve editor while a different instrument tab is active, the same
     // visibility bug this project has hit before with other per-tab
     // components.
-    bool showEditor = hasCurve && row.curveExpanded && currentInstrumentTab == row.ownerTab;
+    bool showEditor = hasCurve && row.curveExpanded && currentInstrumentTab == row.ownerTab && ! row.hidden;
     row.curveEditor.setVisible (showEditor);
     row.curveEditor.setGridDivisions (row.getPattern().getActiveLength());
     row.curveEditor.repaint();

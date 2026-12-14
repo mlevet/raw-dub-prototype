@@ -194,7 +194,7 @@ Outcome (2026-12-14):
   anyway (Phases 6-7, REFERENCE_MEASUREMENTS.txt section 2).
 
 
-PHASE 4 - BASS ENGINES
+PHASE 4 - BASS ENGINES                                            (done)
 -----------------------------------------------------------------------
 BassSynth gains selectable cores sharing one envelope / legato / glide
 / drift / pattern layer:
@@ -222,6 +222,22 @@ Check: `tone` harmonics on renders vs the five basslines; `bass` on a
   rendered roll; listening.
 - RECENT_CHANGES.txt records an earlier two-layer bass judged "too
   dead" - these cores replace the oscillator itself instead of stacking.
+Outcome (2026-12-14):
+- BassSynth engines Classic / Analog / PD / FM; Color (+ Env, Decay),
+  Sub, Ratio, Feedback, Warmth; Legato, Glide, Drift. Classic renders
+  bit-identical to the previous build (4 param sets compared); projects
+  without engine keys load as Classic with Warmth 0.12 (RawDubTests).
+- New engines key-track their Cutoff (the knob = cutoff for a C3) and
+  are trimmed to Classic's loudness (x0.7; the output still meets the
+  master tanh). Analog's Sub is mixed after Drive/Warmth: driven
+  together, its products landed on the fundamental and cancelled it on
+  some notes (found by testing presets across a line).
+- Presets fitted with Tools/analysis/fit_bass.py (resonance capped at
+  0.5 for robustness): RMS error vs the reference H2..H5, at -5 / 0 /
+  +7 / +12 semitones: Babylon (PD) 1.3 everywhere, Solomon 0.5,
+  Nomadix 1.8, TNT 1.7, Mixman 0.9-4.2 dB. Old engine: ~100 dB.
+- UI: Engine row (+ Legato) and Preset row in the Bass tab; only the
+  rows that apply to the current engine are shown.
 
 
 PHASE 5 - SKANK ENGINES

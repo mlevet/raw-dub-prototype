@@ -215,6 +215,69 @@ void testSampler()
         expectNear ("zone for 450 Hz is C4 (523 Hz), not G2 (196 Hz)", multi->zoneFor (450.0)->name == "Test C4" ? 1.0 : 0.0, 1.0);
 }
 
+// min |envelope| over a window, from a rendered buffer (rough RMS over 2 ms)
+double minLevel (const std::vector<float>& x, int from, int to)
+{
+    double minimum = 1e9;
+    for (int i = from; i + 88 < to; i += 44)
+    {
+        double sum = 0.0;
+        for (int k = 0; k < 88; ++k)
+            sum += (double) x[(size_t) (i + k)] * x[(size_t) (i + k)];
+        minimum = std::min (minimum, std::sqrt (sum / 88.0));
+    }
+    return minimum;
+}
+
+void testBassEngines (const juce::File& file)
+{
+    std::cout << "bass engines\n";
+    // a project saved before engines existed loads as Classic with the old fixed values
+    AudioEngine engine;
+    engine.bass.engine.store ((int) BassEngine::FM);
+    engine.bass.warmth.store (0.9f);
+    ProjectIO::save (engine, file);
+    auto root = juce::JSON::parse (file);
+    auto* params = root.getProperty ("bass", {}).getProperty ("params", {}).getDynamicObject();
+    for (auto key : { "engine", "legato", "warmth", "color", "colorEnv", "colorDecayMs", "sub", "ratio", "feedback", "glideMs", "driftCents" })
+        params->removeProperty (key);
+    file.replaceWithText (juce::JSON::toString (root));
+    AudioEngine loaded;
+    loaded.bass.engine.store ((int) BassEngine::Analog); // whatever was there before must not survive
+    loaded.bass.warmth.store (0.5f);
+    ProjectIO::load (loaded, file);
+    expectNear ("legacy bass loads as Classic", loaded.bass.engine.load(), (int) BassEngine::Classic);
+    expectNear ("legacy bass Warmth = 0.12", loaded.bass.warmth.load(), 0.12, 1e-6);
+
+    AudioEngine saved;
+    applyPreset (saved.bass, bassPresets()[2]); // Solomon: Analog + legato
+    ProjectIO::save (saved, file);
+    AudioEngine reloaded;
+    ProjectIO::load (reloaded, file);
+    expectNear ("engine round-trips", reloaded.bass.engine.load(), (int) BassEngine::Analog);
+    expectNear ("legato round-trips", reloaded.bass.legato.load() ? 1 : 0, 1);
+    expectNear ("drift round-trips", reloaded.bass.driftCents.load(), 15.0, 1e-4);
+
+    // legato: two overlapping notes keep sounding; without it the first is choked (a dip to ~0)
+    auto render = [] (bool legato)
+    {
+        BassSynth bass;
+        bass.prepare (44100.0);
+        applyPreset (bass, bassPresets()[2]);
+        bass.legato.store (legato);
+        bass.driftCents.store (0.0f);
+        std::vector<float> out (44100, 0.0f);
+        bass.trigger (0);
+        bass.renderAdd (out.data(), 11025);
+        bass.trigger (7);
+        bass.renderAdd (out.data() + 11025, 44100 - 11025);
+        return out;
+    };
+    auto withLegato = render (true), without = render (false);
+    expectNear ("legato: no dip at the note change", minLevel (withLegato, 11025 - 441, 11025 + 1323) > 0.05 ? 1.0 : 0.0, 1.0);
+    expectNear ("no legato: choke dips at the note change", minLevel (without, 11025 - 441, 11025 + 1323) < 0.02 ? 1.0 : 0.0, 1.0);
+}
+
 void testSampleInProject (const juce::File& projectFile)
 {
     std::cout << "sample reference in a project\n";
@@ -247,6 +310,7 @@ int main()
     testLegacyKickMigration (temp.getFile());
     testCurrentKickRoundTrip (temp.getFile());
     testDelaySync (temp.getFile());
+    testBassEngines (temp.getFile());
     testSampler();
     testSampleInProject (temp.getFile());
 

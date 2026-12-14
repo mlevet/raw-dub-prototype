@@ -267,6 +267,17 @@ void loadLayers (const juce::var& params, const juce::var& obj, DrumLayers& laye
     layers.loadSample (store, useRelative ? relative : juce::File (path));
 }
 
+// Bass engine params (Phase 4) by JSON key, with the value a file saved
+// before they existed must load as (= the shipped default, under which a
+// Classic bass sounds exactly as it always did).
+const std::tuple<const char*, BassParamID, float> bassEngineKeys[] = {
+    { "warmth", BassParamID::Warmth, 0.12f },   { "color", BassParamID::Color, 0.3f },
+    { "colorEnv", BassParamID::ColorEnv, 0.0f }, { "colorDecayMs", BassParamID::ColorDecay, 150.0f },
+    { "sub", BassParamID::Sub, 0.0f },          { "ratio", BassParamID::Ratio, 1.0f },
+    { "feedback", BassParamID::Feedback, 0.0f }, { "glideMs", BassParamID::Glide, 0.0f },
+    { "driftCents", BassParamID::Drift, 0.0f },
+};
+
 // Bumped when Kick's params change meaning. 1 (absent in the file) = the
 // pre-layers kick: Tune was the sweep's START pitch (30-150 Hz, always
 // landing an octave lower) and Decay's range began at 50 ms.
@@ -443,6 +454,10 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     bassParams->setProperty ("filterEnvAmount", (double) engine.bass.filterEnvAmount.load());
     bassParams->setProperty ("filterEnvDecayMs", (double) engine.bass.filterEnvDecayMs.load());
     bassParams->setProperty ("driveTransientAmount", (double) engine.bass.driveTransientAmount.load());
+    bassParams->setProperty ("engine", engine.bass.engine.load());
+    bassParams->setProperty ("legato", engine.bass.legato.load());
+    for (const auto& [key, id, fallback] : bassEngineKeys)
+        bassParams->setProperty (key, (double) engine.bass.getParam (id)->load());
 
     auto* bassObj = new juce::DynamicObject();
     bassObj->setProperty ("params", juce::var (bassParams));
@@ -642,6 +657,13 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         engine.bass.filterEnvAmount.store ((float) (double) p.getProperty ("filterEnvAmount", (double) engine.bass.filterEnvAmount.load()));
         engine.bass.filterEnvDecayMs.store ((float) (double) p.getProperty ("filterEnvDecayMs", (double) engine.bass.filterEnvDecayMs.load()));
         engine.bass.driveTransientAmount.store ((float) (double) p.getProperty ("driveTransientAmount", (double) engine.bass.driveTransientAmount.load()));
+        // engines (Phase 4): absent = saved before they existed -> Classic
+        // with the old fixed values (Warmth 0.12 etc.), never whatever the
+        // previous project had
+        engine.bass.engine.store (juce::jlimit (0, (int) BassEngine::Count - 1, (int) p.getProperty ("engine", (int) BassEngine::Classic)));
+        engine.bass.legato.store ((bool) p.getProperty ("legato", false));
+        for (const auto& [key, id, fallback] : bassEngineKeys)
+            engine.bass.getParam (id)->store ((float) (double) p.getProperty (key, (double) fallback));
 
         auto* bankArr = bassVar.getProperty ("patternBank", juce::var()).getArray();
         if (bankArr != nullptr)

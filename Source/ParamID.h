@@ -82,6 +82,16 @@ enum class BassParamID
     FilterEnvDecay,
     DriveTransientAmount,
     DelaySend,
+    // Bass engines + motion (SOUND_PLAN.txt Phase 4) - appended.
+    Warmth,
+    Color,
+    ColorEnv,
+    ColorDecay,
+    Sub,
+    Ratio,
+    Feedback,
+    Glide,
+    Drift,
     Count,
 };
 

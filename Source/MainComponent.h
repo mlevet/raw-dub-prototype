@@ -199,6 +199,9 @@ private:
         std::atomic<float>* baseParam = nullptr;
         float rangeMin = 0.0f, rangeMax = 1.0f;
         bool curveExpanded = false;
+        // set when the row doesn't apply right now (e.g. a Bass engine
+        // param for another engine): not laid out, editor never shown
+        bool hidden = false;
         // Which instrument tab this row belongs to (0=Kick..4=Hi-Hat) -
         // needed generically now that curve editors exist on every
         // instrument, not just Bass, to gate curve-editor visibility on
@@ -421,6 +424,17 @@ private:
     // three-independent-modules layout as before, just now indexing into
     // bassCurveRows instead of the old flat bassParamRows.
     juce::Label bassPitchTransientLabel { {}, "Pitch Transient" };
+    // Engines (BassSynth.h, BassEngine) + Legato + presets - SOUND_PLAN.txt
+    // Phase 4. Only the rows that apply to the current engine are shown.
+    juce::Label bassEngineLabel { {}, "Engine" };
+    std::array<juce::TextButton, 4> bassEngineButtons; // Classic / Analog / PD / FM
+    juce::TextButton bassLegatoButton { "Legato" };
+    juce::Label bassPresetLabel { {}, "Preset" };
+    std::vector<std::unique_ptr<juce::TextButton>> bassPresetButtons;
+    juce::Label bassSoundHeading { {}, "Engine" };
+    juce::Label bassMotionHeading { {}, "Motion" };
+    std::array<CurveableParamRow, 9> bassEngineRows; // Color, Color Env, Color Decay, Sub, Ratio, Feedback, Warmth | Glide, Drift
+    void refreshBassEngine(); // button states + which rows apply to the current engine
     juce::Label bassFilterTransientLabel { {}, "Filter Transient" };
     juce::Label bassDriveTransientLabel { {}, "Drive Transient" };
     juce::Label bassLengthLabel { {}, "Length" };

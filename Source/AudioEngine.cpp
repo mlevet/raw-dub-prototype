@@ -72,6 +72,16 @@ BassVoicingOverrides resolveBassVoicingOverrides (const StepPattern& pattern, co
     overrides.filterEnvAmount      = resolve (pattern, BassParamID::FilterEnvAmount,    stepFraction, 0.0f,   3000.0f, AE::findOverride (gp.bassOverrides, (int) BassParamID::FilterEnvAmount));
     overrides.filterEnvDecayMs     = resolve (pattern, BassParamID::FilterEnvDecay,     stepFraction, 10.0f,  300.0f,  AE::findOverride (gp.bassOverrides, (int) BassParamID::FilterEnvDecay));
     overrides.driveTransientAmount = resolve (pattern, BassParamID::DriveTransientAmount, stepFraction, 0.0f, 1.0f,    AE::findOverride (gp.bassOverrides, (int) BassParamID::DriveTransientAmount));
+    auto bass = [&] (BassParamID id, float lo, float hi) { return resolve (pattern, id, stepFraction, lo, hi, AE::findOverride (gp.bassOverrides, (int) id)); };
+    overrides.warmth       = bass (BassParamID::Warmth,     0.0f, 1.0f);
+    overrides.color        = bass (BassParamID::Color,      0.0f, 1.0f);
+    overrides.colorEnv     = bass (BassParamID::ColorEnv,   0.0f, 1.0f);
+    overrides.colorDecayMs = bass (BassParamID::ColorDecay, 5.0f, 1000.0f);
+    overrides.sub          = bass (BassParamID::Sub,        0.0f, 1.0f);
+    overrides.ratio        = bass (BassParamID::Ratio,      0.5f, 8.0f);
+    overrides.feedback     = bass (BassParamID::Feedback,   0.0f, 1.0f);
+    overrides.glideMs      = bass (BassParamID::Glide,      0.0f, 300.0f);
+    overrides.driftCents   = bass (BassParamID::Drift,      0.0f, 50.0f);
     return overrides;
 }
 

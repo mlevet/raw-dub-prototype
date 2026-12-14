@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include <atomic>
+#include "ParamID.h"
 
 namespace RawDub
 {
@@ -38,7 +39,33 @@ struct BassVoicingOverrides
     float filterEnvAmount = -1.0f;
     float filterEnvDecayMs = -1.0f;
     float driveTransientAmount = -1.0f;
+    float warmth = -1.0f;
+    float color = -1.0f;
+    float colorEnv = -1.0f;
+    float colorDecayMs = -1.0f;
+    float sub = -1.0f;
+    float ratio = -1.0f;
+    float feedback = -1.0f;
+    float glideMs = -1.0f;
+    float driftCents = -1.0f;
 };
+
+// Bass engines - SOUND_PLAN.txt Phase 4. Classic is the original sine/
+// drive/AM voice, untouched (old projects load as Classic and render the
+// same). The others exist because every measured reference bassline has
+// a smooth, all-harmonic rolloff that a sine + tanh (odd harmonics only)
+// can't make (REFERENCE_MEASUREMENTS.txt, last section):
+//   Analog - saw/square (polyBLEP) + sub-octave square, 24 dB/oct lowpass
+//            (two of the SVF stages). Best match on all five basslines.
+//   PD     - Casio CZ-style phase distortion: a sine whose phase is bent
+//            by a knee; sine at Color 0, saw-like at 1.
+//   FM     - 2 operators: carrier + modulator at Ratio, index from Color,
+//            modulator self-Feedback (DX/TX family).
+// Color is each engine's main timbre control (wave shape / bend / index),
+// with its own decaying envelope (Color Env + Color Decay) - the bright-
+// then-settle attack of DX/CZ basses. Warmth adds a 2nd harmonic on every
+// engine (on Classic it is the formerly fixed 0.12 term).
+enum class BassEngine { Classic = 0, Analog, PD, FM, Count };
 
 class BassSynth
 {
@@ -160,6 +187,26 @@ public:
     // Decay hasn't been (yet).
     std::atomic<float> driveTransientAmount { 0.06f }; // added to Drive at note onset, 0-1
 
+    // --- Engines (see BassEngine above) ---
+    std::atomic<int> engine { (int) BassEngine::Classic };
+    std::atomic<float> warmth { 0.12f };       // 2nd-harmonic amount, 0-1
+    std::atomic<float> color { 0.3f };         // engine timbre, 0-1
+    std::atomic<float> colorEnv { 0.0f };      // added to Color at note onset, decaying, 0-1
+    std::atomic<float> colorDecayMs { 150.0f };
+    std::atomic<float> sub { 0.0f };           // Analog: sub-octave square level, 0-1
+    std::atomic<float> ratio { 1.0f };         // FM: modulator frequency ratio
+    std::atomic<float> feedback { 0.0f };      // FM: modulator self-feedback, 0-1
+    // --- Motion (every engine) ---
+    // Legato: a note arriving while the previous one still holds keeps
+    // sounding - no choke, no phase reset; amplitude stays up and only the
+    // filter/colour envelopes re-fire (Solomon And Sheba / Nomadix rolls).
+    std::atomic<bool> legato { false };
+    std::atomic<float> glideMs { 0.0f };       // legato notes slide over this time (portamento), 0 = jump
+    std::atomic<float> driftCents { 0.0f };    // slow random pitch wander, 0-50 cents
+
+    // the base knob for one continuous param, by id - see KickSynth::getParam
+    std::atomic<float>* getParam (BassParamID id);
+
 private:
     // Locked 1:1 AM produces an asymmetric waveform - a brief high peak,
     // then a much quieter negative half-cycle - so at matching PEAK
@@ -173,6 +220,22 @@ private:
     static constexpr double amMakeupGainDb = 5.0;
     static constexpr double amMakeupGain = 1.7783; // 10^(amMakeupGainDb/20), precomputed to avoid a runtime pow() in the audio callback
     void applyTrigger (int semitoneOffset, float levelGain, const BassVoicingOverrides& overrides);
+    // resolves every per-note timbre/motion snapshot; shared by a fresh
+    // trigger and a legato one
+    void snapshotVoicing (int semitoneOffset, float levelGain, const BassVoicingOverrides& overrides);
+    double polyBlep (double ph, double inc) const;
+
+    // engines / motion state
+    int engineSnapshot = 0;
+    double warmthSnapshot = 0.12, colorSnapshot = 0.3, colorEnvSnapshot = 0.0, colorDecaySecondsSnapshot = 0.15;
+    double subSnapshot = 0.0, ratioSnapshot = 1.0, feedbackSnapshot = 0.0, glideSecondsSnapshot = 0.0, driftSnapshot = 0.0;
+    double envT = 0.0;           // time since the last (re)trigger of the pitch/filter/colour envelopes
+    double glideFreq = 55.0;     // the pitch actually played, gliding toward freq
+    double subPhase = 0.0, lastMod = 0.0;
+    double svf2Low = 0.0, svf2Band = 0.0;   // Analog's second filter stage (24 dB/oct)
+    double dcX = 0.0, dcY = 0.0;            // DC blocker for Warmth on non-Classic engines
+    double driftValue = 0.0, driftTarget = 0.0, driftCountdown = 0.0;
+    juce::Random driftRandom { 0x6d1f7 };   // fixed seed: same wander every run
 
     double sampleRate = 44100.0;
     bool active = false;
@@ -224,6 +287,12 @@ private:
     // headroom wasn't the actual lever. Keep at 0.85+ only if later
     // measurements justify it once the click itself is understood.
     static constexpr double outputGain = 0.6;
+    // C3 - see snapshotVoicing's key tracking. C3 rather than the bass
+    // register's C2 so the reference basslines' "just above the
+    // fundamental" cutoffs land inside the existing 100-4000 Hz Cutoff
+    // range (whose saved curves would otherwise need rescaling).
+    static constexpr double cutoffReferenceHz = 130.813;
+    static constexpr double engineTrim = 0.7;           // non-Classic engines' output level, see renderAdd
 
     // state-variable filter (Chamberlin) state
     double svfLow = 0.0;
