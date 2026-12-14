@@ -44,9 +44,9 @@ All engines are written from scratch in this codebase. Nothing is taken
 from other products except SAMPLE CONTENT the user owns or has
 installed, loaded at runtime (see principle 4).
 
-Measured support (REFERENCE_MEASUREMENTS.txt, last section): on all four
-measured basslines a filtered saw or phase distortion matches the
-harmonics within ~2-7 dB; the current BassSynth core (sine + tanh) is
+Measured support (REFERENCE_MEASUREMENTS.txt, last section): on all five
+measured basslines a filtered saw matches the harmonics within ~2-7 dB
+(phase distortion within ~2-6); the current BassSynth core (sine + tanh) is
 ~100 dB off because it only makes odd harmonics.
 
 PRINCIPLES
@@ -189,12 +189,13 @@ Shared behaviour:
   rolls; glide for the pickups (G1 -> C2).
 - Drift: slow ~20 cent wander or a slightly detuned second oscillator,
   for the slow beating.
-- Range down to C#1 (~35 Hz, Mixman's lowest notes).
+- Range down to B0 (~31 Hz, TNT's lowest notes).
 Presets fitted per reference (a fit_bass.py like fit_kick.py, on
-harmonics + envelope + note behaviour): Babylon (detached, near-sine),
+harmonics + envelope + note behaviour), five targets: Babylon (detached, near-sine),
 Solomon And Sheba (legato, warm, drift), Mixman (deep, round),
-Nomadix (bright: H2 -8 dB).
-Check: `tone` harmonics on renders vs the four basslines; `bass` on a
+Nomadix (bright: H2 -8 dB), TNT (very low, down to B0 ~31 Hz, long
+legato notes, H2 -4 dB).
+Check: `tone` harmonics on renders vs the five basslines; `bass` on a
   rendered roll; listening.
 - RECENT_CHANGES.txt records an earlier two-layer bass judged "too
   dead" - these cores replace the oscillator itself instead of stacking.

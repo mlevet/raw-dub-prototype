@@ -125,6 +125,18 @@ Percussion (clustered by timbre, 1:00-2:30)
 - A broadband component on the beats - probably the kick's top or a
   layer; uncertain.
 
+Bass (1:00-1:30)
+- Very low and long: B0 (31 Hz!) to E2, mostly quarter/half notes held
+  legato, an 8-bar loop with a descending chromatic run
+  E2-D#2-D2-C#2-C2 and B0 pedals. Measured in a 30 s window:
+    A1  A1  F#1 F#1 A#1 A#1 A1  A1  A1  A1  A1  A1  A1  A1  A1  A1
+    E2  D#2 D#2 D#2 D#2 D2  D2  D2  C#2 C#2 C2  C2  C2  .   .   .
+    A1  A1  A1  A1  A1  A1  A#1 A#1 F#1 F#1 F#1 F#1 E1  D#1 D#1 D#1
+    A1  A1  F#1 F#1 A#1 A#1 A#1 A#1 A#1 C1  B0  B0  B0  B0  .   .
+- H2 -4.4 (!), H3 -30, H4 -35: a near-octave-strong 2nd harmonic. Part
+  of it may be the mastering/system rolling off fundamentals as low as
+  31-45 Hz, which lifts H2 relative to H1.
+
 Lead (mostly 1:00-2:30)
 - Notes mostly E, G, A, A#, D - E blues-like (flat 5th). Range roughly
   G3-A5 (pyin likely an octave off on part of it).
@@ -160,11 +172,11 @@ Bass (0:30-1:00): E1 pedal (41 Hz) in legato 16ths answered by climbing
 BASS ENGINES VS MEASURED HARMONICS (all four basslines, static spectra)
 -----------------------------------------------------------------------
 RMS error in dB of the best single-parameter fit to H2..H5:
-                       Babylon  Solomon  Mixman  Nomadix
-  saw + 24 dB lowpass     6.9     1.7      2.3     1.7   (SH-101-style)
-  phase distortion        4.9     1.9      2.4     4.4   (CZ-style)
-  FM 1:1, fixed index    11.0     6.5     10.9     6.5   (DX/TX, no index env)
-  sine + tanh (BassSynth) 98.6   111.2    96.8   104.0
+                       Babylon  Solomon  Mixman  Nomadix  TNT
+  saw + 24 dB lowpass     6.9     1.7      2.3     1.7    3.9  (SH-101-style)
+  phase distortion        4.9     1.9      2.4     4.4    6.0  (CZ-style)
+  FM 1:1, fixed index    11.0     6.5     10.9     6.5    6.5  (DX/TX, no index env)
+  sine + tanh (BassSynth) 98.6   111.2    96.8   104.0  105.9
 The current tanh core makes odd harmonics only and cannot reach any of
 them. A static spectrum cannot tell analog from PD apart; the attack /
 envelope behaviour would. FM with a decaying index was not tested.
