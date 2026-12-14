@@ -34,7 +34,7 @@ PHASE 0 - GROUNDWORK                                              (done)
   designed against a real use.
 
 
-PHASE 1 - KICK, REBUILT IN LAYERS                   (biggest gap today)
+PHASE 1 - KICK, REBUILT IN LAYERS                       (done, to listen)
 -----------------------------------------------------------------------
 Today: start 60 Hz -> end start*0.5 = 30 Hz, exponential sweep,
 exponential decay from t=0, tanh drive. 99% of the energy sits below
@@ -59,6 +59,20 @@ Check: `kick` subcommand on renders vs the three reference kicks
   (bands, pitch curve, fall times, knock, click, H2..H5).
 Note: part of TNT's kick "texture" is its woody snare layered on 2 & 4
   (Phase 4), not the kick alone.
+
+Outcome (2026-12-14):
+- Built as above, minus the separate sweep-shape control: Babylon's
+  measured glide fits an exponential in Hz (~28-45 ms) - the old shape
+  was right, only the octave coupling was wrong.
+- Old projects render sample-identical (old vs new RawDubRender builds
+  compared bit for bit; RawDubTests covers the file migration).
+- Presets fitted with Tools/analysis/fit_kick.py (feature distance to
+  the reference, lower = closer): Babylon 7.2, TNT 6.1, Jungle 9.6,
+  vs 60.5 for the old kick against Babylon. Babylon is the new default.
+- Jungle remains approximate: no H2 strong enough without H3 creeping
+  in, and no "spike, then lower tail" envelope. Candidates if listening
+  asks for more: a two-stage decay (tail level), or Phase 6 samples.
+- maxParamsPerInstrument raised to 24 (Kick now has 15).
 
 
 PHASE 2 - QUICK WINS

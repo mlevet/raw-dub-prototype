@@ -48,3 +48,30 @@ $PY Tools/analysis/rawdub_analysis.py tone /tmp/bass.wav
 Run `RawDubRender` without arguments to list each instrument's params.
 Use sparse patterns when measuring decay: the kick analysis window is
 600 ms, so hits closer than that overlap the measured tail.
+
+## Fit a kick preset to a reference
+
+`fit_kick.py` searches RawDub's kick params (differential evolution over
+RawDubRender renders) for the closest match to an averaged reference hit,
+using the same `kick_features()` measures. The factory presets in
+`Source/InstrumentPreset.h` came from it.
+
+```sh
+$PY Tools/analysis/rawdub_analysis.py kick "ref.mp3" --save-hit ref_kick.npy
+$PY Tools/analysis/fit_kick.py ref_kick.npy --render build/RawDubRender_artefacts/RawDubRender
+# hold some params fixed:  --fix tune=57 asym=0
+```
+
+A distance near 0 means every measured feature matches; the printed table
+shows where it doesn't. Treat the result as a starting point for
+listening, not as the answer - features past ~90 ms on reference kicks
+still carry bass residue.
+
+## Project-format tests
+
+`RawDubTests` (CMake target) checks things that need no GUI, e.g. that a
+project saved before the layered kick loads as the same sound:
+
+```sh
+cmake --build build --target RawDubTests && build/RawDubTests_artefacts/RawDubTests
+```

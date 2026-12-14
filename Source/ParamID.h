@@ -8,12 +8,13 @@ namespace RawDub
 // not std::maps - see the 2026-07-11 realtime-audio-safety fix: a
 // map's insert/erase can rebalance its tree while the audio thread
 // concurrently reads it, which is a real data race, not a
-// hypothetical one). Bass currently has the most params (12) - 16
-// leaves a little headroom for it to grow without needing to revisit
-// this. Every enum below ends with a Count sentinel + a static_assert
+// hypothetical one). Kick has the most params since its layered
+// rebuild (15) - 24 leaves headroom for Bass/Lead to grow without
+// revisiting this. Raising it only grows those arrays; saved projects
+// key curves/overrides by id, so they're unaffected. Every enum below ends with a Count sentinel + a static_assert
 // against this cap, so exceeding it fails at compile time instead of
 // silently truncating/aliasing at runtime.
-constexpr int maxParamsPerInstrument = 16;
+constexpr int maxParamsPerInstrument = 24;
 
 // Identifies a continuous, curve-capable parameter for pattern-level
 // curve storage (StepPattern::curves) - one enum per instrument, since
@@ -99,6 +100,17 @@ enum class KickParamID
     // Count, for exactly this reason.
     Cutoff,
     Resonance,
+    // Layered-kick params (SOUND_PLAN.txt Phase 1) - appended, same rule.
+    // Tune and Decay above changed range/meaning at the same time; see
+    // ProjectIO's legacy-kick migration.
+    Sweep,
+    Attack,
+    Hold,
+    KnockLevel,
+    KnockTune,
+    KnockDecay,
+    Click,
+    Asym,
     Count,
 };
 

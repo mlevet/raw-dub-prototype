@@ -79,12 +79,23 @@ KickVoicingOverrides resolveKickVoicingOverrides (const StepPattern& pattern, co
 {
     using AE = AudioEngine;
     KickVoicingOverrides overrides;
-    overrides.tuneHz  = resolve (pattern, KickParamID::Tune,  stepFraction, 30.0f, 150.0f, AE::findOverride (gp.kickOverrides, (int) KickParamID::Tune));
-    overrides.punchMs = resolve (pattern, KickParamID::Punch, stepFraction, 5.0f,  120.0f, AE::findOverride (gp.kickOverrides, (int) KickParamID::Punch));
-    overrides.decayMs = resolve (pattern, KickParamID::Decay, stepFraction, 50.0f, 800.0f, AE::findOverride (gp.kickOverrides, (int) KickParamID::Decay));
-    overrides.drive   = resolve (pattern, KickParamID::Drive, stepFraction, 0.0f,  1.0f,   AE::findOverride (gp.kickOverrides, (int) KickParamID::Drive));
-    overrides.cutoffHz  = resolve (pattern, KickParamID::Cutoff,    stepFraction, 40.0f, 10000.0f, AE::findOverride (gp.kickOverrides, (int) KickParamID::Cutoff));
-    overrides.resonance = resolve (pattern, KickParamID::Resonance, stepFraction, 0.0f,  0.95f,    AE::findOverride (gp.kickOverrides, (int) KickParamID::Resonance));
+    auto kick = [&] (KickParamID id, float lo, float hi) { return resolve (pattern, id, stepFraction, lo, hi, AE::findOverride (gp.kickOverrides, (int) id)); };
+    // Tune/Decay ranges changed with the layered kick (was 30-150 / 50-800)
+    // - ProjectIO's legacy-kick migration rescales old curves to these.
+    overrides.tuneHz         = kick (KickParamID::Tune,       15.0f,  120.0f);
+    overrides.punchMs        = kick (KickParamID::Punch,      5.0f,   120.0f);
+    overrides.decayMs        = kick (KickParamID::Decay,      10.0f,  800.0f);
+    overrides.drive          = kick (KickParamID::Drive,      0.0f,   1.0f);
+    overrides.cutoffHz       = kick (KickParamID::Cutoff,     40.0f,  10000.0f);
+    overrides.resonance      = kick (KickParamID::Resonance,  0.0f,   0.95f);
+    overrides.sweepSemitones = kick (KickParamID::Sweep,      0.0f,   36.0f);
+    overrides.attackMs       = kick (KickParamID::Attack,     0.0f,   50.0f);
+    overrides.holdMs         = kick (KickParamID::Hold,       0.0f,   300.0f);
+    overrides.knockLevel     = kick (KickParamID::KnockLevel, 0.0f,   1.0f);
+    overrides.knockHz        = kick (KickParamID::KnockTune,  100.0f, 800.0f);
+    overrides.knockDecayMs   = kick (KickParamID::KnockDecay, 5.0f,   100.0f);
+    overrides.clickLevel     = kick (KickParamID::Click,      0.0f,   1.0f);
+    overrides.asym           = kick (KickParamID::Asym,       0.0f,   1.0f);
     return overrides;
 }
 

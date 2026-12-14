@@ -84,3 +84,33 @@ target_link_libraries(RawDubRender PRIVATE
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags
 )
+
+# Non-GUI checks (project format / migrations) - see Tools/RawDubTests.cpp.
+juce_add_console_app(RawDubTests
+    PRODUCT_NAME "RawDubTests"
+)
+
+juce_generate_juce_header(RawDubTests)
+
+target_sources(RawDubTests PRIVATE
+    Tools/RawDubTests.cpp
+    Source/AudioEngine.cpp
+    Source/ProjectIO.cpp
+    Source/KickSynth.cpp
+    Source/BassSynth.cpp
+    Source/SkankSynth.cpp
+    Source/SnareSynth.cpp
+    Source/HiHatSynth.cpp
+    Source/DubDelay.cpp
+)
+
+target_compile_definitions(RawDubTests PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+)
+
+target_link_libraries(RawDubTests PRIVATE
+    juce::juce_audio_basics
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)

@@ -212,6 +212,77 @@ void overrideMapFromVar (const juce::var& v, AudioEngine::OverrideSlots& slots)
 // memory. Saves every slot in the bank plus which one is currently
 // selected, not just the live pattern - so switching banks and saving
 // preserves every slot's own material.
+// Kick's continuous params by JSON key. Keys are part of the file format:
+// never rename one (the first seven predate the layered kick).
+const std::pair<const char*, KickParamID> kickParamKeys[] = {
+    { "tune", KickParamID::Tune },             { "punch", KickParamID::Punch },
+    { "decay", KickParamID::Decay },           { "drive", KickParamID::Drive },
+    { "cutoff", KickParamID::Cutoff },         { "resonance", KickParamID::Resonance },
+    { "delaySend", KickParamID::DelaySend },   { "sweep", KickParamID::Sweep },
+    { "attack", KickParamID::Attack },         { "hold", KickParamID::Hold },
+    { "knockLevel", KickParamID::KnockLevel }, { "knockTune", KickParamID::KnockTune },
+    { "knockDecay", KickParamID::KnockDecay }, { "click", KickParamID::Click },
+    { "asym", KickParamID::Asym },
+};
+
+// Bumped when Kick's params change meaning. 1 (absent in the file) = the
+// pre-layers kick: Tune was the sweep's START pitch (30-150 Hz, always
+// landing an octave lower) and Decay's range began at 50 ms.
+constexpr int kickFormatVersion = 2;
+
+// Re-expresses a curve's normalized points in a new range, through a
+// transform of the real value - curves store 0-1 positions within their
+// param's range, so a range change alone would silently move them.
+void remapCurve (PointCurve& curve, float oldLo, float oldHi, float newLo, float newHi, float (*transform) (float))
+{
+    for (int i = 0; i < curve.getPointCount(); ++i)
+    {
+        float value = transform (oldLo + curve.getPointValue (i) * (oldHi - oldLo));
+        curve.setPointValue (i, (value - newLo) / (newHi - newLo));
+    }
+}
+
+// A version-1 project rendered through the layered kick sounds identical
+// once: body = old Tune / 2 with a 12-semitone sweep (the old fixed
+// octave), no attack/hold (decay from the first sample, as before), no
+// knock/click/asym. Old pattern curves and section overrides on Tune and
+// Decay are rescaled to the new ranges (Tune 15-120, Decay 10-800).
+void migrateLegacyKick (AudioEngine& engine)
+{
+    auto halve = [] (float v) { return v * 0.5f; };
+    auto same = [] (float v) { return v; };
+    constexpr int tuneId = (int) KickParamID::Tune, decayId = (int) KickParamID::Decay;
+
+    auto& kick = engine.kick;
+    kick.tuneHz.store (kick.tuneHz.load() * 0.5f);
+    kick.sweepSemitones.store (12.0f);
+    kick.attackMs.store (0.0f);
+    kick.holdMs.store (0.0f);
+    kick.knockLevel.store (0.0f);
+    kick.clickLevel.store (0.0f);
+    kick.asym.store (0.0f);
+
+    for (auto& pattern : engine.kickBank)
+    {
+        if (auto* curve = pattern.findCurve (tuneId))
+            remapCurve (*curve, 30.0f, 150.0f, 15.0f, 120.0f, halve);
+        if (auto* curve = pattern.findCurve (decayId))
+            remapCurve (*curve, 50.0f, 800.0f, 10.0f, 800.0f, same);
+    }
+
+    for (auto& gp : engine.globalPatterns)
+    {
+        auto& tuneOv = gp.kickOverrides[(size_t) tuneId];
+        tuneOv.value.store (tuneOv.value.load() * 0.5f); // flat override values are real Hz, not normalized
+        if (tuneOv.hasCurve.load())
+            remapCurve (tuneOv.curve, 30.0f, 150.0f, 15.0f, 120.0f, halve);
+
+        auto& decayOv = gp.kickOverrides[(size_t) decayId];
+        if (decayOv.hasCurve.load())
+            remapCurve (decayOv.curve, 50.0f, 800.0f, 10.0f, 800.0f, same);
+    }
+}
+
 juce::var kickBankToVar (AudioEngine& engine)
 {
     juce::Array<juce::var> arr;
@@ -299,17 +370,13 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     root->setProperty ("delayPattern", patternToVar (engine.delayPattern));
 
     auto* kickParams = new juce::DynamicObject();
-    kickParams->setProperty ("tune",  (double) engine.kick.tuneHz.load());
-    kickParams->setProperty ("punch", (double) engine.kick.punchMs.load());
-    kickParams->setProperty ("decay", (double) engine.kick.decayMs.load());
-    kickParams->setProperty ("drive", (double) engine.kick.drive.load());
-    kickParams->setProperty ("cutoff", (double) engine.kick.cutoffHz.load());
-    kickParams->setProperty ("resonance", (double) engine.kick.resonance.load());
+    for (const auto& [key, id] : kickParamKeys)
+        kickParams->setProperty (key, (double) engine.kick.getParam (id)->load());
     kickParams->setProperty ("volume", (double) engine.kick.volume.load());
     kickParams->setProperty ("muted", engine.kick.muted.load());
-    kickParams->setProperty ("delaySend", (double) engine.kick.delaySend.load());
 
     auto* kickObj = new juce::DynamicObject();
+    kickObj->setProperty ("version", kickFormatVersion);
     kickObj->setProperty ("params", juce::var (kickParams));
     kickObj->setProperty ("currentPatternIndex", engine.getCurrentKickPatternIndex());
     kickObj->setProperty ("patternBank", kickBankToVar (engine));
@@ -454,6 +521,10 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
 
     engine.setTempoBpm ((double) rootVar.getProperty ("tempo", engine.getTempoBpm()));
 
+    // set while reading "kick" below, acted on at the very end - the
+    // migration also rewrites Global Pattern overrides, which load later
+    bool legacyKick = false;
+
     // absent "delay" on older project files is just "no delay saved
     // yet," not an error - every property below already falls back to
     // the engine's current (shipped-default) value
@@ -478,15 +549,14 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
     if (kickVar.isObject())
     {
         auto p = kickVar.getProperty ("params", juce::var());
-        engine.kick.tuneHz.store  ((float) (double) p.getProperty ("tune",  (double) engine.kick.tuneHz.load()));
-        engine.kick.punchMs.store ((float) (double) p.getProperty ("punch", (double) engine.kick.punchMs.load()));
-        engine.kick.decayMs.store ((float) (double) p.getProperty ("decay", (double) engine.kick.decayMs.load()));
-        engine.kick.drive.store   ((float) (double) p.getProperty ("drive", (double) engine.kick.drive.load()));
-        engine.kick.cutoffHz.store  ((float) (double) p.getProperty ("cutoff", (double) engine.kick.cutoffHz.load()));
-        engine.kick.resonance.store ((float) (double) p.getProperty ("resonance", (double) engine.kick.resonance.load()));
+        for (const auto& [key, id] : kickParamKeys)
+        {
+            auto* param = engine.kick.getParam (id);
+            param->store ((float) (double) p.getProperty (key, (double) param->load()));
+        }
         engine.kick.volume.store  ((float) (double) p.getProperty ("volume", (double) engine.kick.volume.load()));
         engine.kick.muted.store  ((bool) p.getProperty ("muted", engine.kick.muted.load()));
-        engine.kick.delaySend.store ((float) (double) p.getProperty ("delaySend", (double) engine.kick.delaySend.load()));
+        legacyKick = (int) kickVar.getProperty ("version", 1) < kickFormatVersion;
 
         auto* bankArr = kickVar.getProperty ("patternBank", juce::var()).getArray();
         if (bankArr != nullptr)
@@ -665,6 +735,9 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         }
         engine.setSongLength (count);
     }
+
+    if (legacyKick)
+        migrateLegacyKick (engine);
 
     return true;
 }

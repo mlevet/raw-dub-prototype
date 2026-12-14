@@ -351,13 +351,51 @@ MainComponent::MainComponent()
         auto kickOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].kickOverrides; };
 
         // currentInstrumentTab 0 = Kick, see switchInstrumentTab.
-        setupCurveableParam (kickCurveRows[0], "Tune",       engine.kick.tuneHz,    30.0, 150.0, 1.0,  (int) KickParamID::Tune,      0, kickPattern, kickOverrides);
-        setupCurveableParam (kickCurveRows[1], "Punch",      engine.kick.punchMs,   5.0,  120.0, 1.0,  (int) KickParamID::Punch,     0, kickPattern, kickOverrides);
-        setupCurveableParam (kickCurveRows[2], "Decay",      engine.kick.decayMs,   50.0, 800.0, 1.0,  (int) KickParamID::Decay,     0, kickPattern, kickOverrides);
-        setupCurveableParam (kickCurveRows[3], "Drive",      engine.kick.drive,     0.0,  1.0,   0.01, (int) KickParamID::Drive,     0, kickPattern, kickOverrides);
-        setupCurveableParam (kickCurveRows[4], "Delay Send", engine.kick.delaySend, 0.0,  1.0,   0.01, (int) KickParamID::DelaySend, 0, kickPattern, kickOverrides);
-        setupCurveableParam (kickCurveRows[5], "Cutoff",     engine.kick.cutoffHz,  40.0, 10000.0, 10.0, (int) KickParamID::Cutoff,    0, kickPattern, kickOverrides);
-        setupCurveableParam (kickCurveRows[6], "Resonance",  engine.kick.resonance, 0.0,  0.95,  0.01, (int) KickParamID::Resonance, 0, kickPattern, kickOverrides);
+        // Ranges must match resolveKickVoicingOverrides in AudioEngine.cpp.
+        struct KickRowSpec { const char* name; KickParamID id; double minV, maxV, step; };
+        const KickRowSpec specs[] = {
+            { "Tune",       KickParamID::Tune,       15.0,  120.0,   0.5 },  // Body
+            { "Attack",     KickParamID::Attack,     0.0,   50.0,    0.5 },
+            { "Hold",       KickParamID::Hold,       0.0,   300.0,   1.0 },
+            { "Decay",      KickParamID::Decay,      10.0,  800.0,   1.0 },
+            { "Sweep",      KickParamID::Sweep,      0.0,   36.0,    0.1 },  // Sweep
+            { "Sweep Time", KickParamID::Punch,      5.0,   120.0,   0.5 },
+            { "Level",      KickParamID::KnockLevel, 0.0,   1.0,     0.01 }, // Knock
+            { "Tune",       KickParamID::KnockTune,  100.0, 800.0,   1.0 },
+            { "Decay",      KickParamID::KnockDecay, 5.0,   100.0,   0.5 },
+            { "Level",      KickParamID::Click,      0.0,   1.0,     0.01 }, // Click
+            { "Drive",      KickParamID::Drive,      0.0,   1.0,     0.01 }, // Character
+            { "Asym",       KickParamID::Asym,       0.0,   1.0,     0.01 },
+            { "Cutoff",     KickParamID::Cutoff,     40.0,  10000.0, 10.0 },
+            { "Resonance",  KickParamID::Resonance,  0.0,   0.95,    0.01 },
+            { "Delay Send", KickParamID::DelaySend,  0.0,   1.0,     0.01 },
+        };
+        static_assert (std::size (specs) == std::tuple_size<decltype (kickCurveRows)>::value);
+        for (size_t i = 0; i < kickCurveRows.size(); ++i)
+            setupCurveableParam (kickCurveRows[i], specs[i].name, *engine.kick.getParam (specs[i].id),
+                                 specs[i].minV, specs[i].maxV, specs[i].step, (int) specs[i].id, 0, kickPattern, kickOverrides);
+
+        const char* sectionNames[] = { "Body", "Sweep", "Knock", "Click", "Character" };
+        for (size_t i = 0; i < kickSectionLabels.size(); ++i)
+        {
+            pageContent.addAndMakeVisible (kickSectionLabels[i]);
+            kickSectionLabels[i].setText (sectionNames[i], juce::dontSendNotification);
+            kickSectionLabels[i].setFont (juce::Font (14.0f, juce::Font::bold));
+        }
+
+        pageContent.addAndMakeVisible (kickPresetLabel);
+        for (const auto& preset : RawDub::kickPresets())
+        {
+            auto button = std::make_unique<juce::TextButton> (preset.name);
+            pageContent.addAndMakeVisible (*button);
+            button->onClick = [this, &preset]
+            {
+                RawDub::applyPreset (engine.kick, preset);
+                for (auto& row : kickCurveRows)
+                    refreshOverrideControls (row); // resyncs each slider to its (new) base value, or its override if one is active
+            };
+            kickPresetButtons.push_back (std::move (button));
+        }
 
         // Volume - continuously-read mixing control, plain row, see
         // kickPlainRows' comment in MainComponent.h.
@@ -1290,7 +1328,9 @@ MainComponent::MainComponent()
 
     // --- component groups for the instrument tabs (see switchInstrumentTab) ---
     kickComponents = { &kickTriggerButton, &kickClearButton, &kickMuteButton, &kickTitleLabel, &kickLengthLabel, &kickPatternBankLabel,
-                        &kickSharedLabel, &kickMakeUniqueButton, &kickCopyButton, &kickPasteButton };
+                        &kickSharedLabel, &kickMakeUniqueButton, &kickCopyButton, &kickPasteButton, &kickPresetLabel };
+    for (auto& label : kickSectionLabels) kickComponents.push_back (&label);
+    for (auto& button : kickPresetButtons) kickComponents.push_back (button.get());
     for (auto& btn : kickStepButtons) kickComponents.push_back (&btn);
     for (auto& row : kickCurveRows)
     {
@@ -1657,6 +1697,16 @@ int MainComponent::layoutKickSection (juce::Rectangle<int> area)
 
     area.removeFromTop (10);
 
+    auto kickPresetRow = area.removeFromTop (28);
+    kickPresetLabel.setBounds (kickPresetRow.removeFromLeft (60));
+    for (auto& button : kickPresetButtons)
+    {
+        button->setBounds (kickPresetRow.removeFromLeft (80));
+        kickPresetRow.removeFromLeft (6);
+    }
+
+    area.removeFromTop (10);
+
     auto layoutCurveRow = [&] (CurveableParamRow& row)
     {
         auto rowArea = area.removeFromTop (36);
@@ -1670,8 +1720,20 @@ int MainComponent::layoutKickSection (juce::Rectangle<int> area)
             area.removeFromTop (6);
         }
     };
-    for (auto& row : kickCurveRows)
-        layoutCurveRow (row);
+    // a section heading before rows 0 (Body), 4 (Sweep), 6 (Knock), 9 (Click), 10 (Character) - see kickCurveRows' comment
+    const size_t sectionStarts[] = { 0, 4, 6, 9, 10 };
+    size_t nextSection = 0;
+    for (size_t i = 0; i < kickCurveRows.size(); ++i)
+    {
+        if (nextSection < std::size (sectionStarts) && sectionStarts[nextSection] == i)
+        {
+            if (i > 0)
+                area.removeFromTop (6);
+            kickSectionLabels[nextSection++].setBounds (area.removeFromTop (22));
+            area.removeFromTop (4);
+        }
+        layoutCurveRow (kickCurveRows[i]);
+    }
 
     for (auto& row : kickPlainRows)
     {

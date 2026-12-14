@@ -5,7 +5,8 @@ references in REFERENCE_MEASUREMENTS.txt (see SOUND_PLAN.txt, Phase 0).
 
 Subcommands (times in seconds; --start/--dur pick a section of the track):
   overview  FILE                         duration, tempo candidates, key guess, band balance, structure
-  kick      FILE [--export WAV] [--bpm]  coherent average of every kick hit, then pitch/envelope/band/harmonic profile
+  kick      FILE [--export WAV] [--save-hit NPY] [--bpm]
+                                         coherent average of every kick hit, then pitch/envelope/band/harmonic profile
   bass      FILE --start --dur [--bpm]   note-per-16th transcription, harmonics, amplitude modulation
   skank     FILE --start --dur           spectral peaks / chord, brightness of the mid band
   delay     FILE --start --dur [--bpm]   echo times from envelope autocorrelation
@@ -133,39 +134,61 @@ def extract_kick(y, pre, length):
     return ref, len(hits), onsets
 
 
-def describe_kick(k, pre):
+KICK_BANDS = [(20, 45), (45, 70), (70, 110), (110, 200), (200, 1000), (1000, 5000), (5000, 16000)]
+KICK_PITCH_TIMES = (3, 15, 25, 40, 60, 90, 130)
+
+
+def kick_features(k, pre):
+    """Every kick number as a dict - printed by `kick`, compared by fit_kick.py.
+    k is one hit with `pre` samples of lead-in before the onset."""
+    feats = {}
     kl = lp(k, 250)
     e = sg.savgol_filter(np.abs(sg.hilbert(kl)), 221, 2)
     p = np.argmax(e)
     edb = db(e / e[p])
-
-    def fall(level):
-        i = np.where(edb[p:] < level)[0]
-        return i[0] / SR * 1000 if len(i) else float('nan')
-
-    print(f"sub peak {(p - pre) / SR * 1000:.1f} ms after onset | falls -6/-12/-20/-30 dB at "
-          f"{fall(-6):.0f} / {fall(-12):.0f} / {fall(-20):.0f} / {fall(-30):.0f} ms")
+    feats['sub_peak_ms'] = (p - pre) / SR * 1000
+    for level in (6, 12, 20, 30):
+        i = np.where(edb[p:] < -level)[0]
+        feats[f'fall{level}_ms'] = i[0] / SR * 1000 if len(i) else float('nan')
     zc = np.where((kl[:-1] < 0) & (kl[1:] >= 0))[0]
     zc = zc[zc > pre]
     if len(zc) > 2:
         t = (zc[1:] - pre) / SR * 1000
         f = SR / np.diff(zc)
-        print("pitch, period-averaged (Hz):", "  ".join(f"{ms}ms:{f[np.argmin(abs(t - ms))]:.0f}"
-                                                         for ms in (3, 15, 25, 40, 60, 90, 130)))
+        for ms in KICK_PITCH_TIMES:
+            feats[f'pitch{ms}_hz'] = f[np.argmin(abs(t - ms))]
     body = k[pre:pre + int(0.4 * SR)]
-    print("bands:", band_shares(body, [(20, 45), (45, 70), (70, 110), (110, 200), (200, 1000), (1000, 5000), (5000, 16000)]))
+    X = np.abs(np.fft.rfft(body * np.hanning(len(body)), 1 << 16)) ** 2
+    fr = np.fft.rfftfreq(1 << 16, 1 / SR)
+    tot = X[fr > 20].sum()
+    for lo, hi in KICK_BANDS:
+        feats[f'band{lo}_{hi}_pct'] = 100 * X[(fr >= lo) & (fr < hi)].sum() / tot
     rms = lambda x: np.sqrt(np.mean(x ** 2) + 1e-20)
     sub = rms(lp(k, 120)[pre:pre + int(0.1 * SR)])
-    print(f"knock 200-600Hz vs sub: {db(rms(bp(k, 200, 600)[pre:pre + int(0.06 * SR)]) / sub):.1f} dB | "
-          f"click 1-8kHz (first 15 ms) vs sub: {db(rms(bp(k, 1000, 8000)[pre - int(0.002 * SR):pre + int(0.015 * SR)]) / sub):.1f} dB | "
-          f"crest {db(np.abs(k).max() / rms(k[pre:pre + int(0.2 * SR)])):.1f} dB")
+    feats['knock_db'] = db(rms(bp(k, 200, 600)[pre:pre + int(0.06 * SR)]) / sub)
+    feats['click_db'] = db(rms(bp(k, 1000, 8000)[pre - int(0.002 * SR):pre + int(0.015 * SR)]) / sub)
+    feats['crest_db'] = db(np.abs(k).max() / rms(k[pre:pre + int(0.2 * SR)]))
     seg = k[pre + int(0.04 * SR):pre + int(0.12 * SR)]
     X = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), 1 << 16))
-    fr = np.fft.rfftfreq(1 << 16, 1 / SR)
     lo = np.argmax(fr > 30)
     f0 = fr[lo + np.argmax(X[(fr > 30) & (fr < 120)])]
     h = [X[np.argmin(abs(fr - n * f0)) - 3:np.argmin(abs(fr - n * f0)) + 4].max() for n in range(1, 6)]
-    print(f"body 40-120 ms: f0 {f0:.0f} Hz, H2..H5 {np.round(db(np.array(h[1:]) / h[0]), 1).tolist()} dB")
+    feats['body_f0_hz'] = f0
+    for n in range(2, 6):
+        feats[f'h{n}_db'] = db(h[n - 1] / h[0])
+    return feats
+
+
+def describe_kick(k, pre):
+    f = kick_features(k, pre)
+    print(f"sub peak {f['sub_peak_ms']:.1f} ms after onset | falls -6/-12/-20/-30 dB at "
+          f"{f['fall6_ms']:.0f} / {f['fall12_ms']:.0f} / {f['fall20_ms']:.0f} / {f['fall30_ms']:.0f} ms")
+    if 'pitch3_hz' in f:
+        print("pitch, period-averaged (Hz):", "  ".join(f"{ms}ms:{f[f'pitch{ms}_hz']:.0f}" for ms in KICK_PITCH_TIMES))
+    print("bands:", ", ".join(f"{lo}-{hi}Hz {f[f'band{lo}_{hi}_pct']:.1f}%" for lo, hi in KICK_BANDS))
+    print(f"knock 200-600Hz vs sub: {f['knock_db']:.1f} dB | click 1-8kHz (first 15 ms) vs sub: {f['click_db']:.1f} dB | "
+          f"crest {f['crest_db']:.1f} dB")
+    print(f"body 40-120 ms: f0 {f['body_f0_hz']:.0f} Hz, H2..H5 {[round(float(f[f'h{n}_db']), 1) for n in range(2, 6)]} dB")
 
 
 def cmd_kick(a):
@@ -180,6 +203,9 @@ def cmd_kick(a):
     hist, edges = np.histogram(gaps, bins=np.arange(250, 1000, 5))
     period = (edges[np.argmax(hist)] + 2.5) / 1000
     print(f"most common kick spacing {period * 1000:.0f} ms ({60 / period:.1f} BPM if one kick per beat)")
+    if a.save_hit:
+        np.save(a.save_hit, k)
+        print("saved averaged hit (30 ms lead-in) to", a.save_hit, "- input for fit_kick.py")
     if a.export:
         import soundfile as sf
         bpm = a.bpm or 60 / period
@@ -404,7 +430,7 @@ def main():
         p.set_defaults(fn=fn)
 
     add('overview', cmd_overview)
-    add('kick', cmd_kick, bpm=0.0, export={'default': None})
+    add('kick', cmd_kick, bpm=0.0, export={'default': None}, **{'save-hit': {'default': None}})
     add('bass', cmd_bass, section=True, bpm=149.0)
     add('skank', cmd_skank, section=True)
     add('delay', cmd_delay, section=True, bpm=149.0)

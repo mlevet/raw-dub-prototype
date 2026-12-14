@@ -8,6 +8,7 @@
 #include "ClickableLabel.h"
 #include "ValueBoxSlider.h"
 #include "ProjectIO.h"
+#include "InstrumentPreset.h"
 #include <array>
 #include <vector>
 #include <functional>
@@ -330,7 +331,16 @@ private:
     juce::TextButton kickMuteButton { "Mute" };
     std::array<RawDub::StepButton, RawDub::numSteps> kickStepButtons;
     juce::Label kickTitleLabel { {}, "Kick" };
-    std::array<CurveableParamRow, 7> kickCurveRows; // Tune, Punch, Decay, Drive, Delay Send, Cutoff, Resonance
+    // Display order, grouped under kickSectionLabels (see layoutKickSection):
+    // Body: Tune, Attack, Hold, Decay | Sweep: Sweep, Sweep Time |
+    // Knock: Level, Tune, Decay | Click: Level |
+    // Character: Drive, Asym, Cutoff, Resonance | Delay Send
+    std::array<CurveableParamRow, 15> kickCurveRows;
+    std::array<juce::Label, 5> kickSectionLabels; // Body / Sweep / Knock / Click / Character
+    // Factory presets (RawDub::kickPresets) - one button each, applied to
+    // the base knobs only, see InstrumentPreset.h.
+    juce::Label kickPresetLabel { {}, "Preset" };
+    std::vector<std::unique_ptr<juce::TextButton>> kickPresetButtons;
     std::array<ParamRow, 1> kickPlainRows; // Volume
     juce::Label kickLengthLabel { {}, "Length" };
     std::array<juce::TextButton, 4> kickLengthButtons;

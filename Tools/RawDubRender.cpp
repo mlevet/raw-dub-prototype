@@ -16,6 +16,8 @@
 //   --loops <n>       how many times the pattern plays (default 2)
 //   --tail <sec>      extra silence rendered after the last step (default 1)
 //   --sr <n>          sample rate (default 44100)
+//   --preset <name>   kick only: apply a factory preset first (params given
+//                     after it on the command line still override it)
 //
 // Params are the synth's own atomics, by short name - run with no
 // arguments to list them per instrument.
@@ -29,6 +31,7 @@
 #include "../Source/SkankSynth.h"
 #include "../Source/SnareSynth.h"
 #include "../Source/HiHatSynth.h"
+#include "../Source/InstrumentPreset.h"
 
 #include <functional>
 #include <iostream>
@@ -57,7 +60,7 @@ struct Instrument
 void printUsage (const std::map<juce::String, Instrument>& instruments)
 {
     std::cout << "Usage: RawDubRender <instrument> <out.wav> [--bpm n] [--pattern x...] [--notes 0,7,..]\n"
-                 "                    [--loops n] [--tail sec] [--sr n] [param=value ...]\n\nParams:\n";
+                 "                    [--loops n] [--tail sec] [--sr n] [--preset name] [param=value ...]\n\nParams:\n";
     for (auto& [name, inst] : instruments)
     {
         std::cout << "  " << name << ":";
@@ -78,9 +81,13 @@ int main (int argc, char* argv[])
 
     std::map<juce::String, Instrument> instruments;
 
-    instruments["kick"] = { { { "tune", setter (kick.tuneHz) }, { "punch", setter (kick.punchMs) },
-                              { "decay", setter (kick.decayMs) }, { "drive", setter (kick.drive) },
-                              { "cutoff", setter (kick.cutoffHz) }, { "resonance", setter (kick.resonance) },
+    instruments["kick"] = { { { "tune", setter (*kick.getParam (KickParamID::Tune)) }, { "punch", setter (*kick.getParam (KickParamID::Punch)) },
+                              { "decay", setter (*kick.getParam (KickParamID::Decay)) }, { "drive", setter (*kick.getParam (KickParamID::Drive)) },
+                              { "cutoff", setter (*kick.getParam (KickParamID::Cutoff)) }, { "resonance", setter (*kick.getParam (KickParamID::Resonance)) },
+                              { "sweep", setter (*kick.getParam (KickParamID::Sweep)) }, { "attack", setter (*kick.getParam (KickParamID::Attack)) },
+                              { "hold", setter (*kick.getParam (KickParamID::Hold)) }, { "knockLevel", setter (*kick.getParam (KickParamID::KnockLevel)) },
+                              { "knockTune", setter (*kick.getParam (KickParamID::KnockTune)) }, { "knockDecay", setter (*kick.getParam (KickParamID::KnockDecay)) },
+                              { "click", setter (*kick.getParam (KickParamID::Click)) }, { "asym", setter (*kick.getParam (KickParamID::Asym)) },
                               { "volume", setter (kick.volume) } },
                             "x...x...x...x...",
                             [&] (int st) { kick.trigger (st); },
@@ -143,6 +150,23 @@ int main (int argc, char* argv[])
         else if (arg == "--loops")   loops = juce::jmax (1, next().getIntValue());
         else if (arg == "--tail")    tailSeconds = juce::jmax (0.0, next().getDoubleValue());
         else if (arg == "--sr")      sampleRate = next().getDoubleValue();
+        else if (arg == "--preset")
+        {
+            auto name = next();
+            const InstrumentPreset* found = nullptr;
+            for (const auto& preset : kickPresets())
+                if (name.equalsIgnoreCase (preset.name))
+                    found = &preset;
+            if (juce::String (argv[1]) != "kick" || found == nullptr)
+            {
+                std::cerr << "Unknown preset (kick presets:";
+                for (const auto& preset : kickPresets())
+                    std::cerr << " " << preset.name;
+                std::cerr << ")\n";
+                return 1;
+            }
+            applyPreset (kick, *found);
+        }
         else if (arg == "--notes")
         {
             notes.clear();
