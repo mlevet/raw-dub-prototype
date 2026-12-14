@@ -8,6 +8,8 @@ void SnareSynth::prepare (double newSampleRate)
     sampleRate = newSampleRate;
     layers.prepare (sampleRate);
     synthBuffer.assign (1024, 0.0);
+    modal.prepare (sampleRate);
+    crackBurst.prepare (sampleRate);
 }
 
 void SnareSynth::resetToDefaults()
@@ -21,6 +23,10 @@ void SnareSynth::resetToDefaults()
     volume.store (0.8f);
     muted.store (false);
     delaySend.store (0.0f);
+    engine.store (0);
+    modeSet.store (0);
+    ringMs.store (150.0f);
+    crack.store (0.3f);
     layers.resetToDefaults();
 }
 
@@ -35,6 +41,8 @@ std::atomic<float>* SnareSynth::getParam (SnareParamID id)
         case SnareParamID::Decay: return &decayMs;
         case SnareParamID::Drive: return &drive;
         case SnareParamID::DelaySend: return &delaySend;
+        case SnareParamID::Ring: return &ringMs;
+        case SnareParamID::Crack: return &crack;
         case SnareParamID::SampleLevel: return &layers.sampleLevel;
         case SnareParamID::SampleTune:  return &layers.sampleTune;
         case SnareParamID::SynthLevel:  return &layers.synthLevel;
@@ -92,6 +100,14 @@ void SnareSynth::trigger (float levelGain, const SnareVoicingOverrides& override
     // COEFFICIENTS (svfF/svfQ) are re-resolved per trigger.
 
     auto pick = [] (float overrideValue, const std::atomic<float>& knob) { return overrideValue >= 0.0f ? overrideValue : knob.load(); };
+
+    modalSnapshot = engine.load() == 1;
+    if (modalSnapshot)
+    {
+        modal.strike (modeSet.load(), bodyFreq, juce::jmax (0.005, (double) pick (overrides.ringMs, ringMs) / 1000.0), modalGain);
+        crackBurst.strike (juce::jlimit (0.0, 1.0, (double) pick (overrides.crack, crack)));
+    }
+
     layers.trigger (levelGain, pick (overrides.sampleLevel, layers.sampleLevel), pick (overrides.sampleTune, layers.sampleTune),
                     pick (overrides.synthLevel, layers.synthLevel), pick (overrides.bits, layers.bits), pick (overrides.crushHz, layers.crushHz));
 }
@@ -123,12 +139,24 @@ void SnareSynth::renderSynth (double* out, int numSamples)
 
     for (int i = 0; i < numSamples; ++i)
     {
-        phase += bodyFreq * dt;
-        if (phase >= 1.0)
-            phase -= 1.0;
-        double body = std::sin (2.0 * juce::MathConstants<double>::pi * phase);
-        double noise = noiseRandom.nextFloat() * 2.0f - 1.0f;
-        double raw = body * (1.0 - noiseMixAmt) + noise * noiseMixAmt;
+        double raw;
+        double noiseEnv = 1.0;
+        if (modalSnapshot)
+        {
+            // struck modes ring on their own; Decay shapes only the noise
+            double noise = noiseRandom.nextFloat() * 2.0f - 1.0f;
+            noiseEnv = std::exp (-t / decayTau);
+            raw = modal.process() + noise * noiseMixAmt * noiseEnv + crackBurst.process();
+        }
+        else
+        {
+            phase += bodyFreq * dt;
+            if (phase >= 1.0)
+                phase -= 1.0;
+            double body = std::sin (2.0 * juce::MathConstants<double>::pi * phase);
+            double noise = noiseRandom.nextFloat() * 2.0f - 1.0f;
+            raw = body * (1.0 - noiseMixAmt) + noise * noiseMixAmt;
+        }
 
         double high = raw - svfLow - svfQ * svfBand;
         svfBand += svfF * high;
@@ -139,7 +167,7 @@ void SnareSynth::renderSynth (double* out, int numSamples)
         if (! std::isfinite (svfLow) || ! std::isfinite (svfBand))
             svfLow = svfBand = 0.0;
 
-        double ampEnv = std::exp (-t / decayTau);
+        double ampEnv = modalSnapshot ? 1.0 : std::exp (-t / decayTau);
         double sample = svfLow * ampEnv * triggerGain;
 
         if (driveAmt > 0.0001)
@@ -165,7 +193,8 @@ void SnareSynth::renderSynth (double* out, int numSamples)
         lastOutputSample = sample;
 
         t += dt;
-        if (ampEnv < 0.001)
+        bool done = modalSnapshot ? (noiseEnv < 0.001 && t > 0.03 && ! modal.isRinging()) : ampEnv < 0.001;
+        if (done)
         {
             active = false;
             break;

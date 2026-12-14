@@ -324,6 +324,44 @@ void testSkankEngines (const juce::File& file)
     expectNear ("open voicing: every Babylon chord tone louder than Eb4/E4", chordTones > 4.0 * nonTone ? 1.0 : 0.0, 1.0);
 }
 
+void testModalSnare (const juce::File& file)
+{
+    std::cout << "modal snare\n";
+    AudioEngine engine;
+    engine.snare.engine.store (1);
+    ProjectIO::save (engine, file);
+    auto root = juce::JSON::parse (file);
+    auto* params = root.getProperty ("snare", {}).getProperty ("params", {}).getDynamicObject();
+    for (auto key : { "engine", "modeSet", "ring", "crack" })
+        params->removeProperty (key);
+    file.replaceWithText (juce::JSON::toString (root));
+    AudioEngine loaded;
+    loaded.snare.engine.store (1);
+    ProjectIO::load (loaded, file);
+    expectNear ("legacy snare loads as Classic", loaded.snare.engine.load(), 0);
+
+    // Ring preset rings at its first mode, 812 Hz (Tune 406 x ratio 2), long after the hit
+    SnareSynth snare;
+    snare.prepare (44100.0);
+    applyPreset (snare, snarePresets()[2]);
+    snare.noiseMix.store (0.0f);
+    snare.trigger();
+    std::vector<float> out (44100, 0.0f);
+    snare.renderAdd (out.data(), (int) out.size());
+    auto magnitudeAt = [&] (double hz, int from, int length)
+    {
+        double re = 0.0, im = 0.0;
+        for (int i = from; i < from + length; ++i)
+        {
+            re += out[(size_t) i] * std::cos (2.0 * juce::MathConstants<double>::pi * hz * i / 44100.0);
+            im += out[(size_t) i] * std::sin (2.0 * juce::MathConstants<double>::pi * hz * i / 44100.0);
+        }
+        return std::sqrt (re * re + im * im);
+    };
+    double atMode = magnitudeAt (812.0, 4410, 4410), offMode = magnitudeAt (650.0, 4410, 4410);
+    expectNear ("Ring snare still rings at 812 Hz 100 ms in (vs 650 Hz)", atMode > 10.0 * offMode ? 1.0 : 0.0, 1.0);
+}
+
 void testSampleInProject (const juce::File& projectFile)
 {
     std::cout << "sample reference in a project\n";
@@ -358,6 +396,7 @@ int main()
     testDelaySync (temp.getFile());
     testBassEngines (temp.getFile());
     testSkankEngines (temp.getFile());
+    testModalSnare (temp.getFile());
     testSampler();
     testSampleInProject (temp.getFile());
 

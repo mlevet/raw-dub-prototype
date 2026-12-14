@@ -269,7 +269,7 @@ Outcome (2026-12-14):
   Cutoff / Resonance / Color (FM, Organ) / SawMix (Classic).
 
 
-PHASE 6 - RESONANT PERCUSSION
+PHASE 6 - RESONANT PERCUSSION                         (snare done; Perc next)
 -----------------------------------------------------------------------
 - Resonator bank (3-4 tuned modes) excited by an impulse / short noise.
 - Snare: "woody" mode using the bank instead of the single sine (TNT:
@@ -284,6 +284,20 @@ PHASE 6 - RESONANT PERCUSSION
 - Snare / Perc / HiHat use the Phase 3 Sampler + Machine stage like the
   kick, if not already given them there.
 Check: `percs` clusters on a rendered groove vs TNT's.
+Outcome so far (2026-12-14):
+- Resonator.h: ModalBank (up to 6 struck two-pole modes, ring time per
+  mode ~ 1/sqrt(ratio)) + CrackBurst; mode sets Wood (TNT, re-measured),
+  Ring (Jungle Dub), Skin, Block, Bell.
+- Snare Modal engine (Classic untouched, legacy loads as Classic): modes
+  replace the sine, Decay shapes only the noise, Crack adds the hard
+  transient. Engine / Preset / Modes rows; Ring and Crack rows.
+- `snare` subcommand isolates a reference snare (snare beats minus the
+  other beats); TNT's snare re-measured that way: modes 332 / 367 / 664
+  Hz + 1568-1864 Hz (the earlier 233 / 283 / 375 estimate mixed kick and
+  snare). fit_snare.py: Wood vs TNT ~3.5-6, Ring vs Jungle 7 at the fit,
+  14.5 with the ring deliberately lengthened (-40 dB at 339 ms vs 474 in
+  the reference, toward the long "violent" ring the user wants).
+- Snare / hat noise now fixed-seed, so renders and tests reproduce.
 
 
 PHASE 7 - LEAD + HORNS (NEW INSTRUMENTS)

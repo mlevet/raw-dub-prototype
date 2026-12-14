@@ -509,6 +509,10 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     snareParams->setProperty ("volume",   (double) engine.snare.volume.load());
     snareParams->setProperty ("muted", engine.snare.muted.load());
     snareParams->setProperty ("delaySend",(double) engine.snare.delaySend.load());
+    snareParams->setProperty ("engine", engine.snare.engine.load());
+    snareParams->setProperty ("modeSet", engine.snare.modeSet.load());
+    snareParams->setProperty ("ring", (double) engine.snare.ringMs.load());
+    snareParams->setProperty ("crack", (double) engine.snare.crack.load());
 
     auto* snareObj = new juce::DynamicObject();
     saveLayers (snareParams, snareObj, engine.snare.layers, file);
@@ -763,6 +767,11 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         engine.snare.muted.store    ((bool) p.getProperty ("muted", engine.snare.muted.load()));
         engine.snare.delaySend.store ((float) (double) p.getProperty ("delaySend", (double) engine.snare.delaySend.load()));
         loadLayers (p, snareVar, engine.snare.layers, engine.samples, file, true);
+        // Modal engine (Phase 6): absent = saved before it -> Classic
+        engine.snare.engine.store (juce::jlimit (0, 1, (int) p.getProperty ("engine", 0)));
+        engine.snare.modeSet.store (juce::jlimit (0, numModeSets - 1, (int) p.getProperty ("modeSet", 0)));
+        engine.snare.ringMs.store ((float) (double) p.getProperty ("ring", 150.0));
+        engine.snare.crack.store ((float) (double) p.getProperty ("crack", 0.3));
 
         auto* bankArr = snareVar.getProperty ("patternBank", juce::var()).getArray();
         if (bankArr != nullptr)

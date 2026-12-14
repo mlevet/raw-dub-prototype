@@ -159,6 +159,9 @@ enum class SnareParamID
     SynthLevel,
     Bits,
     Crush,
+    // Modal engine (SOUND_PLAN.txt Phase 6) - appended.
+    Ring,
+    Crack,
     Count,
 };
 
@@ -183,5 +186,24 @@ static_assert ((int) BassParamID::Count  <= maxParamsPerInstrument, "BassParamID
 static_assert ((int) KickParamID::Count  <= maxParamsPerInstrument, "KickParamID exceeds maxParamsPerInstrument - bump the cap in this file");
 static_assert ((int) SkankParamID::Count <= maxParamsPerInstrument, "SkankParamID exceeds maxParamsPerInstrument - bump the cap in this file");
 static_assert ((int) SnareParamID::Count <= maxParamsPerInstrument, "SnareParamID exceeds maxParamsPerInstrument - bump the cap in this file");
+enum class PercParamID
+{
+    Tune,
+    Ring,
+    Crack,
+    NoiseMix,
+    Decay,
+    Drive,
+    Cutoff,
+    DelaySend,
+    SampleLevel,
+    SampleTune,
+    SynthLevel,
+    Bits,
+    Crush,
+    Count,
+};
+
 static_assert ((int) HiHatParamID::Count <= maxParamsPerInstrument, "HiHatParamID exceeds maxParamsPerInstrument - bump the cap in this file");
+static_assert ((int) PercParamID::Count  <= maxParamsPerInstrument, "PercParamID exceeds maxParamsPerInstrument - bump the cap in this file");
 }

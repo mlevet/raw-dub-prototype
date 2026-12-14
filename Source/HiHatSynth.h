@@ -63,7 +63,7 @@ private:
     double driveAmt = 0.0;
     double triggerGain = 1.0;
 
-    juce::Random noiseRandom;
+    juce::Random noiseRandom { 0x5a5e }; // fixed seed: renders and tests are reproducible (the noise still differs hit to hit)
 
     // Chamberlin state-variable filter, HIGHPASS tap this time (Snare
     // and Bass both tap the lowpass output) - see SnareSynth.h's comment

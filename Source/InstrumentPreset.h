@@ -3,6 +3,7 @@
 #include "KickSynth.h"
 #include "BassSynth.h"
 #include "SkankSynth.h"
+#include "SnareSynth.h"
 #include "ParamID.h"
 
 namespace RawDub
@@ -25,6 +26,7 @@ struct InstrumentPreset
     int engine = -1;  // instruments with engines (Bass): which one, -1 = leave as is
     int legato = -1;  // 0/1, -1 = leave as is
     int voicing = -1; // Skank: 0 close / 1 open, -1 = leave as is
+    int modeSet = -1; // Snare / Perc: Resonator.h modeSets index, -1 = leave as is
 };
 
 // Babylon / Jungle / TNT were fitted with Tools/analysis/fit_kick.py against
@@ -154,6 +156,39 @@ inline void applyPreset (SkankSynth& skank, const InstrumentPreset& preset)
         skank.engine.store (preset.engine);
     if (preset.voicing >= 0)
         skank.openVoicing.store (preset.voicing != 0);
+}
+
+// Snare presets (SOUND_PLAN.txt Phase 6): the Modal engine fitted with
+// Tools/analysis/fit_snare.py to each isolated reference snare - TNT
+// (Wood modes, distance 3.5) and Jungle Dub (Ring modes, 7.1: right
+// modes and early ring; Ring raised from the fitted 60 to 90 ms toward
+// its long -40 dB tail, the "violent resonance" the user asked for -
+// stored as Tune 406 / Ring 127 since the Ring set now starts at ratio 2,
+// see Resonator.h).
+inline const std::vector<InstrumentPreset>& snarePresets()
+{
+    using S = SnareParamID;
+    auto v = [] (S id, float value) { return PresetValue { (int) id, value }; };
+    static const std::vector<InstrumentPreset> presets {
+        { "Classic", { v (S::Tune, 180.0f), v (S::NoiseMix, 0.6f), v (S::Cutoff, 3000.0f), v (S::Resonance, 0.15f), v (S::Decay, 150.0f),
+                       v (S::Drive, 0.1f) }, 0 },
+        { "Wood",    { v (S::Tune, 332.0f), v (S::Ring, 46.0f), v (S::Crack, 0.26f), v (S::NoiseMix, 0.19f), v (S::Decay, 295.0f),
+                       v (S::Cutoff, 1780.0f), v (S::Resonance, 0.59f), v (S::Drive, 0.13f) }, 1, -1, -1, 0 },
+        { "Ring",    { v (S::Tune, 406.0f), v (S::Ring, 127.0f), v (S::Crack, 0.34f), v (S::NoiseMix, 0.48f), v (S::Decay, 241.0f),
+                       v (S::Cutoff, 1780.0f), v (S::Resonance, 0.57f), v (S::Drive, 0.06f) }, 1, -1, -1, 1 },
+    };
+    return presets;
+}
+
+inline void applyPreset (SnareSynth& snare, const InstrumentPreset& preset)
+{
+    for (const auto& pv : preset.values)
+        if (auto* param = snare.getParam ((SnareParamID) pv.paramId))
+            param->store (pv.value);
+    if (preset.engine >= 0)
+        snare.engine.store (preset.engine);
+    if (preset.modeSet >= 0)
+        snare.modeSet.store (preset.modeSet);
 }
 
 inline void applyPreset (KickSynth& kick, const InstrumentPreset& preset)

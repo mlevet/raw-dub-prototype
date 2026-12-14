@@ -1142,6 +1142,26 @@ MainComponent::MainComponent()
         setupCurveableParam (snareCurveRows[4], "Decay",     engine.snare.decayMs,   30.0,  500.0,  1.0,  (int) SnareParamID::Decay,     3, snarePattern, snareOverrides);
         setupCurveableParam (snareCurveRows[5], "Drive",     engine.snare.drive,     0.0,   1.0,    0.01, (int) SnareParamID::Drive,     3, snarePattern, snareOverrides);
         setupCurveableParam (snareCurveRows[6], "Delay Send", engine.snare.delaySend, 0.0,  1.0,    0.01, (int) SnareParamID::DelaySend, 3, snarePattern, snareOverrides);
+        // ranges must match resolveSnareVoicingOverrides
+        setupCurveableParam (snareModalRows[0], "Ring",  engine.snare.ringMs, 5.0, 1500.0, 1.0,  (int) SnareParamID::Ring,  3, snarePattern, snareOverrides);
+        setupCurveableParam (snareModalRows[1], "Crack", engine.snare.crack,  0.0, 1.0,    0.01, (int) SnareParamID::Crack, 3, snarePattern, snareOverrides);
+        setupChoiceRow (snareEngineRow, "Engine", { "Classic", "Modal" }, [this] (int i) { engine.snare.engine.store (i); refreshSnareEngine(); });
+        juce::StringArray modeNames;
+        for (const auto& set : RawDub::modeSets)
+            modeNames.add (set.name);
+        setupChoiceRow (snareModeRow, "Modes", modeNames, [this] (int i) { engine.snare.modeSet.store (i); refreshSnareEngine(); });
+        juce::StringArray snarePresetNames;
+        for (const auto& preset : RawDub::snarePresets())
+            snarePresetNames.add (preset.name);
+        setupChoiceRow (snarePresetRow, "Preset", snarePresetNames, [this] (int i)
+        {
+            RawDub::applyPreset (engine.snare, RawDub::snarePresets()[(size_t) i]);
+            for (auto& row : snareCurveRows)
+                refreshOverrideControls (row);
+            for (auto& row : snareModalRows)
+                refreshOverrideControls (row);
+            refreshSnareEngine();
+        });
         setupLayerPanel (snareLayerPanel, engine.snare.layers,
                          { (int) SnareParamID::SampleLevel, (int) SnareParamID::SampleTune, (int) SnareParamID::SynthLevel,
                            (int) SnareParamID::Bits, (int) SnareParamID::Crush },
@@ -1537,6 +1557,14 @@ MainComponent::MainComponent()
     }
     for (auto& row : snarePlainRows) { snareComponents.push_back (&row.label); snareComponents.push_back (&row.slider); }
     addLayerPanelComponents (snareLayerPanel, snareComponents);
+    for (auto* choice : { &snareEngineRow, &snareModeRow, &snarePresetRow })
+        addChoiceRowComponents (*choice, snareComponents);
+    for (auto& row : snareModalRows)
+    {
+        snareComponents.push_back (&row.label);
+        snareComponents.push_back (&row.slider);
+        snareComponents.push_back (&row.curveEditor);
+    }
     for (auto& btn : snareLengthButtons) snareComponents.push_back (&btn);
     for (auto& btn : snarePageButtons) snareComponents.push_back (&btn);
     for (auto& btn : snarePatternBankButtons) snareComponents.push_back (&btn);
@@ -2262,6 +2290,18 @@ int MainComponent::layoutSnareSection (juce::Rectangle<int> area)
 
     area.removeFromTop (10);
 
+    layoutChoiceRow (snareEngineRow, area.removeFromTop (28));
+    area.removeFromTop (8);
+    layoutChoiceRow (snarePresetRow, area.removeFromTop (28), 80);
+    area.removeFromTop (8);
+    bool snareModal = engine.snare.engine.load() == 1;
+    setChoiceRowVisible (snareModeRow, snareModal && currentInstrumentTab == 3);
+    if (snareModal)
+    {
+        layoutChoiceRow (snareModeRow, area.removeFromTop (28));
+        area.removeFromTop (8);
+    }
+
     auto layoutCurveRow = [&] (CurveableParamRow& row)
     {
         auto rowArea = area.removeFromTop (36);
@@ -2277,6 +2317,13 @@ int MainComponent::layoutSnareSection (juce::Rectangle<int> area)
     };
     for (auto& row : snareCurveRows)
         layoutCurveRow (row);
+    for (auto& row : snareModalRows)
+    {
+        row.label.setVisible (! row.hidden && currentInstrumentTab == 3);
+        row.slider.setVisible (! row.hidden && currentInstrumentTab == 3);
+        if (! row.hidden)
+            layoutCurveRow (row);
+    }
 
     layoutLayerPanel (snareLayerPanel, area);
 
@@ -2724,6 +2771,7 @@ void MainComponent::refreshParamSlidersFromEngine()
     refreshBassEngine();
     refreshSkankEngine();
     refreshSampleRow (skankSampleRow);
+    refreshSnareEngine();
 
     auto refreshMuteButton = [] (juce::TextButton& btn, bool muted)
     {
@@ -2960,6 +3008,66 @@ void MainComponent::refreshBassEngine()
     resized();
     refreshCurveRow (bassCurveRows[5]);
     for (auto& row : bassEngineRows)
+        refreshCurveRow (row);
+}
+
+void MainComponent::setupChoiceRow (ChoiceRow& row, const juce::String& label, const juce::StringArray& names, std::function<void (int)> onPick)
+{
+    row.label.setText (label, juce::dontSendNotification);
+    pageContent.addAndMakeVisible (row.label);
+    for (int i = 0; i < names.size(); ++i)
+    {
+        auto button = std::make_unique<juce::TextButton> (names[i]);
+        pageContent.addAndMakeVisible (*button);
+        button->onClick = [onPick, i] { onPick (i); };
+        row.buttons.push_back (std::move (button));
+    }
+}
+
+void MainComponent::refreshChoiceRow (ChoiceRow& row, int selected)
+{
+    for (int i = 0; i < (int) row.buttons.size(); ++i)
+    {
+        bool isActive = (i == selected);
+        row.buttons[(size_t) i]->setColour (juce::TextButton::buttonColourId, isActive ? juce::Colours::black : juce::Colours::white);
+        row.buttons[(size_t) i]->setColour (juce::TextButton::textColourOffId, isActive ? juce::Colours::white : juce::Colours::black);
+    }
+}
+
+void MainComponent::layoutChoiceRow (ChoiceRow& row, juce::Rectangle<int> area, int buttonWidth)
+{
+    row.label.setBounds (area.removeFromLeft (60));
+    for (auto& button : row.buttons)
+    {
+        button->setBounds (area.removeFromLeft (buttonWidth));
+        area.removeFromLeft (6);
+    }
+}
+
+void MainComponent::addChoiceRowComponents (ChoiceRow& row, std::vector<juce::Component*>& components)
+{
+    components.push_back (&row.label);
+    for (auto& button : row.buttons)
+        components.push_back (button.get());
+}
+
+void MainComponent::setChoiceRowVisible (ChoiceRow& row, bool visible)
+{
+    row.label.setVisible (visible);
+    for (auto& button : row.buttons)
+        button->setVisible (visible);
+}
+
+void MainComponent::refreshSnareEngine()
+{
+    bool modal = engine.snare.engine.load() == 1;
+    refreshChoiceRow (snareEngineRow, engine.snare.engine.load());
+    refreshChoiceRow (snareModeRow, engine.snare.modeSet.load());
+    refreshChoiceRow (snarePresetRow, -1);
+    for (auto& row : snareModalRows)
+        row.hidden = ! modal;
+    resized();
+    for (auto& row : snareModalRows)
         refreshCurveRow (row);
 }
 

@@ -145,8 +145,13 @@ Kick
 - Done by ~150 ms.
 
 Percussion (clustered by timbre, 1:00-2:30)
-- Woody snare/rim on alternate beats (2 & 4): tonal, almost no noise,
-  resonances 233 / 283 / 375 Hz, ~60 ms. (SnareSynth = one sine + noise.)
+- Woody snare/rim on alternate beats (2 & 4): tonal, almost no noise.
+  CORRECTED by isolating it (`snare` subcommand: snare beats minus the
+  other beats, 0:45-2:45): body modes 332 / 367 / 664 Hz and a ring
+  group 1568 (strongest) / 1760 / 1864 Hz; flatness 0.017; peak ~10 dB
+  over the other beats; body -20 dB at 70 ms, -40 at ~480 ms; ring -20
+  dB at 81 ms; crack -20 dB at 53 ms. (The first estimate, 233 / 283 /
+  375 Hz, came from clustering hits and mixed kick and snare.)
 - Hat/shaker on the "&" (8th offbeat): noise centred ~9.7 kHz, ~70 ms.
   (HiHatSynth already covers this.)
 - Tuned short perc (woodblock/rim/bell?) on the last 16th of every

@@ -325,6 +325,9 @@ def cmd_snare(a):
     snare = average(aligned) - others
     print(f"snare peak vs the other beats' peak: {db(np.abs(snare).max() / np.abs(others).max()):.1f} dB")
     describe_snare(snare, pre)
+    if a.save_hit:
+        np.save(a.save_hit, snare)
+        print("saved the isolated snare (20 ms lead-in) to", a.save_hit, "- input for fit_snare.py")
     if a.export:
         import soundfile as sf
         sf.write(a.export, snare / np.abs(snare).max() * 0.9, SR)
@@ -510,7 +513,7 @@ def main():
     add('overview', cmd_overview)
     add('kick', cmd_kick, bpm=0.0, export={'default': None}, **{'save-hit': {'default': None}})
     add('bass', cmd_bass, section=True, bpm=149.0)
-    add('snare', cmd_snare, bpm=140.0, export={'default': None})
+    add('snare', cmd_snare, bpm=140.0, export={'default': None}, **{'save-hit': {'default': None}})
     add('skank', cmd_skank, section=True)
     add('delay', cmd_delay, section=True, bpm=149.0)
     add('percs', cmd_percs, section=True, bpm=129.0, clusters={'type': int, 'default': 5})

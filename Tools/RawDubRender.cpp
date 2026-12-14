@@ -16,7 +16,7 @@
 //   --loops <n>       how many times the pattern plays (default 2)
 //   --tail <sec>      extra silence rendered after the last step (default 1)
 //   --sr <n>          sample rate (default 44100)
-//   --preset <name>   kick / bass / skank: apply a factory preset first (params given
+//   --preset <name>   kick / bass / skank / snare: apply a factory preset first (params given
 //                     after it on the command line still override it)
 //   --sample <path>   kick/snare/hihat: load a one-shot into the sample
 //                     layer (sampleLevel/sampleTune/synthLevel/bits/crush);
@@ -137,7 +137,9 @@ int main (int argc, char* argv[])
                                { "decay", setter (snare.decayMs) }, { "drive", setter (snare.drive) },
                                { "sampleLevel", setter (snare.layers.sampleLevel) }, { "sampleTune", setter (snare.layers.sampleTune) },
                                { "synthLevel", setter (snare.layers.synthLevel) }, { "bits", setter (snare.layers.bits) },
-                               { "crush", setter (snare.layers.crushHz) }, { "volume", setter (snare.volume) } },
+                               { "crush", setter (snare.layers.crushHz) }, { "volume", setter (snare.volume) },
+                               { "engine", setter (snare.engine) }, { "modeSet", setter (snare.modeSet) },
+                               { "ring", setter (snare.ringMs) }, { "crack", setter (snare.crack) } },
                              "....x.......x...",
                              [&] (int) { snare.trigger(); },
                              [&] (float* o, int n) { snare.renderAdd (o, n); } };
@@ -206,13 +208,14 @@ int main (int argc, char* argv[])
         else if (arg == "--preset")
         {
             auto name = next();
-            bool isKick = juce::String (argv[1]) == "kick", isBass = juce::String (argv[1]) == "bass", isSkank = juce::String (argv[1]) == "skank";
-            const auto& presets = isKick ? kickPresets() : (isSkank ? skankPresets() : bassPresets());
+            bool isKick = juce::String (argv[1]) == "kick", isBass = juce::String (argv[1]) == "bass", isSkank = juce::String (argv[1]) == "skank",
+                 isSnare = juce::String (argv[1]) == "snare";
+            const auto& presets = isKick ? kickPresets() : (isSkank ? skankPresets() : (isSnare ? snarePresets() : bassPresets()));
             const InstrumentPreset* found = nullptr;
             for (const auto& preset : presets)
                 if (name.equalsIgnoreCase (preset.name))
                     found = &preset;
-            if ((! isKick && ! isBass && ! isSkank) || found == nullptr)
+            if ((! isKick && ! isBass && ! isSkank && ! isSnare) || found == nullptr)
             {
                 std::cerr << "Unknown preset (kick / bass / skank only; this instrument's:";
                 for (const auto& preset : presets)
@@ -224,6 +227,8 @@ int main (int argc, char* argv[])
                 applyPreset (kick, *found);
             else if (isSkank)
                 applyPreset (skank, *found);
+            else if (isSnare)
+                applyPreset (snare, *found);
             else
                 applyPreset (bass, *found);
         }

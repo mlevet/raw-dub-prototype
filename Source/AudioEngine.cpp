@@ -137,6 +137,8 @@ SnareVoicingOverrides resolveSnareVoicingOverrides (const StepPattern& pattern, 
     overrides.resonance = resolve (pattern, SnareParamID::Resonance, stepFraction, 0.0f,   0.95f,   AE::findOverride (gp.snareOverrides, (int) SnareParamID::Resonance));
     overrides.decayMs   = resolve (pattern, SnareParamID::Decay,     stepFraction, 30.0f,  500.0f,  AE::findOverride (gp.snareOverrides, (int) SnareParamID::Decay));
     overrides.drive     = resolve (pattern, SnareParamID::Drive,     stepFraction, 0.0f,   1.0f,    AE::findOverride (gp.snareOverrides, (int) SnareParamID::Drive));
+    overrides.ringMs    = resolve (pattern, SnareParamID::Ring,      stepFraction, 5.0f,   1500.0f, AE::findOverride (gp.snareOverrides, (int) SnareParamID::Ring));
+    overrides.crack     = resolve (pattern, SnareParamID::Crack,     stepFraction, 0.0f,   1.0f,    AE::findOverride (gp.snareOverrides, (int) SnareParamID::Crack));
     overrides.sampleLevel = resolve (pattern, SnareParamID::SampleLevel, stepFraction, 0.0f,    1.0f,     AE::findOverride (gp.snareOverrides, (int) SnareParamID::SampleLevel));
     overrides.sampleTune  = resolve (pattern, SnareParamID::SampleTune,  stepFraction, -24.0f,  24.0f,    AE::findOverride (gp.snareOverrides, (int) SnareParamID::SampleTune));
     overrides.synthLevel  = resolve (pattern, SnareParamID::SynthLevel,  stepFraction, 0.0f,    1.0f,     AE::findOverride (gp.snareOverrides, (int) SnareParamID::SynthLevel));

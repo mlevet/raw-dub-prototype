@@ -331,6 +331,21 @@ private:
     void setupSampleRow (SampleRow& row, RawDub::SampleSlot& slot);
     void refreshSampleRow (SampleRow& row);
     void layoutSampleRow (SampleRow& row, juce::Rectangle<int> area);
+    // A labelled row of buttons picking one of several options (engine,
+    // mode set) or firing one (presets) - same black/white language as
+    // every other selector here. Newer tabs use it instead of hand-wiring
+    // each button.
+    struct ChoiceRow
+    {
+        juce::Label label;
+        std::vector<std::unique_ptr<juce::TextButton>> buttons;
+    };
+    void setupChoiceRow (ChoiceRow& row, const juce::String& label, const juce::StringArray& names, std::function<void (int)> onPick);
+    void refreshChoiceRow (ChoiceRow& row, int selected); // -1 = nothing highlighted
+    void layoutChoiceRow (ChoiceRow& row, juce::Rectangle<int> area, int buttonWidth = 70);
+    void addChoiceRowComponents (ChoiceRow& row, std::vector<juce::Component*>& components);
+    void setChoiceRowVisible (ChoiceRow& row, bool visible);
+
     // the async "Load a sample" chooser shared by every Load... button
     void chooseSample (std::function<void (const juce::File&)> onPicked);
 
@@ -557,6 +572,10 @@ private:
     std::array<RawDub::StepButton, RawDub::numSteps> snareStepButtons;
     juce::Label snareTitleLabel { {}, "Snare" };
     std::array<CurveableParamRow, 7> snareCurveRows; // Tune, Noise Mix, Cutoff, Resonance, Decay, Drive, Delay Send
+    // Modal engine (Resonator.h) - SOUND_PLAN.txt Phase 6
+    ChoiceRow snareEngineRow, snareModeRow, snarePresetRow;
+    std::array<CurveableParamRow, 2> snareModalRows; // Ring, Crack
+    void refreshSnareEngine();
     std::array<ParamRow, 1> snarePlainRows; // Volume
     juce::Label snareLengthLabel { {}, "Length" };
     std::array<juce::TextButton, 4> snareLengthButtons;

@@ -3,6 +3,7 @@
 #include <atomic>
 #include "ParamID.h"
 #include "Sampler.h"
+#include "Resonator.h"
 
 namespace RawDub
 {
@@ -16,6 +17,8 @@ struct SnareVoicingOverrides
     float resonance = -1.0f;
     float decayMs = -1.0f;
     float drive = -1.0f;
+    float ringMs = -1.0f;
+    float crack = -1.0f;
     float sampleLevel = -1.0f;
     float sampleTune = -1.0f;
     float synthLevel = -1.0f;
@@ -59,8 +62,22 @@ public:
     // Sample layer + Machine stage - see KickSynth::layers / Sampler.h.
     DrumLayers layers;
 
+    // Modal engine (Resonator.h, SOUND_PLAN.txt Phase 6): the tonal body
+    // becomes a bank of struck modes (Wood = TNT's snare, Ring = Jungle
+    // Dub's) ringing for Ring ms, plus a hard Crack transient; Noise Mix
+    // and Decay then only shape the noise (snare wires). Classic (0) is
+    // the original sine + noise voice, untouched.
+    std::atomic<int> engine { 0 };        // 0 Classic, 1 Modal
+    std::atomic<int> modeSet { 0 };       // index into modeSets (Resonator.h)
+    std::atomic<float> ringMs { 150.0f }; // mode ring time constant
+    std::atomic<float> crack { 0.3f };    // 0-1
+
 private:
     void renderSynth (double* out, int numSamples); // the synthesized voice only, overwriting out
+    ModalBank modal;
+    CrackBurst crackBurst;
+    bool modalSnapshot = false;
+    static constexpr double modalGain = 0.5; // a struck bank of 3-5 unit modes, brought near the Classic voice's level
     std::vector<double> synthBuffer;
     double sampleRate = 44100.0;
     bool active = false;
@@ -72,7 +89,7 @@ private:
     double driveAmt = 0.0;
     double triggerGain = 1.0;
 
-    juce::Random noiseRandom;
+    juce::Random noiseRandom { 0x5a5e }; // fixed seed: renders and tests are reproducible (the noise still differs hit to hit)
 
     // Chamberlin state-variable filter, lowpass tap - identical math to
     // BassSynth's own SVF (see BassSynth.cpp), reused here rather than
