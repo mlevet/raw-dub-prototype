@@ -357,6 +357,44 @@ Check: `lead` / `tone` harmonic rolloff ~0, -12, -17, -21 dB (TNT);
   target; a high-resonance filter on the lead for its ringing peaks.
 
 
+REFERENCE STUDY (2026-12-15, in progress)
+-----------------------------------------------------------------------
+Why: the user hears the demos as "house + ska", "festive Casio dub";
+they want radical minimalism. Diagnosis (cause category): WRITING and
+ARRANGEMENT, not sound - too many parts at once, constant 16th hats and
+offbeat skank, melodic leads, sections that change every few bars.
+RawDub is an instrument, not a generator; the challenge is how far it
+goes used to its maximum (user, 2026-12-15).
+
+Stems: Demucs on CPU (Tools/analysis/README.md), kept outside the repo
+in ~/Music/RawDub Analysis/stems/{babylon,nomadix}/ with the reference
+kick/snare hits (.npy) in reference_hits/.
+
+Babylon arrangement (arrangement_map.py, reliable):
+  0:00 vocals alone - 0:04 bass - 0:20 drums, then near constant to 6:00
+  - "other" very faint from 0:28, prominent 1:00-1:52, recedes
+  2:00-2:40, back 2:44 - drums out 3:00-3:28 - other out 4:20-4:32 -
+  bass dips 4:44, lower 4:52-5:12 - drums out 6:00, bass fades.
+  => bass + drums play almost unchanged for 6 minutes; the song moves by
+  parts entering / leaving and short cuts, not by new patterns. The demos
+  did the opposite.
+
+Babylon note-level grid (step_fold.py, 20.5-58 s, 148.9 BPM): NOT yet
+reliable - kick seems on every beat with extras in bar 2, strongest
+broadband hit near step 28, downbeat ambiguous; bass pitches do not match
+the old 32-step transcription used in Steppers149.
+
+Open options (undecided, user still thinking):
+  A. A/B by ear: export the same Babylon passage from the stems (bass,
+     drums, both) next to my RawDub copy; the user corrects the copy.
+  B. Write a new minimal demo built like Babylon (bass + drums nearly
+     fixed for minutes, movement only by cuts and entries), no copy.
+Candidate instrument features, only if the user agrees: real slice
+retrig with pitch (Nomadix's effect is still unidentified), delay-time
+pitch sweep, pre-fader send / mute dry while sending, more accompaniment
+voices (bubble / stab), crash / open hat, stereo.
+
+
 ORDER
 -----------------------------------------------------------------------
 All phases done (2026-12-15): 0 Groundwork -> 1 Kick -> 2 Delay sync ->

@@ -3,3 +3,4 @@ soundfile>=0.13
 numpy
 scipy
 pyloudnorm
+demucs  # stem separation; run with -d cpu

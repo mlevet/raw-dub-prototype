@@ -75,3 +75,17 @@ project saved before the layered kick loads as the same sound:
 ```sh
 cmake --build build --target RawDubTests && build/RawDubTests_artefacts/RawDubTests
 ```
+
+## Study a reference's arrangement and grid
+
+Separate the track into stems with Demucs, **on CPU** (on Apple MPS,
+demucs 4.1 wrote stems ~24 dB too quiet that did not sum back):
+
+```sh
+$PY -m demucs -d cpu -o stems "track.wav"     # -> stems/htdemucs/track/{bass,drums,other,vocals}.wav
+$PY Tools/analysis/arrangement_map.py stems/htdemucs/track          # who plays when
+$PY Tools/analysis/step_fold.py stems/htdemucs/track/drums.wav --bpm 148.9 --start 20.5 --end 58
+```
+
+`step_fold.py` is a sketch to check by ear: the downbeat and phase are
+guesses (`--shift`, `--phase`), and a wrong one moves every hit.
