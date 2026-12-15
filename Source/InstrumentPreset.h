@@ -5,6 +5,7 @@
 #include "SkankSynth.h"
 #include "SnareSynth.h"
 #include "PercSynth.h"
+#include "LeadSynth.h"
 #include "ParamID.h"
 
 namespace RawDub
@@ -223,6 +224,48 @@ inline void applyPreset (PercSynth& perc, const InstrumentPreset& preset)
             param->store (pv.value);
     if (preset.modeSet >= 0)
         perc.modeSet.store (preset.modeSet);
+}
+
+// Lead presets (SOUND_PLAN.txt Phase 7). TNT and Jungle fitted with
+// Tools/analysis/fit_bass.py --instrument lead to the reference leads'
+// H2..H5, worst case over -7 / 0 / +7 semitones (TNT: Analog, 2.1 dB;
+// Jungle: Analog, 0.6 dB), cutoffs in the C4 key-tracking reference. Flute / Melodica / Horns are by
+// design (Horns: a brassy filter swell; or load real brass in Sampler).
+// Tune is the melody's root - never touched.
+inline const std::vector<InstrumentPreset>& leadPresets()
+{
+    using L = LeadParamID;
+    auto v = [] (L id, float value) { return PresetValue { (int) id, value }; };
+    auto voice = [&v] (float color, float ratio, float cutoff, float res, float filterEnv, float attack, float length, float release,
+                       float glide, float vibrato, float drive)
+    {
+        return std::vector<PresetValue> { v (L::Color, color), v (L::ColorEnv, 0.0f), v (L::Ratio, ratio), v (L::Cutoff, cutoff),
+                                          v (L::Resonance, res), v (L::FilterEnv, filterEnv), v (L::Attack, attack), v (L::Length, length),
+                                          v (L::Release, release), v (L::Glide, glide), v (L::VibratoDepth, vibrato),
+                                          v (L::VibratoRate, 5.0f), v (L::Drive, drive) };
+    };
+    constexpr int analog = (int) LeadEngine::Analog, fm = (int) LeadEngine::FM;
+    static const std::vector<InstrumentPreset> presets {
+        // harmonic-rich, no vibrato, organ-like envelope
+        { "TNT",      voice (0.024f, 1.0f, 734.0f, 0.0f, 0.0f, 50.0f, 150.0f, 60.0f, 20.0f, 0.0f, 0.07f), analog, 1 },
+        // near-sine whistle
+        { "Jungle",   voice (0.17f, 1.0f, 444.0f, 0.03f, 0.0f, 20.0f, 120.0f, 60.0f, 15.0f, 0.0f, 0.74f), analog, 1 },
+        { "Flute",    voice (0.15f, 1.0f, 3000.0f, 0.1f, 0.0f, 60.0f, 200.0f, 120.0f, 30.0f, 15.0f, 0.05f), fm, 1 },
+        { "Melodica", voice (0.6f, 1.0f, 1500.0f, 0.1f, 300.0f, 30.0f, 150.0f, 60.0f, 0.0f, 0.0f, 0.2f), analog, 0 },
+        { "Horns",    voice (0.1f, 1.0f, 600.0f, 0.2f, 2500.0f, 60.0f, 200.0f, 100.0f, 0.0f, 6.0f, 0.3f), analog, 0 },
+    };
+    return presets;
+}
+
+inline void applyPreset (LeadSynth& lead, const InstrumentPreset& preset)
+{
+    for (const auto& pv : preset.values)
+        if (auto* param = lead.getParam ((LeadParamID) pv.paramId))
+            param->store (pv.value);
+    if (preset.engine >= 0)
+        lead.engine.store (preset.engine);
+    if (preset.legato >= 0)
+        lead.legato.store (preset.legato != 0);
 }
 
 inline void applyPreset (KickSynth& kick, const InstrumentPreset& preset)

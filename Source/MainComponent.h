@@ -358,9 +358,9 @@ private:
     int layoutDelaySection (juce::Rectangle<int> area);
     int layoutSongSection (juce::Rectangle<int> area);
     int currentInstrumentTab = 0;
-    std::array<juce::TextButton, 8> instrumentTabButtons; // Kick / Bass / Skank / Snare / Hi-Hat / Delay / Song
+    std::array<juce::TextButton, 9> instrumentTabButtons; // Kick / Bass / Skank / Snare / Hi-Hat / Delay / Song
     std::vector<juce::Component*> kickComponents, bassComponents, skankComponents, snareComponents, hihatComponents, delayComponents, songComponents,
-                                   percComponents;
+                                   percComponents, leadComponents;
 
     // Bass in particular has grown too tall to fit one window (curves,
     // transient modules) - every per-instrument-tab component
@@ -617,6 +617,35 @@ private:
     juce::TextButton percPasteButton { "Paste" };
     int layoutPercSection (juce::Rectangle<int> area);
     void refreshPercModes();
+
+    // Lead - the melody voice (LeadSynth.h), SOUND_PLAN.txt Phase 7. Tab
+    // index 8 (shown after Skank). Pitch per step like Bass, on a fixed
+    // two-octave view (+/-12 semitones around Tune) - no scrolling, a
+    // melody lives within that span; Tune moves the whole thing.
+    juce::TextButton leadTriggerButton { "Trigger" };
+    juce::TextButton leadClearButton { "Clear" };
+    juce::TextButton leadMuteButton { "Mute" };
+    std::array<RawDub::StepButton, RawDub::numSteps> leadStepButtons;
+    juce::Label leadTitleLabel { {}, "Lead" };
+    // Tune, Color, Color Env, Ratio, Cutoff, Resonance, Filter Env, Attack, Length, Release, Glide, Vibrato, Vib Rate, Drive, Delay Send
+    std::array<CurveableParamRow, 15> leadCurveRows;
+    ChoiceRow leadEngineRow, leadPresetRow;
+    juce::TextButton leadLegatoButton { "Legato" };
+    SampleRow leadSampleRow;
+    std::array<ParamRow, 1> leadPlainRows; // Volume
+    juce::Label leadLengthLabel { {}, "Length" };
+    std::array<juce::TextButton, 4> leadLengthButtons;
+    std::array<juce::TextButton, maxPages> leadPageButtons;
+    int leadViewPage = 0;
+    int leadPlayheadStep = -1;
+    juce::Label leadPatternBankLabel { {}, "Pattern" };
+    std::array<juce::TextButton, RawDub::AudioEngine::bankSize> leadPatternBankButtons;
+    juce::Label leadSharedLabel;
+    juce::TextButton leadMakeUniqueButton { "Make Unique" };
+    juce::TextButton leadCopyButton { "Copy" };
+    juce::TextButton leadPasteButton { "Paste" };
+    int layoutLeadSection (juce::Rectangle<int> area);
+    void refreshLeadEngine();
 
     // Hi-Hat (closed) - noise + filter + envelope, even simpler than
     // Snare (no tonal body) - see HiHatSynth.h. Same pattern-bank/paging

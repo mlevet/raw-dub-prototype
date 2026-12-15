@@ -57,7 +57,7 @@ public:
     std::atomic<float> color { 0.0f };          // Analog: saw (0) -> square (1); FM: index
     std::atomic<float> colorEnv { 0.0f };       // added to Color at the attack, decaying
     std::atomic<float> ratio { 1.0f };          // FM modulator ratio
-    std::atomic<float> cutoffHz { 3000.0f };
+    std::atomic<float> cutoffHz { 3000.0f };    // for a C4 - follows the note (key tracking)
     std::atomic<float> resonance { 0.2f };
     std::atomic<float> filterEnv { 1000.0f };   // Hz added to Cutoff at the attack, decaying
     std::atomic<float> attackMs { 50.0f };
@@ -87,7 +87,10 @@ private:
     double colorAmt = 0.0, colorEnvAmt = 0.0, ratioAmt = 1.0, cutoffAmt = 3000.0, resAmt = 0.2, filterEnvAmt = 1000.0;
     double vibratoCentsAmt = 0.0, vibratoHzAmt = 5.0, driveAmt = 0.1, triggerGain = 1.0;
     int engineSnapshot = 0;
-    double svf1Low = 0.0, svf1Band = 0.0, svf2Low = 0.0, svf2Band = 0.0;
+    // two cascaded TPT (Zavalishin) state-variable lowpasses: stable at any
+    // cutoff, unlike the Chamberlin SVF used elsewhere, which oscillates
+    // at Nyquist once key tracking pushes the cutoff high (found by test)
+    double ic1a = 0.0, ic2a = 0.0, ic1b = 0.0, ic2b = 0.0;
     SampleVoice sampleVoice;
     const Sample* playingZone = nullptr;
     std::vector<double> scratch;

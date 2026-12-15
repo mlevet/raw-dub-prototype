@@ -40,6 +40,7 @@
 #include "../Source/SnareSynth.h"
 #include "../Source/HiHatSynth.h"
 #include "../Source/PercSynth.h"
+#include "../Source/LeadSynth.h"
 #include "../Source/InstrumentPreset.h"
 #include "../Source/DubDelay.h"
 
@@ -89,6 +90,7 @@ int main (int argc, char* argv[])
     SnareSynth snare;
     HiHatSynth hihat;
     PercSynth perc;
+    LeadSynth lead;
 
     std::map<juce::String, Instrument> instruments;
 
@@ -165,6 +167,21 @@ int main (int argc, char* argv[])
                             [&] (int) { perc.trigger(); },
                             [&] (float* o, int n) { perc.renderAdd (o, n); } };
 
+    {
+        ParamMap leadParams { { "engine", setter (lead.engine) }, { "legato", setter (lead.legato) }, { "volume", setter (lead.volume) } };
+        const std::pair<const char*, LeadParamID> names[] = {
+            { "tune", LeadParamID::Tune }, { "color", LeadParamID::Color }, { "colorEnv", LeadParamID::ColorEnv },
+            { "ratio", LeadParamID::Ratio }, { "cutoff", LeadParamID::Cutoff }, { "resonance", LeadParamID::Resonance },
+            { "filterEnv", LeadParamID::FilterEnv }, { "attack", LeadParamID::Attack }, { "length", LeadParamID::Length },
+            { "release", LeadParamID::Release }, { "glide", LeadParamID::Glide }, { "vibratoDepth", LeadParamID::VibratoDepth },
+            { "vibratoRate", LeadParamID::VibratoRate }, { "drive", LeadParamID::Drive } };
+        for (const auto& [name, id] : names)
+            leadParams[name] = setter (*lead.getParam (id));
+        instruments["lead"] = { leadParams, "x...x.x...x.x...",
+                                [&] (int st) { lead.trigger (st); },
+                                [&] (float* o, int n) { lead.renderAdd (o, n); } };
+    }
+
     if (argc < 3 || instruments.count (argv[1]) == 0)
     {
         printUsage (instruments);
@@ -202,6 +219,15 @@ int main (int argc, char* argv[])
         {
             auto path = next();
             auto file = juce::File::getCurrentWorkingDirectory().getChildFile (path);
+            if (juce::String (argv[1]) == "lead")
+            {
+                if (! lead.sample.load (samples, file))
+                {
+                    std::cerr << "Can't load sample: " << lead.sample.error << "\n";
+                    return 1;
+                }
+                continue;
+            }
             if (juce::String (argv[1]) == "skank")
             {
                 if (! skank.sample.load (samples, file))
@@ -222,13 +248,13 @@ int main (int argc, char* argv[])
         {
             auto name = next();
             bool isKick = juce::String (argv[1]) == "kick", isBass = juce::String (argv[1]) == "bass", isSkank = juce::String (argv[1]) == "skank",
-                 isSnare = juce::String (argv[1]) == "snare";
-            const auto& presets = isKick ? kickPresets() : (isSkank ? skankPresets() : (isSnare ? snarePresets() : bassPresets()));
+                 isSnare = juce::String (argv[1]) == "snare", isLead = juce::String (argv[1]) == "lead";
+            const auto& presets = isKick ? kickPresets() : (isSkank ? skankPresets() : (isSnare ? snarePresets() : (isLead ? leadPresets() : bassPresets())));
             const InstrumentPreset* found = nullptr;
             for (const auto& preset : presets)
                 if (name.equalsIgnoreCase (preset.name))
                     found = &preset;
-            if ((! isKick && ! isBass && ! isSkank && ! isSnare) || found == nullptr)
+            if ((! isKick && ! isBass && ! isSkank && ! isSnare && ! isLead) || found == nullptr)
             {
                 std::cerr << "Unknown preset (kick / bass / skank only; this instrument's:";
                 for (const auto& preset : presets)
@@ -242,6 +268,8 @@ int main (int argc, char* argv[])
                 applyPreset (skank, *found);
             else if (isSnare)
                 applyPreset (snare, *found);
+            else if (isLead)
+                applyPreset (lead, *found);
             else
                 applyPreset (bass, *found);
         }
@@ -288,6 +316,7 @@ int main (int argc, char* argv[])
     snare.prepare (sampleRate);
     hihat.prepare (sampleRate);
     perc.prepare (sampleRate);
+    lead.prepare (sampleRate);
 
     // same step length as AudioEngine::samplesPerStep (16th notes),
     // accumulated in double so long renders don't drift

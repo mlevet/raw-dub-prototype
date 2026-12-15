@@ -396,6 +396,22 @@ const std::pair<const char*, PercParamID> percParamKeys[] = {
     { "cutoff", PercParamID::Cutoff }, { "delaySend", PercParamID::DelaySend },
 };
 
+juce::var leadBankToVar (AudioEngine& engine)
+{
+    juce::Array<juce::var> arr;
+    for (auto& p : engine.leadBank)
+        arr.add (patternToVar (p));
+    return arr;
+}
+
+const std::pair<const char*, LeadParamID> leadParamKeys[] = {
+    { "tune", LeadParamID::Tune },           { "color", LeadParamID::Color },       { "colorEnv", LeadParamID::ColorEnv },
+    { "ratio", LeadParamID::Ratio },         { "cutoff", LeadParamID::Cutoff },     { "resonance", LeadParamID::Resonance },
+    { "filterEnv", LeadParamID::FilterEnv }, { "attack", LeadParamID::Attack },     { "length", LeadParamID::Length },
+    { "release", LeadParamID::Release },     { "glide", LeadParamID::Glide },       { "vibratoDepth", LeadParamID::VibratoDepth },
+    { "vibratoRate", LeadParamID::VibratoRate }, { "drive", LeadParamID::Drive },   { "delaySend", LeadParamID::DelaySend },
+};
+
 juce::var skankBankToVar (AudioEngine& engine)
 {
     juce::Array<juce::var> arr;
@@ -566,6 +582,20 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     percObj->setProperty ("patternBank", percBankToVar (engine));
     root->setProperty ("perc", juce::var (percObj));
 
+    auto* leadParams = new juce::DynamicObject();
+    for (const auto& [key, id] : leadParamKeys)
+        leadParams->setProperty (key, (double) engine.lead.getParam (id)->load());
+    leadParams->setProperty ("engine", engine.lead.engine.load());
+    leadParams->setProperty ("legato", engine.lead.legato.load());
+    leadParams->setProperty ("volume", (double) engine.lead.volume.load());
+    leadParams->setProperty ("muted", engine.lead.muted.load());
+    auto* leadObj = new juce::DynamicObject();
+    leadObj->setProperty ("params", juce::var (leadParams));
+    saveSampleRef (leadObj, engine.lead.sample.path, file);
+    leadObj->setProperty ("currentPatternIndex", engine.getCurrentLeadPatternIndex());
+    leadObj->setProperty ("patternBank", leadBankToVar (engine));
+    root->setProperty ("lead", juce::var (leadObj));
+
     // Global Patterns - see project_raw_dub_song_architecture memory.
     // No musical data, just five saved indices per slot, plus optional
     // section-level voicing overrides (see AudioEngine::OverrideSlots -
@@ -591,6 +621,7 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
             obj->setProperty ("snare", gp.snareIndex);
             obj->setProperty ("hihat", gp.hihatIndex);
             obj->setProperty ("perc", gp.percIndex);
+            obj->setProperty ("lead", gp.leadIndex);
         }
         obj->setProperty ("bassOverrides", overrideMapToVar (gp.bassOverrides));
         obj->setProperty ("kickOverrides", overrideMapToVar (gp.kickOverrides));
@@ -598,6 +629,7 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
         obj->setProperty ("snareOverrides", overrideMapToVar (gp.snareOverrides));
         obj->setProperty ("hihatOverrides", overrideMapToVar (gp.hihatOverrides));
         obj->setProperty ("percOverrides", overrideMapToVar (gp.percOverrides));
+        obj->setProperty ("leadOverrides", overrideMapToVar (gp.leadOverrides));
         obj->setProperty ("delayOverrides", overrideMapToVar (gp.delayOverrides));
         globalPatternsArr.add (juce::var (obj));
     }
@@ -866,6 +898,38 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         }
     }
 
+    // Lead (Phase 7) - absent = saved before it existed: an empty, default Lead
+    auto leadVar = rootVar.getProperty ("lead", juce::var());
+    engine.lead.resetToDefaults();
+    for (auto& pattern : engine.leadBank)
+    {
+        pattern.clearAll();
+        pattern.setActiveLength (numSteps);
+    }
+    engine.setCurrentLeadPatternIndex (0);
+    if (leadVar.isObject())
+    {
+        auto p = leadVar.getProperty ("params", juce::var());
+        for (const auto& [key, id] : leadParamKeys)
+        {
+            auto* param = engine.lead.getParam (id);
+            param->store ((float) (double) p.getProperty (key, (double) param->load()));
+        }
+        engine.lead.engine.store (juce::jlimit (0, (int) LeadEngine::Count - 1, (int) p.getProperty ("engine", 0)));
+        engine.lead.legato.store ((bool) p.getProperty ("legato", true));
+        engine.lead.volume.store ((float) (double) p.getProperty ("volume", (double) engine.lead.volume.load()));
+        engine.lead.muted.store ((bool) p.getProperty ("muted", false));
+        if (auto sampleFile = sampleRefFile (leadVar, file); sampleFile != juce::File())
+            engine.lead.sample.load (engine.samples, sampleFile);
+
+        if (auto* bankArr = leadVar.getProperty ("patternBank", juce::var()).getArray())
+        {
+            for (int i = 0; i < AudioEngine::bankSize && i < bankArr->size(); ++i)
+                patternFromVar ((*bankArr)[i], engine.leadBank[(size_t) i]);
+            engine.setCurrentLeadPatternIndex ((int) leadVar.getProperty ("currentPatternIndex", 0));
+        }
+    }
+
     auto* globalPatternsArr = rootVar.getProperty ("globalPatterns", juce::var()).getArray();
     if (globalPatternsArr != nullptr)
     {
@@ -880,6 +944,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
             gp.snareIndex = (int) slotVar.getProperty ("snare", 0);
             gp.hihatIndex = (int) slotVar.getProperty ("hihat", 0);
             gp.percIndex = (int) slotVar.getProperty ("perc", 0);
+            gp.leadIndex = (int) slotVar.getProperty ("lead", 0);
             // absent entirely = legacy save from before overrides existed
             // (or before they covered this instrument) - empty map is
             // already correct (no overrides configured)
@@ -889,6 +954,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
             overrideMapFromVar (slotVar.getProperty ("snareOverrides", juce::var()), gp.snareOverrides);
             overrideMapFromVar (slotVar.getProperty ("hihatOverrides", juce::var()), gp.hihatOverrides);
             overrideMapFromVar (slotVar.getProperty ("percOverrides", juce::var()), gp.percOverrides);
+            overrideMapFromVar (slotVar.getProperty ("leadOverrides", juce::var()), gp.leadOverrides);
             overrideMapFromVar (slotVar.getProperty ("delayOverrides", juce::var()), gp.delayOverrides);
         }
     }

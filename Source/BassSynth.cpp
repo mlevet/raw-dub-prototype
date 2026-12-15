@@ -389,10 +389,14 @@ void BassSynth::renderAdd (float* out, int numSamples)
         double filtered = svfLow;
         if (eng == BassEngine::Analog)
         {
-            // second stage: 24 dB/oct overall, resonance from stage one only
+            // second stage: 24 dB/oct overall, resonance from stage one only.
+            // Its coefficient is capped: with this damping a Chamberlin SVF
+            // goes unstable above f ~ 0.586 (~4 kHz at 44.1k) - only
+            // reachable with high Cutoff on high notes (key tracking)
+            double f2 = juce::jmin (svfF, 0.55);
             double high2 = svfLow - svf2Low - analogStage2Damping * svf2Band;
-            svf2Band += svfF * high2;
-            svf2Low  += svfF * svf2Band;
+            svf2Band += f2 * high2;
+            svf2Low  += f2 * svf2Band;
             if (! std::isfinite (svf2Low) || ! std::isfinite (svf2Band))
                 svf2Low = svf2Band = 0.0;
             filtered = svf2Low;

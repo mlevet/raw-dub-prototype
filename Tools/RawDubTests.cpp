@@ -13,6 +13,7 @@
 #include "../Source/ProjectIO.h"
 #include "../Source/InstrumentPreset.h"
 #include "../Source/Sampler.h"
+#include "../Source/LeadSynth.h"
 
 #include <iostream>
 
@@ -397,6 +398,46 @@ void testPerc (const juce::File& file)
     expectNear ("perc makes sound, below clipping", peak > 0.05 && peak < 1.0 ? 1.0 : 0.0, 1.0);
 }
 
+void testLead (const juce::File& file)
+{
+    std::cout << "lead voice\n";
+    AudioEngine engine;
+    engine.leadPattern().toggle (2);
+    engine.leadPattern().setSemitoneOffset (2, 7);
+    applyPreset (engine.lead, leadPresets()[0]);
+    ProjectIO::save (engine, file);
+    AudioEngine loaded;
+    ProjectIO::load (loaded, file);
+    expectNear ("lead step + pitch round-trip", loaded.leadPattern().isOn (2) && loaded.leadPattern().getSemitoneOffset (2) == 7 ? 1 : 0, 1);
+    expectNear ("lead engine round-trips", loaded.lead.engine.load(), engine.lead.engine.load());
+
+    auto root = juce::JSON::parse (file);
+    root.getDynamicObject()->removeProperty ("lead");
+    file.replaceWithText (juce::JSON::toString (root));
+    ProjectIO::load (loaded, file);
+    expectNear ("legacy: lead pattern empty", loaded.leadPattern().isOn (2) ? 1 : 0, 0);
+
+    // legato with glide: the second note slides - no dip, and the pitch arrives
+    LeadSynth lead;
+    lead.prepare (44100.0);
+    applyPreset (lead, leadPresets()[2]); // Flute: FM, legato
+    lead.vibratoCents.store (0.0f);
+    lead.lengthMs.store (2000.0f);
+    lead.glideMs.store (60.0f);
+    std::vector<float> out (44100, 0.0f);
+    lead.trigger (0);
+    lead.renderAdd (out.data(), 11025);
+    lead.trigger (12);
+    lead.renderAdd (out.data() + 11025, 44100 - 11025);
+    expectNear ("legato: no dip at the note change", minLevel (out, 11025 - 441, 11025 + 1323) > 0.05 ? 1.0 : 0.0, 1.0);
+    int crossings = 0;
+    for (int i = 33075; i < 44100 - 1; ++i)
+        if (out[(size_t) i] < 0.0f && out[(size_t) i + 1] >= 0.0f)
+            ++crossings;
+    double hz = crossings / 0.25;
+    expectNear ("glide lands an octave up (784 Hz)", hz, 784.0, 20.0);
+}
+
 void testSampleInProject (const juce::File& projectFile)
 {
     std::cout << "sample reference in a project\n";
@@ -433,6 +474,7 @@ int main()
     testSkankEngines (temp.getFile());
     testModalSnare (temp.getFile());
     testPerc (temp.getFile());
+    testLead (temp.getFile());
     testSampler();
     testSampleInProject (temp.getFile());
 

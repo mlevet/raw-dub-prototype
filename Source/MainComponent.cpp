@@ -96,6 +96,7 @@ MainComponent::MainComponent()
                     skankViewPage = 0;
                     snareViewPage = 0;
                     percViewPage = 0;
+                    leadViewPage = 0;
                     hihatViewPage = 0;
                     engine.setCurrentGlobalPatternSlot (0);
                     tempoSlider.setValue (engine.getTempoBpm(), juce::dontSendNotification);
@@ -130,6 +131,7 @@ MainComponent::MainComponent()
                 skankViewPage = 0;
                 snareViewPage = 0;
                 percViewPage = 0;
+                leadViewPage = 0;
                 hihatViewPage = 0;
                 engine.setCurrentGlobalPatternSlot (0);
                 tempoSlider.setValue (engine.getTempoBpm(), juce::dontSendNotification);
@@ -166,6 +168,7 @@ MainComponent::MainComponent()
             skankViewPage = 0;
             snareViewPage = 0;
             percViewPage = 0;
+            leadViewPage = 0;
             hihatViewPage = 0;
             refreshBassPitchViewport (true);
             refreshSkankPitchViewport (true);
@@ -228,8 +231,8 @@ MainComponent::MainComponent()
     // --- Instrument tabs: only one instrument's section is shown at a
     // time, not all three stacked/scrolled ---
     {
-        const char* names[8] = { "Kick", "Bass", "Skank", "Snare", "Hi-Hat", "Delay", "Song", "Perc" };
-        for (int i = 0; i < 8; ++i)
+        const char* names[9] = { "Kick", "Bass", "Skank", "Snare", "Hi-Hat", "Delay", "Song", "Perc", "Lead" };
+        for (int i = 0; i < 9; ++i)
         {
             auto& btn = instrumentTabButtons[(size_t) i];
             btn.setButtonText (names[i]);
@@ -1349,6 +1352,172 @@ MainComponent::MainComponent()
         row.slider.onValueChange = [this] { engine.perc.volume.store ((float) percPlainRows[0].slider.getValue()); };
     }
 
+    // --- Lead (melody voice, Phase 7) ---
+    pageContent.addAndMakeVisible (leadTriggerButton);
+    leadTriggerButton.onClick = [this] { engine.requestManualLeadTrigger(); };
+
+    pageContent.addAndMakeVisible (leadClearButton);
+    leadClearButton.onClick = [this]
+    {
+        engine.leadPattern().clearAll();
+        refreshStepColours();
+    };
+
+    pageContent.addAndMakeVisible (leadMuteButton);
+    leadMuteButton.onClick = [this]
+    {
+        bool newMuted = ! engine.lead.muted.load();
+        engine.lead.muted.store (newMuted);
+        leadMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
+        leadMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
+    };
+
+    for (int s = 0; s < RawDub::numSteps; ++s)
+    {
+        auto& btn = leadStepButtons[(size_t) s];
+        btn.setHasPitch (true); // fixed +/-12 view, StepButton's default viewport
+        pageContent.addAndMakeVisible (btn);
+        btn.onToggle = [this, s]
+        {
+            engine.leadPattern().toggle (leadViewPage * RawDub::numSteps + s);
+            refreshStepColours();
+        };
+        btn.onPitchDrag = [this, s] (int offset, int)
+        {
+            engine.leadPattern().setSemitoneOffset (leadViewPage * RawDub::numSteps + s, juce::jlimit (-12, 12, offset));
+            refreshStepColours();
+        };
+        btn.onLevelDrag = [this, s] (RawDub::StepLevel lvl)
+        {
+            engine.leadPattern().setLevel (leadViewPage * RawDub::numSteps + s, lvl);
+        };
+    }
+
+    pageContent.addAndMakeVisible (leadLengthLabel);
+    for (int i = 0; i < 4; ++i)
+    {
+        auto& btn = leadLengthButtons[(size_t) i];
+        btn.setButtonText (juce::String (lengthOptions[i]));
+        pageContent.addAndMakeVisible (btn);
+        btn.onClick = [this, i] { setVoiceLength (engine.leadPattern(), lengthOptions[i], leadViewPage); };
+    }
+
+    for (int p = 0; p < maxPages; ++p)
+    {
+        auto& btn = leadPageButtons[(size_t) p];
+        btn.setButtonText (juce::String (p * RawDub::numSteps + 1) + "-" + juce::String ((p + 1) * RawDub::numSteps));
+        pageContent.addAndMakeVisible (btn);
+        btn.onClick = [this, p]
+        {
+            leadViewPage = p;
+            refreshStepColours();
+        };
+    }
+
+    pageContent.addAndMakeVisible (leadPatternBankLabel);
+    for (int i = 0; i < RawDub::AudioEngine::bankSize; ++i)
+    {
+        auto& btn = leadPatternBankButtons[(size_t) i];
+        btn.setButtonText (juce::String (i + 1));
+        pageContent.addAndMakeVisible (btn);
+        btn.onClick = [this, i]
+        {
+            engine.setCurrentLeadPatternIndex (i);
+            leadViewPage = 0;
+            refreshStepColours();
+            refreshPatternSharingIndicators();
+            resized();
+        };
+    }
+
+    pageContent.addAndMakeVisible (leadSharedLabel);
+    pageContent.addAndMakeVisible (leadMakeUniqueButton);
+    leadMakeUniqueButton.onClick = [this]
+    {
+        engine.makeLeadPatternUnique();
+        refreshPatternSharingIndicators();
+        refreshGlobalPatternButtons();
+    };
+
+    pageContent.addAndMakeVisible (leadCopyButton);
+    leadCopyButton.onClick = [this]
+    {
+        engine.copyCurrentLeadPattern();
+        refreshCopyPasteButtons();
+    };
+    pageContent.addAndMakeVisible (leadPasteButton);
+    leadPasteButton.onClick = [this]
+    {
+        engine.pasteToCurrentLeadPattern();
+        refreshStepColours();
+        for (auto& row : leadCurveRows)
+            refreshCurveRow (row);
+        resized();
+    };
+
+    pageContent.addAndMakeVisible (leadTitleLabel);
+    leadTitleLabel.setFont (juce::Font (20.0f, juce::Font::bold));
+
+    {
+        using RawDub::LeadParamID;
+        auto leadPattern = [this]() -> RawDub::StepPattern& { return engine.leadPattern(); };
+        auto leadOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].leadOverrides; };
+
+        // currentInstrumentTab 8 = Lead. Ranges must match resolveLeadVoicingOverrides.
+        struct LeadRowSpec { const char* name; LeadParamID id; double minV, maxV, step; };
+        const LeadRowSpec specs[] = {
+            { "Tune",       LeadParamID::Tune,         100.0, 1000.0,  0.5 },
+            { "Color",      LeadParamID::Color,        0.0,   1.0,     0.01 },
+            { "Color Env",  LeadParamID::ColorEnv,     0.0,   1.0,     0.01 },
+            { "Ratio",      LeadParamID::Ratio,        0.5,   8.0,     0.5 },
+            { "Cutoff",     LeadParamID::Cutoff,       100.0, 20000.0, 10.0 },
+            { "Resonance",  LeadParamID::Resonance,    0.0,   0.95,    0.01 },
+            { "Filter Env", LeadParamID::FilterEnv,    0.0,   8000.0,  10.0 },
+            { "Attack",     LeadParamID::Attack,       1.0,   500.0,   1.0 },
+            { "Length",     LeadParamID::Length,       10.0,  3000.0,  5.0 },
+            { "Release",    LeadParamID::Release,      5.0,   1000.0,  5.0 },
+            { "Glide",      LeadParamID::Glide,        0.0,   300.0,   1.0 },
+            { "Vibrato",    LeadParamID::VibratoDepth, 0.0,   100.0,   0.5 },
+            { "Vib Rate",   LeadParamID::VibratoRate,  0.5,   10.0,    0.1 },
+            { "Drive",      LeadParamID::Drive,        0.0,   1.0,     0.01 },
+            { "Delay Send", LeadParamID::DelaySend,    0.0,   1.0,     0.01 },
+        };
+        static_assert (std::size (specs) == std::tuple_size<decltype (leadCurveRows)>::value);
+        for (size_t i = 0; i < leadCurveRows.size(); ++i)
+            setupCurveableParam (leadCurveRows[i], specs[i].name, *engine.lead.getParam (specs[i].id),
+                                 specs[i].minV, specs[i].maxV, specs[i].step, (int) specs[i].id, 8, leadPattern, leadOverrides);
+
+        setupChoiceRow (leadEngineRow, "Engine", { "Analog", "FM", "Sampler" }, [this] (int i) { engine.lead.engine.store (i); refreshLeadEngine(); });
+        pageContent.addAndMakeVisible (leadLegatoButton);
+        leadLegatoButton.onClick = [this]
+        {
+            engine.lead.legato.store (! engine.lead.legato.load());
+            refreshLeadEngine();
+        };
+        juce::StringArray leadPresetNames;
+        for (const auto& preset : RawDub::leadPresets())
+            leadPresetNames.add (preset.name);
+        setupChoiceRow (leadPresetRow, "Preset", leadPresetNames, [this] (int i)
+        {
+            RawDub::applyPreset (engine.lead, RawDub::leadPresets()[(size_t) i]);
+            for (auto& row : leadCurveRows)
+                refreshOverrideControls (row);
+            refreshLeadEngine();
+        });
+        setupSampleRow (leadSampleRow, engine.lead.sample);
+
+        auto& row = leadPlainRows[0];
+        pageContent.addAndMakeVisible (row.label);
+        row.label.setText ("Volume", juce::dontSendNotification);
+        pageContent.addAndMakeVisible (row.slider);
+        row.slider.setSliderStyle (juce::Slider::LinearHorizontal);
+        row.slider.setScrollWheelEnabled (false);
+        row.slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 70, 22);
+        row.slider.setRange (0.0, 1.0, 0.01);
+        row.slider.setValue ((double) engine.lead.volume.load(), juce::dontSendNotification);
+        row.slider.onValueChange = [this] { engine.lead.volume.store ((float) leadPlainRows[0].slider.getValue()); };
+    }
+
     // --- Hi-Hat (closed) ---
     pageContent.addAndMakeVisible (hihatTriggerButton);
     hihatTriggerButton.onClick = [this] { engine.requestManualHiHatTrigger(); };
@@ -1743,6 +1912,23 @@ MainComponent::MainComponent()
     for (auto& btn : percPageButtons) percComponents.push_back (&btn);
     for (auto& btn : percPatternBankButtons) percComponents.push_back (&btn);
 
+    leadComponents = { &leadTriggerButton, &leadClearButton, &leadMuteButton, &leadTitleLabel, &leadLengthLabel, &leadPatternBankLabel,
+                        &leadSharedLabel, &leadMakeUniqueButton, &leadCopyButton, &leadPasteButton, &leadLegatoButton,
+                        &leadSampleRow.loadButton, &leadSampleRow.clearButton, &leadSampleRow.nameLabel };
+    for (auto& btn : leadStepButtons) leadComponents.push_back (&btn);
+    for (auto& row : leadCurveRows)
+    {
+        leadComponents.push_back (&row.label);
+        leadComponents.push_back (&row.slider);
+        leadComponents.push_back (&row.curveEditor);
+    }
+    for (auto& row : leadPlainRows) { leadComponents.push_back (&row.label); leadComponents.push_back (&row.slider); }
+    addChoiceRowComponents (leadEngineRow, leadComponents);
+    addChoiceRowComponents (leadPresetRow, leadComponents);
+    for (auto& btn : leadLengthButtons) leadComponents.push_back (&btn);
+    for (auto& btn : leadPageButtons) leadComponents.push_back (&btn);
+    for (auto& btn : leadPatternBankButtons) leadComponents.push_back (&btn);
+
     hihatComponents = { &hihatTriggerButton, &hihatClearButton, &hihatMuteButton, &hihatTitleLabel, &hihatLengthLabel, &hihatPatternBankLabel,
                          &hihatSharedLabel, &hihatMakeUniqueButton, &hihatCopyButton, &hihatPasteButton };
     for (auto& btn : hihatStepButtons) hihatComponents.push_back (&btn);
@@ -1813,11 +1999,12 @@ void MainComponent::switchInstrumentTab (int tab)
     for (auto* c : skankComponents) c->setVisible (tab == 2);
     for (auto* c : snareComponents) c->setVisible (tab == 3);
     for (auto* c : percComponents)  c->setVisible (tab == 7);
+    for (auto* c : leadComponents)  c->setVisible (tab == 8);
     for (auto* c : hihatComponents) c->setVisible (tab == 4);
     for (auto* c : delayComponents) c->setVisible (tab == 5);
     for (auto* c : songComponents)  c->setVisible (tab == 6);
 
-    for (int i = 0; i < 8; ++i)
+    for (int i = 0; i < 9; ++i)
     {
         bool isActive = (i == tab);
         instrumentTabButtons[(size_t) i].setColour (juce::TextButton::buttonColourId, isActive ? juce::Colours::black : juce::Colours::white);
@@ -1945,10 +2132,11 @@ void MainComponent::resized()
     area.removeFromTop (20);
 
     auto tabsRow = area.removeFromTop (32);
-    // display order: Perc (tab 7, added last) sits with the other drums
-    for (int tab : { 0, 1, 2, 3, 4, 7, 5, 6 })
+    // display order: instruments grouped (Lead = tab 8 after Skank, Perc =
+    // tab 7 with the drums), then Delay and Song - indices are historical
+    for (int tab : { 0, 1, 2, 8, 3, 4, 7, 5, 6 })
     {
-        instrumentTabButtons[(size_t) tab].setBounds (tabsRow.removeFromLeft (94));
+        instrumentTabButtons[(size_t) tab].setBounds (tabsRow.removeFromLeft (84));
         tabsRow.removeFromLeft (6);
     }
 
@@ -1987,6 +2175,8 @@ void MainComponent::resized()
         usedHeight = layoutHiHatSection (contentArea);
     else if (currentInstrumentTab == 7)
         usedHeight = layoutPercSection (contentArea);
+    else if (currentInstrumentTab == 8)
+        usedHeight = layoutLeadSection (contentArea);
     else if (currentInstrumentTab == 5)
         usedHeight = layoutDelaySection (contentArea);
     else
@@ -2408,6 +2598,94 @@ int MainComponent::layoutSkankSection (juce::Rectangle<int> area)
     return area.getY();
 }
 
+int MainComponent::layoutLeadSection (juce::Rectangle<int> area)
+{
+    auto leadHeader = area.removeFromTop (28);
+    leadTitleLabel.setBounds (leadHeader.removeFromLeft (200));
+    leadTriggerButton.setBounds (leadHeader.removeFromLeft (90));
+    leadHeader.removeFromLeft (6);
+    leadClearButton.setBounds (leadHeader.removeFromLeft (70));
+    leadHeader.removeFromLeft (6);
+    leadMuteButton.setBounds (leadHeader.removeFromLeft (70));
+
+    area.removeFromTop (8);
+
+    auto leadLengthRow = area.removeFromTop (28);
+    leadLengthLabel.setBounds (leadLengthRow.removeFromLeft (60));
+    for (auto& btn : leadLengthButtons)
+    {
+        btn.setBounds (leadLengthRow.removeFromLeft (44));
+        leadLengthRow.removeFromLeft (6);
+    }
+    leadLengthRow.removeFromLeft (20);
+    int leadNumPages = (engine.leadPattern().getActiveLength() + RawDub::numSteps - 1) / RawDub::numSteps;
+    for (int p = 0; p < maxPages; ++p)
+    {
+        leadPageButtons[(size_t) p].setVisible (p < leadNumPages && leadNumPages > 1);
+        leadPageButtons[(size_t) p].setBounds (leadLengthRow.removeFromLeft (64));
+        leadLengthRow.removeFromLeft (6);
+    }
+
+    area.removeFromTop (8);
+
+    auto leadPatternBankRow = area.removeFromTop (28);
+    leadPatternBankLabel.setBounds (leadPatternBankRow.removeFromLeft (50));
+    for (auto& btn : leadPatternBankButtons)
+    {
+        btn.setBounds (leadPatternBankRow.removeFromLeft (22));
+        leadPatternBankRow.removeFromLeft (2);
+    }
+    leadPatternBankRow.removeFromLeft (8);
+    leadSharedLabel.setBounds (leadPatternBankRow.removeFromLeft (130));
+    leadMakeUniqueButton.setBounds (leadPatternBankRow.removeFromLeft (90));
+    leadPatternBankRow.removeFromLeft (8);
+    leadCopyButton.setBounds (leadPatternBankRow.removeFromLeft (60));
+    leadPatternBankRow.removeFromLeft (6);
+    leadPasteButton.setBounds (leadPatternBankRow.removeFromLeft (60));
+
+    area.removeFromTop (8);
+
+    // taller than the drums' rows, like Bass: room to read a melody's contour
+    auto leadStepRow = area.removeFromTop (160);
+    layoutStepRow (leadStepRow, leadStepButtons, engine.leadPattern().getActiveLength(), leadViewPage);
+
+    area.removeFromTop (10);
+    auto engineArea = area.removeFromTop (28);
+    layoutChoiceRow (leadEngineRow, engineArea.removeFromLeft (60 + 3 * 76));
+    engineArea.removeFromLeft (14);
+    leadLegatoButton.setBounds (engineArea.removeFromLeft (80));
+    area.removeFromTop (8);
+    layoutChoiceRow (leadPresetRow, area.removeFromTop (28), 80);
+    area.removeFromTop (8);
+
+    bool sampler = engine.lead.engine.load() == (int) RawDub::LeadEngine::Sampler;
+    for (juce::Component* c : { (juce::Component*) &leadSampleRow.loadButton, (juce::Component*) &leadSampleRow.clearButton, (juce::Component*) &leadSampleRow.nameLabel })
+        c->setVisible (sampler && currentInstrumentTab == 8);
+    if (sampler)
+    {
+        layoutSampleRow (leadSampleRow, area.removeFromTop (28));
+        area.removeFromTop (8);
+    }
+
+    for (auto& row : leadCurveRows)
+    {
+        row.label.setVisible (! row.hidden && currentInstrumentTab == 8);
+        row.slider.setVisible (! row.hidden && currentInstrumentTab == 8);
+        if (! row.hidden)
+            layoutCurveRowInto (row, area);
+    }
+
+    for (auto& row : leadPlainRows)
+    {
+        auto rowArea = area.removeFromTop (36);
+        row.label.setBounds (rowArea.removeFromLeft (90));
+        row.slider.setBounds (rowArea);
+        area.removeFromTop (8);
+    }
+
+    return area.getY();
+}
+
 int MainComponent::layoutPercSection (juce::Rectangle<int> area)
 {
     auto percHeader = area.removeFromTop (28);
@@ -2761,11 +3039,12 @@ void MainComponent::timerCallback()
     int snareStep = engine.isPlaying() ? engine.getCurrentSnareStep() : -1;
     int hihatStep = engine.isPlaying() ? engine.getCurrentHiHatStep() : -1;
     int percStep = engine.isPlaying() ? engine.getCurrentPercStep() : -1;
+    int leadStep = engine.isPlaying() ? engine.getCurrentLeadStep() : -1;
     int delayStep = engine.isPlaying() ? engine.getCurrentDelayStep() : -1;
 
     if (kickStep != kickPlayheadStep || bassStep != bassPlayheadStep || skankStep != skankPlayheadStep
         || snareStep != snarePlayheadStep || hihatStep != hihatPlayheadStep || delayStep != delayPlayheadStep
-        || percStep != percPlayheadStep)
+        || percStep != percPlayheadStep || leadStep != leadPlayheadStep)
     {
         kickPlayheadStep = kickStep;
         bassPlayheadStep = bassStep;
@@ -2773,6 +3052,7 @@ void MainComponent::timerCallback()
         snarePlayheadStep = snareStep;
         hihatPlayheadStep = hihatStep;
         percPlayheadStep = percStep;
+        leadPlayheadStep = leadStep;
         delayPlayheadStep = delayStep;
         refreshStepColours();
     }
@@ -2911,6 +3191,22 @@ void MainComponent::refreshStepColours()
     for (auto& row : percCurveRows)
         row.curveEditor.setPlayheadStep (percPlayheadStep);
 
+    int leadLength = engine.leadPattern().getActiveLength();
+    for (int s = 0; s < RawDub::numSteps; ++s)
+    {
+        int leadIndex = leadViewPage * RawDub::numSteps + s;
+        if (leadIndex >= leadLength)
+            continue;
+
+        auto& leadBtn = leadStepButtons[(size_t) s];
+        leadBtn.setOn (engine.leadPattern().isOn (leadIndex));
+        leadBtn.setSemitoneOffset (engine.leadPattern().getSemitoneOffset (leadIndex));
+        leadBtn.setLevel (engine.leadPattern().getLevel (leadIndex));
+        leadBtn.setPlayhead (leadIndex == leadPlayheadStep);
+    }
+    for (auto& row : leadCurveRows)
+        row.curveEditor.setPlayheadStep (leadPlayheadStep);
+
     for (auto& row : kickCurveRows)
         row.curveEditor.setPlayheadStep (kickPlayheadStep);
     for (auto& row : bassCurveRows)
@@ -2952,6 +3248,7 @@ void MainComponent::refreshStepColours()
     refreshPageButtons (snarePageButtons, snareViewPage, snarePlayheadStep);
     refreshPageButtons (hihatPageButtons, hihatViewPage, hihatPlayheadStep);
     refreshPageButtons (percPageButtons, percViewPage, percPlayheadStep);
+    refreshPageButtons (leadPageButtons, leadViewPage, leadPlayheadStep);
 
     // length buttons: black = the length currently active for that voice -
     // same convention as page buttons, so you can tell each voice's
@@ -2972,6 +3269,7 @@ void MainComponent::refreshStepColours()
     refreshLengthButtons (snareLengthButtons, engine.snarePattern().getActiveLength());
     refreshLengthButtons (hihatLengthButtons, engine.hihatPattern().getActiveLength());
     refreshLengthButtons (percLengthButtons, engine.percPattern().getActiveLength());
+    refreshLengthButtons (leadLengthButtons, engine.leadPattern().getActiveLength());
     refreshLengthButtons (delayLengthButtons, engine.delayPattern.getActiveLength());
 
     // pattern bank buttons: black = the pattern slot currently selected
@@ -2992,6 +3290,7 @@ void MainComponent::refreshStepColours()
     refreshBankButtons (snarePatternBankButtons, engine.getCurrentSnarePatternIndex());
     refreshBankButtons (hihatPatternBankButtons, engine.getCurrentHiHatPatternIndex());
     refreshBankButtons (percPatternBankButtons, engine.getCurrentPercPatternIndex());
+    refreshBankButtons (leadPatternBankButtons, engine.getCurrentLeadPatternIndex());
 
     refreshGlobalPatternButtons();
 }
@@ -3068,6 +3367,10 @@ void MainComponent::refreshParamSlidersFromEngine()
     refreshMuteButton (percMuteButton, engine.perc.muted.load());
     refreshLayerPanel (percLayerPanel);
     refreshPercModes();
+    leadPlainRows[0].slider.setValue ((double) engine.lead.volume.load(), juce::dontSendNotification);
+    refreshMuteButton (leadMuteButton, engine.lead.muted.load());
+    refreshSampleRow (leadSampleRow);
+    refreshLeadEngine();
 
     hihatPlainRows[0].slider.setValue ((double) engine.hihat.volume.load(), juce::dontSendNotification);
     refreshMuteButton (hihatMuteButton, engine.hihat.muted.load());
@@ -3323,6 +3626,26 @@ void MainComponent::setChoiceRowVisible (ChoiceRow& row, bool visible)
     row.label.setVisible (visible);
     for (auto& button : row.buttons)
         button->setVisible (visible);
+}
+
+void MainComponent::refreshLeadEngine()
+{
+    using RawDub::LeadEngine;
+    int current = engine.lead.engine.load();
+    refreshChoiceRow (leadEngineRow, current);
+    refreshChoiceRow (leadPresetRow, -1);
+    bool legato = engine.lead.legato.load();
+    leadLegatoButton.setColour (juce::TextButton::buttonColourId, legato ? juce::Colours::black : juce::Colours::white);
+    leadLegatoButton.setColour (juce::TextButton::textColourOffId, legato ? juce::Colours::white : juce::Colours::black);
+
+    bool sampler = current == (int) LeadEngine::Sampler;
+    leadCurveRows[1].hidden = sampler;                      // Color
+    leadCurveRows[2].hidden = sampler;                      // Color Env
+    leadCurveRows[3].hidden = current != (int) LeadEngine::FM; // Ratio
+    resized();
+    for (auto& row : leadCurveRows)
+        refreshCurveRow (row);
+    refreshSampleRow (leadSampleRow);
 }
 
 void MainComponent::refreshPercModes()
@@ -3754,6 +4077,13 @@ void MainComponent::refreshPatternSharingIndicators()
     percMakeUniqueButton.setVisible (percShared);
     if (percShared)
         percSharedLabel.setText (formatSharedWith (percRefs), juce::dontSendNotification);
+
+    auto leadRefs = engine.globalPatternsReferencingLead (engine.getCurrentLeadPatternIndex());
+    bool leadShared = currentInstrumentTab == 8 && leadRefs.size() > 1;
+    leadSharedLabel.setVisible (leadShared);
+    leadMakeUniqueButton.setVisible (leadShared);
+    if (leadShared)
+        leadSharedLabel.setText (formatSharedWith (leadRefs), juce::dontSendNotification);
 }
 
 void MainComponent::refreshCopyPasteButtons()
@@ -3764,6 +4094,7 @@ void MainComponent::refreshCopyPasteButtons()
     snarePasteButton.setEnabled (engine.hasSnareClipboard());
     hihatPasteButton.setEnabled (engine.hasHiHatClipboard());
     percPasteButton.setEnabled (engine.hasPercClipboard());
+    leadPasteButton.setEnabled (engine.hasLeadClipboard());
 }
 
 // Full sync: row visibility/values from engine.song, plus which row (if

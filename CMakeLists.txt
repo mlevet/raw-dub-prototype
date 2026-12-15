@@ -128,3 +128,36 @@ target_link_libraries(RawDubTests PRIVATE
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags
 )
+
+# Writes the starter project demos/Steppers149.json - see Tools/RawDubDemo.cpp.
+juce_add_console_app(RawDubDemo
+    PRODUCT_NAME "RawDubDemo"
+)
+
+juce_generate_juce_header(RawDubDemo)
+
+target_sources(RawDubDemo PRIVATE
+    Tools/RawDubDemo.cpp
+    Source/AudioEngine.cpp
+    Source/ProjectIO.cpp
+    Source/KickSynth.cpp
+    Source/BassSynth.cpp
+    Source/SkankSynth.cpp
+    Source/SnareSynth.cpp
+    Source/HiHatSynth.cpp
+    Source/DubDelay.cpp
+    Source/Sampler.cpp
+    Source/PercSynth.cpp
+    Source/LeadSynth.cpp
+)
+
+target_compile_definitions(RawDubDemo PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+)
+
+target_link_libraries(RawDubDemo PRIVATE
+    juce::juce_audio_formats
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_warning_flags
+)

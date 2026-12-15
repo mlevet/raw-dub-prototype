@@ -306,7 +306,7 @@ Outcome so far (2026-12-14):
   ~1.74 kHz), Rim, Clave, Bongo, Cowbell. Tabs narrowed to fit eight.
 
 
-PHASE 7 - LEAD + HORNS (NEW INSTRUMENTS)            (in progress: DSP only)
+PHASE 7 - LEAD + HORNS (NEW INSTRUMENTS)                          (done)
 -----------------------------------------------------------------------
 - Lead: mono, picks Analog (CS01-like: vibrato, portamento - TNT's lead
   has no vibrato, so 0 by default), FM, PD or Sampler (synth flute,
@@ -317,12 +317,29 @@ PHASE 7 - LEAD + HORNS (NEW INSTRUMENTS)            (in progress: DSP only)
 - Note entry reuses Bass's per-step pitch editing, in line with
   MELODIC_EDITOR_DESIGN.txt (which already plans a Lead).
 - The heaviest phase on the UI side.
-Status (2026-12-14): Source/LeadSynth.h/.cpp written and compiling
-  (Analog / FM / Sampler engines, legato, glide, delayed vibrato,
-  LeadParamID) but NOT yet wired: still to do - AudioEngine plumbing
-  (bank, trigger, sends, Global Pattern), ProjectIO, Lead tab with
-  pitch steps (StepButton hasPitch, fixed +/-12 viewport), presets
-  (TNT, Jungle, Flute, Melodica, Horns) fitted with a fit_lead, tests.
+Outcome (2026-12-15):
+- LeadSynth (tab 8, shown after Skank): Analog / FM / Sampler engines,
+  Legato, Glide, delayed Vibrato, key-tracked Cutoff; pitch per step on
+  a fixed +/-12 view; full pattern bank / Global Pattern / save-load
+  plumbing (projects from before it load an empty default Lead).
+- Its filter is a TPT (Zavalishin) SVF: the Chamberlin SVF oscillated
+  at Nyquist once key tracking pushed the cutoff high (caught by the
+  glide test). Bass Analog's 2nd Chamberlin stage is now capped below
+  its instability bound (~4 kHz) - its presets render unchanged.
+- Presets fitted with fit_bass.py --instrument lead --offsets -7 0 7
+  (worst note counts): TNT 2.1 dB, Jungle 0.6 dB; Flute, Melodica,
+  Horns by design (horns: or real brass in the Sampler).
+- Tabs narrowed to fit nine.
+
+DEMO PROJECT
+-----------------------------------------------------------------------
+Tools/RawDubDemo.cpp writes demos/Steppers149.json (and, with --render,
+an offline mix of the song): ~149 BPM steppers, Babylon's transcribed
+bassline, C minor open skank on the offbeats, Ring snare on 2 & 4,
+TNT's Block, a lead phrase, dotted-quarter delay; Intro / Main / Lead /
+Dub sections in Song Mode, all factory presets. Measured: tempo ~148,
+65% of energy under 150 Hz (Babylon: 83%) - the 150-500 Hz band is
+still heavy (19% vs 7.5%); the next mixing target.
 Check: `lead` / `tone` harmonic rolloff ~0, -12, -17, -21 dB (TNT);
   Jungle Dub's near-sine lead (H2 ~-14 dB, G minor, G4-D5) as a second
   target; a high-resonance filter on the lead for its ringing peaks.
@@ -330,6 +347,7 @@ Check: `lead` / `tone` harmonic rolloff ~0, -12, -17, -21 dB (TNT);
 
 ORDER
 -----------------------------------------------------------------------
-0 Groundwork (done) -> 1 Kick (done) -> 2 Delay sync -> 3 Sampler +
-Machine stage -> 4 Bass engines -> 5 Skank engines -> 6 Percussion ->
-7 Lead + Horns
+All phases done (2026-12-15): 0 Groundwork -> 1 Kick -> 2 Delay sync ->
+3 Sampler + Machine stage -> 4 Bass engines -> 5 Skank engines ->
+6 Percussion -> 7 Lead + Horns. Next: listening passes, mix balance
+(see DEMO PROJECT), lead pitch scrolling if two octaves prove short.

@@ -21,6 +21,25 @@ Early prototype. Working through the project's own priority order:
 4. Snare, Hat, other percussion — not started.
 5. Pattern variations / arrangement — not started.
 
+## Sound engines (December 2026)
+
+Built against measured reference tracks - see `SOUND_PLAN.txt` (roadmap
+and outcomes) and `REFERENCE_MEASUREMENTS.txt` (the targets):
+
+- **Kick** in layers (body sweep, knock, click, asym) with presets fitted
+  to the references; **Snare** Classic or Modal (struck resonators:
+  Wood, Ring...); **Hi-Hat**; **Perc** (tuned blocks, rims, bongos...).
+  Every drum has a Sample layer (your own files, referenced by path) and a
+  Machine stage (bit depth, sample-rate crush).
+- **Bass** engines Classic / Analog / PD / FM with Legato, Glide, Drift.
+- **Skank** engines Classic / Sampler / FM piano / Organ, open voicing.
+- **Lead** (melody, horns) Analog / FM / Sampler, legato, vibrato.
+- **Delay** tempo-synced. **Presets** row on each instrument.
+- `demos/Steppers149.json`: a starter song to open (Open... in the app).
+- Tools: `RawDubRender` (offline instrument render), `RawDubTests`,
+  `RawDubDemo`, `Tools/analysis/` (measure + fit) - see
+  `Tools/analysis/README.md`.
+
 ## What's built
 
 - **Standalone JUCE app** (`AudioAppComponent`, not a plugin) with a single

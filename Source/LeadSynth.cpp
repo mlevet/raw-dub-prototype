@@ -9,6 +9,10 @@ constexpr double twoPi = 2.0 * juce::MathConstants<double>::pi;
 constexpr double envelopeDecaySeconds = 0.15;  // Filter Env / Color Env fall back over this
 constexpr double vibratoFadeSeconds = 0.25;    // vibrato fades in after the attack
 constexpr double outputTrim = 0.6;
+// Cutoff is the cutoff for a C4 and follows the note played (key
+// tracking), so a filter set close to the line's harmonics stays there
+// across a two-octave melody instead of choking its higher notes
+constexpr double cutoffReferenceHz = 261.626;
 }
 
 void LeadSynth::prepare (double newSampleRate)
@@ -118,7 +122,7 @@ void LeadSynth::trigger (int semitoneOffset, float levelGain, const LeadVoicingO
     if (! active)
     {
         phase = modPhase = vibPhase = 0.0;
-        svf1Low = svf1Band = svf2Low = svf2Band = 0.0;
+        ic1a = ic2a = ic1b = ic2b = 0.0;
     }
     glideFreq = freq;
     t = 0.0;
@@ -194,17 +198,25 @@ void LeadSynth::renderAdd (float* out, int numSamples)
             }
 
             // 24 dB lowpass (two SVF stages), cutoff + decaying Filter Env
-            double cutoff = juce::jlimit (40.0, sampleRate * 0.45, cutoffAmt + filterEnvAmt * envDecay);
-            double svfF = juce::jmin (2.0 * std::sin (juce::MathConstants<double>::pi * cutoff / sampleRate), 1.9);
-            double high1 = x - svf1Low - (1.0 - resAmt) * svf1Band;
-            svf1Band += svfF * high1;
-            svf1Low  += svfF * svf1Band;
-            double high2 = svf1Low - svf2Low - 1.414 * svf2Band;
-            svf2Band += svfF * high2;
-            svf2Low  += svfF * svf2Band;
-            if (! std::isfinite (svf2Low) || ! std::isfinite (svf1Low))
-                svf1Low = svf1Band = svf2Low = svf2Band = 0.0;
-            x = cutoffAmt >= 19999.0 && filterEnvAmt <= 0.0 ? x : svf2Low;
+            double cutoff = juce::jlimit (20.0, sampleRate * 0.45, cutoffAmt * glideFreq / cutoffReferenceHz + filterEnvAmt * envDecay);
+            double g = std::tan (juce::MathConstants<double>::pi * cutoff / sampleRate);
+            auto tptLowpass = [g] (double in, double damping, double& ic1, double& ic2)
+            {
+                double a1 = 1.0 / (1.0 + g * (g + damping)), a2 = g * a1, a3 = g * a2;
+                double v3 = in - ic2;
+                double v1 = a1 * ic1 + a2 * v3;
+                double v2 = ic2 + a2 * ic1 + a3 * v3;
+                ic1 = 2.0 * v1 - ic1;
+                ic2 = 2.0 * v2 - ic2;
+                return v2;
+            };
+            double low = tptLowpass (tptLowpass (x, 2.0 - 2.0 * resAmt, ic1a, ic2a), 1.414, ic1b, ic2b);
+            if (! std::isfinite (low))
+            {
+                ic1a = ic2a = ic1b = ic2b = 0.0;
+                low = 0.0;
+            }
+            x = cutoffAmt >= 19999.0 && filterEnvAmt <= 0.0 ? x : low;
 
             if (driveAmt > 0.0001)
             {
