@@ -247,6 +247,9 @@ void buildRoots (AudioEngine& engine)
     applyPreset (engine.lead, preset (leadPresets(), "Melodica"));
     engine.lead.tuneHz.store (261.63f);
     commonDelay (engine, 3, 0.3f, 1800.0f); // dotted 8th (592 ms at 76)
+    // at 76 BPM the throws are few and far apart: make each one loud
+    // (echo close to the dry hit) rather than long - same short Feedback
+    engine.delay.wet.store (0.75f);
     engine.perc.volume.store (0.3f);
     engine.hihat.volume.store (0.3f);
     engine.skank.volume.store (0.4f);
@@ -258,8 +261,9 @@ void buildRoots (AudioEngine& engine)
     // rockers variation: kick on 1 and 3
     hits (engine.kickBank[1], "X.......X.......");
     hits (engine.snareBank[0], "........X....... ........X....... ........X....... ........X.g.X.gX");
-    throws (engine.snareBank[0], (int) SnareParamID::DelaySend, { { 63, 0.8f } });
+    throws (engine.snareBank[0], (int) SnareParamID::DelaySend, { { 24, 0.6f }, { 56, 0.8f }, { 63, 1.0f } });
     hits (engine.snareBank[1], "........X.......");
+    throws (engine.snareBank[1], (int) SnareParamID::DelaySend, { { 8, 0.9f } });
     // roots hats: ghost, accent on the "&", ghosts leading into the next beat
     hits (engine.hihatBank[0], "g.X.g.Xgg.X.g.Xg");
     hits (engine.percBank[0], "......g.....g.x. ......g.....g.x. ......g.....g.x. ......g...g.g.xx");
@@ -272,7 +276,7 @@ void buildRoots (AudioEngine& engine)
     notes (engine.bassBank[1], { 0, R, R, R, 0, R, R, R, 0, R, R, R, 0, R, -5, R });
     // organ bubble: pairs on the offbeats, first of each pair ghosted
     hits (engine.skankBank[0].steps, "..gx..gx..gx..gx ..gx..gx..gx..gX");
-    throws (engine.skankBank[0].steps, (int) SkankParamID::DelaySend, { { 31, 0.6f } });
+    throws (engine.skankBank[0].steps, (int) SkankParamID::DelaySend, { { 15, 0.6f }, { 31, 0.9f } });
     hits (engine.skankBank[1].steps, "...x...........x ...........x....");
     throws (engine.skankBank[1].steps, (int) SkankParamID::DelaySend, { { 3, 0.8f }, { 15, 0.6f }, { 27, 0.9f } });
     minorChords (engine.skankBank[0]);
@@ -281,7 +285,7 @@ void buildRoots (AudioEngine& engine)
     notes (engine.leadBank[0], { 7, R, R, R, 10, R, 7, R, 3, R, R, R, 5, R, 3, R,
                                  0, R, R, R, R, R, R, R, 3, R, 5, R, 7, R, R, R },
            "X...x.x.x...x.x. x.......x.x.X...");
-    throws (engine.leadBank[0], (int) LeadParamID::DelaySend, { { 14, 0.6f }, { 28, 0.8f } });
+    throws (engine.leadBank[0], (int) LeadParamID::DelaySend, { { 6, 0.5f }, { 14, 0.8f }, { 28, 1.0f } });
 
     buildSections (engine, {
         { -1, 0, 0, -1, -1, -1, -1 },          // 1 Intro: bass roll + organ
