@@ -330,6 +330,18 @@ int main (int argc, char* argv[])
         // RAWDUB_DEMO_DRY=1: render with the delay bypassed (to measure what the delay adds)
         if (juce::SystemStats::getEnvironmentVariable ("RAWDUB_DEMO_DRY", {}) == "1")
             engine.delay.bypass.store (true);
+        // RAWDUB_DEMO_SOLO=kick|bass|skank|snare|hihat|perc|lead: mute the others
+        auto solo = juce::SystemStats::getEnvironmentVariable ("RAWDUB_DEMO_SOLO", {});
+        if (solo.isNotEmpty())
+        {
+            engine.kick.muted.store (solo != "kick");
+            engine.bass.muted.store (solo != "bass");
+            engine.skank.muted.store (solo != "skank");
+            engine.snare.muted.store (solo != "snare");
+            engine.hihat.muted.store (solo != "hihat");
+            engine.perc.muted.store (solo != "perc");
+            engine.lead.muted.store (solo != "lead");
+        }
         const double sampleRate = 44100.0;
         const int block = 512;
         const double seconds = argc >= 6 ? juce::String (argv[5]).getDoubleValue() : 60.0;
