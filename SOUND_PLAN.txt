@@ -331,15 +331,25 @@ Outcome (2026-12-15):
   Horns by design (horns: or real brass in the Sampler).
 - Tabs narrowed to fit nine.
 
-DEMO PROJECT
+DEMO PROJECTS
 -----------------------------------------------------------------------
-Tools/RawDubDemo.cpp writes demos/Steppers149.json (and, with --render,
-an offline mix of the song): ~149 BPM steppers, Babylon's transcribed
-bassline, C minor open skank on the offbeats, Ring snare on 2 & 4,
-TNT's Block, a lead phrase, dotted-quarter delay; Intro / Main / Lead /
-Dub sections in Song Mode, all factory presets. Measured: tempo ~148,
-65% of energy under 150 Hz (Babylon: 83%) - the 150-500 Hz band is
-still heavy (19% vs 7.5%); the next mixing target.
+Tools/RawDubDemo.cpp <steppers|roots|heavy> writes demos/*.json (and,
+with --render, an offline mix of the whole song):
+- Steppers149: Babylon's transcribed bassline, open C minor skank,
+  steppers kick with a bar-4 fill, 16th hats in dynamics, Ring snare
+  with ghosts, Block perc, flute lead; 6 sections, 9-part song.
+- Roots76: one-drop (kick + rim on 3) and a rockers variant, Solomon
+  legato roll on a C2 pedal, organ bubble, bongos, melodica.
+- Heavy66: B0 TNT bass in long notes + chromatic walk, rockers and
+  half-time kicks, ringing snare, horns, dub sections where everything
+  but the bass drops out.
+Delay is used as dub does: sends are one-hit "throws" drawn as Delay
+Send curves on the patterns, Feedback ~0.4 everywhere (decays), raised
+to 0.5-0.55 only by the dub sections' overrides. (The first steppers
+demo sent skank and lead continuously into 0.55-0.75 feedback: echoes
+piled up and never came back down - user feedback, 2026-12-15.)
+Renders stay within ~2 dB RMS over each song (no build-up).
+
 Check: `lead` / `tone` harmonic rolloff ~0, -12, -17, -21 dB (TNT);
   Jungle Dub's near-sine lead (H2 ~-14 dB, G minor, G4-D5) as a second
   target; a high-resonance filter on the lead for its ringing peaks.
