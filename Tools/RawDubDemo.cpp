@@ -109,6 +109,44 @@ void throws (StepPattern& pattern, int delaySendParamId, const std::vector<std::
     }
 }
 
+// Detuned retrigs: a curve that sits at `base` (in Hz, ms...) and ramps
+// from -> to over each listed step range, so a roll of repeated hits
+// climbs (or drops) in pitch - the sampler trick of 90s UK dub breaks.
+struct Ramp { int firstStep, lastStep; float from, to; };
+void ramps (StepPattern& pattern, int paramId, float lo, float hi, float base, const std::vector<Ramp>& rs)
+{
+    int length = pattern.getActiveLength();
+    auto norm = [lo, hi] (float v) { return juce::jlimit (0.0f, 1.0f, (v - lo) / (hi - lo)); };
+    auto position = [length] (int step) { return (float) step / (float) (length - 1); };
+    auto& curve = pattern.getOrCreateCurve (paramId, norm (base));
+    curve.setPointValue (0, norm (base));
+    curve.setPointValue (curve.getPointCount() - 1, norm (base));
+    auto inRamp = [&rs] (int step)
+    {
+        for (const auto& r : rs)
+            if (step >= r.firstStep && step <= r.lastStep)
+                return true;
+        return false;
+    };
+    for (const auto& r : rs)
+    {
+        if (r.firstStep > 1 && ! inRamp (r.firstStep - 1))
+            curve.insertPoint (position (r.firstStep - 1), norm (base));
+        if (r.firstStep == 0)
+            curve.setPointValue (0, norm (r.from));
+        else
+            curve.insertPoint (position (r.firstStep), norm (r.from));
+        if (r.lastStep >= length - 1)
+            curve.setPointValue (curve.getPointCount() - 1, norm (r.to));
+        else
+        {
+            curve.insertPoint (position (r.lastStep), norm (r.to));
+            if (r.lastStep + 1 < length - 1 && ! inRamp (r.lastStep + 1))
+                curve.insertPoint (position (r.lastStep + 1), norm (base));
+        }
+    }
+}
+
 void minorChords (SkankPatternSlot& slot)
 {
     for (int i = 0; i < StepPattern::maxLength; ++i)
@@ -271,6 +309,104 @@ void buildSteppersMachines (AudioEngine& engine)
     load (engine.perc.layers, "Yamaha RX-5/Yamaha RX-5/Rim 1.wav", 0.9f, 0.0f, 12.0f);
 }
 
+// ---------------------------------------------------------------- rockers96
+// UK dub, 1996: digital steppers at 142, A minor. The Babylon bass pushed
+// harder (longer notes, more drive) for weight; Horns lead playing stabs
+// and answers; a wild skank - full drive, high resonance, its filter
+// swept open and shut across each 4-bar phrase, doubled offbeats; breaks
+// where the riddim drops to drums alone and the snare and kick roll in
+// retriggered 16ths that climb in pitch.
+void buildRockers96 (AudioEngine& engine)
+{
+    engine.setTempoBpm (142.0);
+    applyPreset (engine.kick, preset (kickPresets(), "Babylon"));
+    applyPreset (engine.bass, preset (bassPresets(), "Babylon"));
+    engine.bass.tuneHz.store (55.0f);     // A1
+    engine.bass.decayMs.store (260.0f);   // longer than Babylon's 170: more weight per note
+    engine.bass.drive.store (0.35f);
+    applyPreset (engine.skank, preset (skankPresets(), "Babylon"));
+    engine.skank.tuneHz.store (220.0f);   // A minor
+    engine.skank.drive.store (1.0f);
+    engine.skank.resonance.store (0.78f);
+    engine.skank.decayMs.store (120.0f);
+    applyPreset (engine.snare, preset (snarePresets(), "Wood"));
+    applyPreset (engine.perc, preset (percPresets(), "Block"));
+    applyPreset (engine.lead, preset (leadPresets(), "Horns"));
+    engine.lead.tuneHz.store (220.0f);    // A3
+    commonDelay (engine, 5, 0.3f, 2000.0f); // dotted quarter
+    engine.perc.volume.store (0.3f);
+    engine.hihat.volume.store (0.35f);
+    engine.skank.volume.store (0.4f);
+    engine.snare.volume.store (0.5f);
+    engine.lead.volume.store (0.5f);
+
+    const float snareTune = engine.snare.tuneHz.load();
+
+    // kick: four to the floor; slot 1 = plain bar for the intro
+    hits (engine.kickBank[0], "X...x...x...x... X...x...x...x... X...x...x...x... X...x...x...x.x.");
+    hits (engine.kickBank[1], "X...x...x...x...");
+    // break kick: steppers that stop for the last snare roll (the kick is
+    // never the detuned one - the snare rolls carry the break)
+    hits (engine.kickBank[2], "X...x...x...x... X...x...x...x... X...x...x...x... X...x...........");
+
+    // snare: 2 and 4, ghosts, a short climbing roll ending each phrase
+    hits (engine.snareBank[0], "....X.......X... ....X......gX... ....X.......X... ....X.......XgXX");
+    ramps (engine.snareBank[0], (int) SnareParamID::Tune, 50.0f, 500.0f, snareTune, { { 60, 63, 300.0f, 480.0f } });
+    throws (engine.snareBank[0], (int) SnareParamID::DelaySend, { { 63, 0.8f } });
+    // break snare: two retrig rolls - one rising, the last falling then rising
+    hits (engine.snareBank[1], "....X.......X... ....X...XXXXXXXX ....X.......X... XXXXXXXXXXXXXXXX");
+    ramps (engine.snareBank[1], (int) SnareParamID::Tune, 50.0f, 500.0f, snareTune,
+           { { 24, 31, 220.0f, 480.0f }, { 48, 55, 460.0f, 180.0f }, { 56, 63, 200.0f, 500.0f } });
+    throws (engine.snareBank[1], (int) SnareParamID::DelaySend, { { 31, 0.7f }, { 63, 0.9f } });
+    // dub snare: beat 4 of bars 2 and 4, thrown
+    hits (engine.snareBank[2], "................ ............X... ................ ............X...");
+    throws (engine.snareBank[2], (int) SnareParamID::DelaySend, { { 28, 0.8f }, { 60, 0.9f } });
+
+    hits (engine.hihatBank[0], ".gXg.gXg.gXg.gXg .gXg.gXg.gXg.gXg .gXg.gXg.gXg.gXg .gXg.gXg.gXgXXXX");
+    hits (engine.hihatBank[1], "..X...X...X...X.");
+    hits (engine.percBank[0], "...g...x...g...x ...g...x...g..XX");
+
+    // bass A: root pushes, a climb to the fifth, the octave answer
+    notes (engine.bassBank[0], { 0, R, R, 0, R, R, 3, R, 5, R, R, 3, R, 0, R, R,
+                                 -2, R, R, -2, R, R, 0, R, 3, R, 5, R, 7, R, 5, R },
+           "X..x..x.X..x.x.. X..x..x.x.x.X.x.");
+    // bass B: from the fifth back down to the root through the flat seventh
+    notes (engine.bassBank[1], { 7, R, R, 7, R, R, 5, R, 3, R, R, 5, R, 3, R, R,
+                                 0, R, R, 0, R, R, -2, R, 0, R, R, R, -5, R, -2, R },
+           "X..x..x.x..x.x.. X..x..x.X...x.x.");
+
+    // wild skank: doubled offbeats, accents on the second, the filter swept
+    // open over bars 1-2, shut, then opened wider over bars 3-4
+    hits (engine.skankBank[0].steps, "..gX..gX..gX..gX ..gX..gX..gX..gX ..gX..gX..gX..gX ..gX..gX..gXgXgX");
+    ramps (engine.skankBank[0].steps, (int) SkankParamID::Cutoff, 200.0f, 20000.0f, 1200.0f,
+           { { 0, 30, 700.0f, 5000.0f }, { 32, 63, 900.0f, 9000.0f } });
+    throws (engine.skankBank[0].steps, (int) SkankParamID::DelaySend, { { 31, 0.6f }, { 63, 0.8f } });
+    hits (engine.skankBank[1].steps, "......X......... ..............X. ......X......... ..X.......X.....");
+    throws (engine.skankBank[1].steps, (int) SkankParamID::DelaySend, { { 6, 0.8f }, { 30, 0.8f }, { 50, 0.9f } });
+    minorChords (engine.skankBank[0]);
+    minorChords (engine.skankBank[1]);
+
+    // horns: stabs on the root, a rise to the seventh, the answer falls
+    notes (engine.leadBank[0], { 0, R, 0, R, 3, R, R, 5, R, R, 7, R, R, R, R, R,
+                                 10, R, R, 7, R, R, 5, R, 7, R, 3, R, 0, R, R, R },
+           "X.x.x..x..X..... X..x..x.x.x.X...");
+    throws (engine.leadBank[0], (int) LeadParamID::DelaySend, { { 10, 0.6f }, { 28, 0.8f } });
+    // horns B: the same idea an octave up, for the last riddim
+    notes (engine.leadBank[1], { 12, R, 12, R, 10, R, R, 7, R, R, 10, R, R, R, R, R,
+                                 15, R, R, 12, R, R, 10, R, 12, R, 7, R, R, R, R, R },
+           "X.x.x..x..X..... X..x..x.X.x.....");
+    throws (engine.leadBank[1], (int) LeadParamID::DelaySend, { { 10, 0.6f }, { 26, 0.9f } });
+
+    buildSections (engine, {
+        { 1, -1, 1, -1, 1, -1, -1 },            // 0 Intro: kick, hats, thrown skank
+        { 0, 0, 0, 0, 0, 0, -1 },               // 1 Riddim
+        { 0, 0, 0, 0, 0, 0, 0 },                // 2 Riddim + horns
+        { 2, -1, -1, 1, 0, 0, -1 },             // 3 Break: drums alone, retrig rolls
+        { 1, 0, 1, 2, -1, -1, -1, 0.42f },      // 4 Dub: kick, bass, throws
+        { 0, 1, 0, 0, 0, 0, 1 },                // 5 Riddim, bass B + horns up
+    }, { { 0, 1 }, { 1, 2 }, { 2, 2 }, { 3, 1 }, { 1, 1 }, { 4, 2 }, { 3, 1 }, { 5, 2 }, { 2, 1 }, { 3, 1 } });
+}
+
 // ---------------------------------------------------------------- roots
 void buildRoots (AudioEngine& engine)
 {
@@ -342,7 +478,7 @@ int main (int argc, char* argv[])
 {
     if (argc < 3)
     {
-        std::cout << "Usage: RawDubDemo <steppers|steppers-machines|roots> <out.json> [--render out.wav seconds]\n";
+        std::cout << "Usage: RawDubDemo <steppers|steppers-machines|roots|rockers96> <out.json> [--render out.wav seconds]\n";
         return 1;
     }
 
@@ -350,6 +486,7 @@ int main (int argc, char* argv[])
     juce::String style (argv[1]);
     if (style == "steppers")   buildSteppers (engine);
     else if (style == "roots") buildRoots (engine);
+    else if (style == "rockers96") buildRockers96 (engine);
     else if (style == "steppers-machines") buildSteppersMachines (engine);
     else
     {
@@ -360,7 +497,7 @@ int main (int argc, char* argv[])
     // per song, chosen with mix_report.py against the six reference tracks:
     // ~-12 LUFS like them, peak-to-loudness ~10-12 dB (untrimmed, the
     // demos sat at -7.5 LUFS with the soft clipper flattening the kicks)
-    trimMix (engine, style == "steppers" ? -5.0f : style == "steppers-machines" ? -4.0f : -2.0f);
+    trimMix (engine, style == "steppers" ? -5.0f : style == "steppers-machines" ? -4.0f : style == "rockers96" ? -5.0f : -2.0f);
 
     juce::File outFile = juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]);
     outFile.getParentDirectory().createDirectory();
