@@ -314,8 +314,8 @@ void buildSteppersMachines (AudioEngine& engine)
 // harder (longer notes, more drive) for weight; Horns lead playing stabs
 // and answers; a wild skank - full drive, high resonance, its filter
 // swept open and shut across each 4-bar phrase, doubled offbeats; breaks
-// where the riddim drops to drums alone and the snare and kick roll in
-// retriggered 16ths that climb in pitch.
+// where the riddim drops to drums alone: syncopated kick, 16th hats, synth
+// toms falling in pitch.
 void buildRockers96 (AudioEngine& engine)
 {
     engine.setTempoBpm (142.0);
@@ -330,41 +330,51 @@ void buildRockers96 (AudioEngine& engine)
     engine.skank.resonance.store (0.78f);
     engine.skank.decayMs.store (120.0f);
     applyPreset (engine.snare, preset (snarePresets(), "Wood"));
-    applyPreset (engine.perc, preset (percPresets(), "Block"));
+    applyPreset (engine.perc, preset (percPresets(), "Bongo")); // skin modes, tuned down into a synth tom
+    engine.perc.tuneHz.store (210.0f);
+    engine.perc.ringMs.store (180.0f);
+    engine.perc.crack.store (0.3f);
     applyPreset (engine.lead, preset (leadPresets(), "Horns"));
     engine.lead.tuneHz.store (220.0f);    // A3
     commonDelay (engine, 5, 0.3f, 2000.0f); // dotted quarter
-    engine.perc.volume.store (0.3f);
+    engine.perc.volume.store (0.5f);
     engine.hihat.volume.store (0.35f);
     engine.skank.volume.store (0.4f);
     engine.snare.volume.store (0.5f);
     engine.lead.volume.store (0.5f);
 
-    const float snareTune = engine.snare.tuneHz.load();
+    // Drums written bar by bar (no 4-bar loop of one bar): what the isolated
+    // drum stem of Nomadix's "What You Know You Don't Know" shows - 8th-note
+    // hats with pickups, every bar slightly different, whole bars dropped -
+    // plus UK digital dub's synth toms (Simmons-style) answering and filling,
+    // their pitch falling through each fill.
+    const float hatDecay = engine.hihat.decayMs.load();
 
-    // kick: four to the floor; slot 1 = plain bar for the intro
-    hits (engine.kickBank[0], "X...x...x...x... X...x...x...x... X...x...x...x... X...x...x...x.x.");
+    hits (engine.kickBank[0], "X...x...x...x... X...x...x...x.x. X...x...x...x... X...x...x.......");
     hits (engine.kickBank[1], "X...x...x...x...");
-    // break kick: steppers that stop for the last snare roll (the kick is
-    // never the detuned one - the snare rolls carry the break)
-    hits (engine.kickBank[2], "X...x...x...x... X...x...x...x... X...x...x...x... X...x...........");
+    // break: the kick leaves the floor - syncopated, pushing into each bar
+    hits (engine.kickBank[2], "X.....x...x..... X.....x...X...x. X.....x...x..... X..x..x...x.x.x.");
 
-    // snare: 2 and 4, ghosts, a short climbing roll ending each phrase
-    hits (engine.snareBank[0], "....X.......X... ....X......gX... ....X.......X... ....X.......XgXX");
-    ramps (engine.snareBank[0], (int) SnareParamID::Tune, 50.0f, 500.0f, snareTune, { { 60, 63, 300.0f, 480.0f } });
-    throws (engine.snareBank[0], (int) SnareParamID::DelaySend, { { 63, 0.8f } });
-    // break snare: two retrig rolls - one rising, the last falling then rising
-    hits (engine.snareBank[1], "....X.......X... ....X...XXXXXXXX ....X.......X... XXXXXXXXXXXXXXXX");
-    ramps (engine.snareBank[1], (int) SnareParamID::Tune, 50.0f, 500.0f, snareTune,
-           { { 24, 31, 220.0f, 480.0f }, { 48, 55, 460.0f, 180.0f }, { 56, 63, 200.0f, 500.0f } });
-    throws (engine.snareBank[1], (int) SnareParamID::DelaySend, { { 31, 0.7f }, { 63, 0.9f } });
-    // dub snare: beat 4 of bars 2 and 4, thrown
+    hits (engine.snareBank[0], "....X.......X... ....X..g....X.g. ....X.......X..g ....X...g.g.X...");
+    throws (engine.snareBank[0], (int) SnareParamID::DelaySend, { { 44, 0.7f } });
+    hits (engine.snareBank[1], "....X.......X... ......g.....X... ....X...g...X..g .g..X.......XgXg");
+    throws (engine.snareBank[1], (int) SnareParamID::DelaySend, { { 28, 0.8f } });
     hits (engine.snareBank[2], "................ ............X... ................ ............X...");
     throws (engine.snareBank[2], (int) SnareParamID::DelaySend, { { 28, 0.8f }, { 60, 0.9f } });
 
-    hits (engine.hihatBank[0], ".gXg.gXg.gXg.gXg .gXg.gXg.gXg.gXg .gXg.gXg.gXg.gXg .gXg.gXg.gXgXXXX");
+    // hats: 8ths, offbeats accented, ghost pickups; two open hats per phrase
+    hits (engine.hihatBank[0], "x.X.x.X.x.X.x.X. x.X.x.Xgx.X.x.Xg x.X.x.X.x.X.xgX. x.X.x.X.x.X.XgXg");
+    ramps (engine.hihatBank[0], (int) HiHatParamID::Decay, 20.0f, 400.0f, hatDecay, { { 14, 14, 260.0f, 260.0f }, { 46, 46, 260.0f, 260.0f } });
     hits (engine.hihatBank[1], "..X...X...X...X.");
-    hits (engine.percBank[0], "...g...x...g...x ...g...x...g..XX");
+    hits (engine.hihatBank[2], "XgxgXgxgXgxgXgxg Xgx.Xgx.XgxgX.xg XgxgXgxgXgxgXgxg Xgx.XgxgX.X.XXXX");
+
+    // toms: an answer in bar 2, a falling fill in bar 4 (where the kick stops)
+    hits (engine.percBank[0], "................ ..........X..x.. ................ ............XxXx");
+    ramps (engine.percBank[0], (int) PercParamID::Tune, 60.0f, 4000.0f, 210.0f, { { 60, 63, 260.0f, 120.0f } });
+    // break toms: call and response, then a long fall, thrown into the delay
+    hits (engine.percBank[1], "......X...x..... ............x.x. ......X...x..... ........XxXxXxXx");
+    ramps (engine.percBank[1], (int) PercParamID::Tune, 60.0f, 4000.0f, 210.0f, { { 28, 30, 240.0f, 170.0f }, { 56, 63, 320.0f, 100.0f } });
+    throws (engine.percBank[1], (int) PercParamID::DelaySend, { { 30, 0.7f }, { 63, 0.9f } });
 
     // bass A: root pushes, a climb to the fifth, the octave answer
     notes (engine.bassBank[0], { 0, R, R, 0, R, R, 3, R, 5, R, R, 3, R, 0, R, R,
@@ -401,7 +411,7 @@ void buildRockers96 (AudioEngine& engine)
         { 1, -1, 1, -1, 1, -1, -1 },            // 0 Intro: kick, hats, thrown skank
         { 0, 0, 0, 0, 0, 0, -1 },               // 1 Riddim
         { 0, 0, 0, 0, 0, 0, 0 },                // 2 Riddim + horns
-        { 2, -1, -1, 1, 0, 0, -1 },             // 3 Break: drums alone, retrig rolls
+        { 2, -1, -1, 1, 2, 1, -1 },             // 3 Break: drums alone, toms
         { 1, 0, 1, 2, -1, -1, -1, 0.42f },      // 4 Dub: kick, bass, throws
         { 0, 1, 0, 0, 0, 0, 1 },                // 5 Riddim, bass B + horns up
     }, { { 0, 1 }, { 1, 2 }, { 2, 2 }, { 3, 1 }, { 1, 1 }, { 4, 2 }, { 3, 1 }, { 5, 2 }, { 2, 1 }, { 3, 1 } });
