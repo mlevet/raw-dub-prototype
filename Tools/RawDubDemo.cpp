@@ -154,6 +154,20 @@ void buildSections (AudioEngine& engine, const std::vector<Section>& sections, c
     engine.recallGlobalPattern (song.front().first);
 }
 
+// Gain staging: every voice scaled together, so the sum reaches the
+// master's soft clipper with headroom and only the peaks get rounded -
+// RAWDUB_DEMO_TRIM_DB overrides the per-song value (for measuring).
+void trimMix (AudioEngine& engine, float dB)
+{
+    auto env = juce::SystemStats::getEnvironmentVariable ("RAWDUB_DEMO_TRIM_DB", {});
+    if (env.isNotEmpty())
+        dB = env.getFloatValue();
+    float gain = juce::Decibels::decibelsToGain (dB);
+    for (auto* volume : { &engine.kick.volume, &engine.bass.volume, &engine.skank.volume, &engine.snare.volume,
+                          &engine.hihat.volume, &engine.perc.volume, &engine.lead.volume })
+        volume->store (volume->load() * gain);
+}
+
 void commonDelay (AudioEngine& engine, int syncDivision, float feedback, float tone)
 {
     engine.delay.syncDivision.store (syncDivision);
@@ -342,6 +356,11 @@ int main (int argc, char* argv[])
         std::cerr << "Unknown style " << style << "\n";
         return 1;
     }
+
+    // per song, chosen with mix_report.py against the six reference tracks:
+    // ~-12 LUFS like them, peak-to-loudness ~10-12 dB (untrimmed, the
+    // demos sat at -7.5 LUFS with the soft clipper flattening the kicks)
+    trimMix (engine, style == "steppers" ? -5.0f : style == "steppers-machines" ? -4.0f : -2.0f);
 
     juce::File outFile = juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]);
     outFile.getParentDirectory().createDirectory();
