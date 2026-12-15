@@ -3,10 +3,10 @@
   "delay": {
     "timeMs": 350.0,
     "sync": 5,
-    "feedback": 0.379999995231628,
+    "feedback": 0.300000011920929,
     "toneHz": 2200.0,
     "drive": 0.200000002980232,
-    "wet": 0.449999988079071,
+    "wet": 0.349999994039536,
     "bypass": false
   },
   "delayPattern": {
@@ -24268,7 +24268,7 @@
       "delayOverrides": {
         "0": {
           "active": true,
-          "value": 0.5,
+          "value": 0.419999986886978,
           "hasCurve": false,
           "curve": [
             {
@@ -24309,7 +24309,7 @@
       "delayOverrides": {
         "0": {
           "active": true,
-          "value": 0.5,
+          "value": 0.419999986886978,
           "hasCurve": false,
           "curve": [
             {

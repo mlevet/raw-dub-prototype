@@ -14,8 +14,8 @@
 //
 // Writing notes: dub uses the delay as an instrument, not a blanket -
 // sends are "throws" (one hit sent, then cut) drawn as Delay Send curves
-// on the patterns, with a moderate Feedback that always decays; only the
-// dub sections push Feedback up, as a section override.
+// on the patterns, with a short Feedback (0.3: three or four audible
+// repeats); the dub sections only lift it to 0.42, as a section override.
 
 #include <JuceHeader.h>
 #include "../Source/AudioEngine.h"
@@ -160,7 +160,7 @@ void commonDelay (AudioEngine& engine, int syncDivision, float feedback, float t
     engine.delay.feedback.store (feedback); // decays - throws, not a wash
     engine.delay.toneHz.store (tone);
     engine.delay.drive.store (0.2f);
-    engine.delay.wet.store (0.45f);
+    engine.delay.wet.store (0.35f);
     // no blanket sends: every send is a throw curve on a pattern
     for (auto* send : { &engine.kick.delaySend, &engine.bass.delaySend, &engine.skank.delaySend, &engine.snare.delaySend,
                         &engine.hihat.delaySend, &engine.perc.delaySend, &engine.lead.delaySend })
@@ -180,7 +180,7 @@ void buildSteppers (AudioEngine& engine)
     applyPreset (engine.perc, preset (percPresets(), "Block"));
     applyPreset (engine.lead, preset (leadPresets(), "Flute"));
     engine.lead.tuneHz.store (392.0f);
-    commonDelay (engine, 5, 0.38f, 2200.0f); // dotted quarter
+    commonDelay (engine, 5, 0.3f, 2200.0f); // dotted quarter
     engine.perc.volume.store (0.35f);
     engine.hihat.volume.store (0.35f);
     engine.skank.volume.store (0.45f);
@@ -225,8 +225,8 @@ void buildSteppers (AudioEngine& engine)
         { 1, 0, -1, -1, 1, -1, -1 },            // 1 Intro: kick, bass, light hats
         { 0, 0, 0, 0, 0, 0, -1 },               // 2 Riddim
         { 0, 0, 0, 0, 0, 0, 0 },                // 3 Riddim + lead
-        { -1, 0, 1, -1, -1, -1, -1, 0.5f },     // 4 Drop: bass + thrown skank
-        { 1, 0, 1, 1, -1, 0, -1, 0.5f },        // 5 Dub: kick, bass, throws
+        { -1, 0, 1, -1, -1, -1, -1, 0.42f },     // 4 Drop: bass + thrown skank
+        { 1, 0, 1, 1, -1, 0, -1, 0.42f },        // 5 Dub: kick, bass, throws
         { 0, 1, 0, 0, 0, 0, -1 },               // 6 Riddim, bass B
     }, { { 0, 2 }, { 1, 2 }, { 2, 2 }, { 3, 1 }, { 4, 2 }, { 5, 2 }, { 2, 2 }, { 3, 1 }, { 0, 1 } });
 }
@@ -246,7 +246,7 @@ void buildRoots (AudioEngine& engine)
     applyPreset (engine.perc, preset (percPresets(), "Bongo"));
     applyPreset (engine.lead, preset (leadPresets(), "Melodica"));
     engine.lead.tuneHz.store (261.63f);
-    commonDelay (engine, 3, 0.4f, 1800.0f); // dotted 8th (592 ms at 76)
+    commonDelay (engine, 3, 0.3f, 1800.0f); // dotted 8th (592 ms at 76)
     engine.perc.volume.store (0.3f);
     engine.hihat.volume.store (0.3f);
     engine.skank.volume.store (0.4f);
@@ -287,7 +287,7 @@ void buildRoots (AudioEngine& engine)
         { -1, 0, 0, -1, -1, -1, -1 },          // 1 Intro: bass roll + organ
         { 0, 0, 0, 0, 0, 0, -1 },              // 2 One-drop
         { 0, 0, 0, 0, 0, 0, 0 },               // 3 One-drop + melodica
-        { 0, 1, 1, 1, -1, -1, -1, 0.55f },     // 4 Dub: pedal, thrown organ
+        { 0, 1, 1, 1, -1, -1, -1, 0.42f },     // 4 Dub: pedal, thrown organ
         { 1, 0, 0, 0, 0, 0, 0 },               // 5 Rockers + melodica
     }, { { 0, 2 }, { 1, 4 }, { 2, 4 }, { 3, 2 }, { 1, 2 }, { 4, 4 }, { 3, 2 }, { 2, 2 } });
 }
@@ -323,6 +323,9 @@ int main (int argc, char* argv[])
 
     if (argc >= 5 && juce::String (argv[3]) == "--render")
     {
+        // RAWDUB_DEMO_DRY=1: render with the delay bypassed (to measure what the delay adds)
+        if (juce::SystemStats::getEnvironmentVariable ("RAWDUB_DEMO_DRY", {}) == "1")
+            engine.delay.bypass.store (true);
         const double sampleRate = 44100.0;
         const int block = 512;
         const double seconds = argc >= 6 ? juce::String (argv[5]).getDoubleValue() : 60.0;

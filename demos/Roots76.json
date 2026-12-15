@@ -3,10 +3,10 @@
   "delay": {
     "timeMs": 350.0,
     "sync": 3,
-    "feedback": 0.400000005960464,
+    "feedback": 0.300000011920929,
     "toneHz": 1800.0,
     "drive": 0.200000002980232,
-    "wet": 0.449999988079071,
+    "wet": 0.349999994039536,
     "bypass": false
   },
   "delayPattern": {
@@ -24208,7 +24208,7 @@
       "delayOverrides": {
         "0": {
           "active": true,
-          "value": 0.550000011920929,
+          "value": 0.419999986886978,
           "hasCurve": false,
           "curve": [
             {
