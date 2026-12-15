@@ -133,6 +133,24 @@ void testDelaySync (const juce::File& file)
     AudioEngine loaded;
     ProjectIO::load (loaded, file);
     expectNear ("legacy delay loads as Free", loaded.delay.syncDivision.load(), 0.0);
+
+    // one hit into the loop must die away whatever Drive is (it used to
+    // grow into an endless drone once Drive pushed the loop gain over 1)
+    for (float drive : { 0.0f, 0.2f, 1.0f })
+    {
+        DubDelay delay;
+        delay.prepare (44100.0);
+        std::vector<float> mix (44100 * 12, 0.0f), send (44100 * 12, 0.0f);
+        send[0] = 1.0f;
+        delay.process (mix.data(), send.data(), (int) mix.size(), 0.5f, 3000.0f, drive, 1.0f, 300.0f);
+        double early = 0.0, late = 0.0;
+        for (int i = 0; i < 44100; ++i)
+        {
+            early = std::max (early, (double) std::abs (mix[(size_t) i]));
+            late = std::max (late, (double) std::abs (mix[(size_t) (44100 * 11 + i)]));
+        }
+        expectNear ("delay decays at Drive " + juce::String (drive), late < early * 0.001 ? 1.0 : 0.0, 1.0);
+    }
 }
 
 void writeWav (const juce::File& file, const std::vector<float>& data, double sampleRate)

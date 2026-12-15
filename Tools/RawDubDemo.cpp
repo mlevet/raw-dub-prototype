@@ -11,9 +11,6 @@
 //   roots    - 76 BPM one-drop in the spirit of Alpha & Omega's "Solomon
 //              And Sheba": legato C2 pedal roll with drift, organ bubble,
 //              rim on 3, melodica phrases.
-//   heavy    - 66 BPM heavy dub: TNT-style bass down to B0, rockers kick,
-//              ringing Jungle snare, horns, long dub sections where
-//              instruments drop in and out.
 //
 // Writing notes: dub uses the delay as an instrument, not a blanket -
 // sends are "throws" (one hit sent, then cut) drawn as Delay Send curves
@@ -295,73 +292,13 @@ void buildRoots (AudioEngine& engine)
     }, { { 0, 2 }, { 1, 4 }, { 2, 4 }, { 3, 2 }, { 1, 2 }, { 4, 4 }, { 3, 2 }, { 2, 2 } });
 }
 
-// ---------------------------------------------------------------- heavy
-void buildHeavy (AudioEngine& engine)
-{
-    engine.setTempoBpm (66.0);
-    applyPreset (engine.kick, preset (kickPresets(), "TNT"));
-    applyPreset (engine.bass, preset (bassPresets(), "TNT"));
-    engine.bass.tuneHz.store (30.87f); // B0
-    applyPreset (engine.skank, preset (skankPresets(), "Organ"));
-    engine.skank.tuneHz.store (246.94f); // B minor
-    engine.skank.decayMs.store (220.0f);
-    applyPreset (engine.snare, preset (snarePresets(), "Ring"));
-    applyPreset (engine.perc, preset (percPresets(), "Cowbell"));
-    applyPreset (engine.lead, preset (leadPresets(), "Horns"));
-    engine.lead.tuneHz.store (246.94f);
-    commonDelay (engine, 4, 0.42f, 1500.0f); // quarter (909 ms at 66)
-    engine.perc.volume.store (0.25f);
-    engine.hihat.volume.store (0.3f);
-    engine.skank.volume.store (0.35f);
-    engine.snare.volume.store (0.5f);
-    engine.lead.volume.store (0.45f);
-
-    // rockers: kick on 1 and 3, a pickup before bar 2's downbeat
-    hits (engine.kickBank[0], "X.......X....... X.......X.....x.");
-    // half-time for the heaviest sections: one kick per bar
-    hits (engine.kickBank[1], "X...............");
-    hits (engine.snareBank[0], "........X....... ........X.....gX");
-    throws (engine.snareBank[0], (int) SnareParamID::DelaySend, { { 31, 0.8f } });
-    hits (engine.snareBank[1], "........X.......");
-    throws (engine.snareBank[1], (int) SnareParamID::DelaySend, { { 8, 0.9f } });
-    hits (engine.hihatBank[0], "..x...x...x...X.");
-    hits (engine.percBank[0], "........ ...X.... ........ ......g.");
-    // bass: long held notes from B0 up to F#1 and back - the TNT shape
-    notes (engine.bassBank[0], { 0, R, R, R, R, R, R, R, 3, R, R, R, 5, R, R, R,
-                                 7, R, R, R, R, R, 5, R, 3, R, R, R, 0, R, R, R },
-           "X.......x...x... X.....x.x...X...");
-    // B: up to E1 with a chromatic walk down (TNT's E2-D#2-D2-C#2-C2 idea, lower)
-    notes (engine.bassBank[1], { 5, R, R, R, R, R, R, R, 4, R, 3, R, 2, R, 1, R,
-                                 0, R, R, R, R, R, R, R, R, R, R, R, -2, R, 0, R },
-           "X.......x.x.x.x. X...........x.x.");
-    hits (engine.skankBank[0].steps, "....x.......x... ....x.......X...");
-    throws (engine.skankBank[0].steps, (int) SkankParamID::DelaySend, { { 28, 0.7f } });
-    hits (engine.skankBank[1].steps, "............x... ................");
-    throws (engine.skankBank[1].steps, (int) SkankParamID::DelaySend, { { 12, 0.9f } });
-    minorChords (engine.skankBank[0]);
-    minorChords (engine.skankBank[1]);
-    // horns: stabs and a rising answer
-    notes (engine.leadBank[0], { R, R, R, R, R, R, R, R, 7, R, 7, R, R, R, R, R,
-                                 R, R, R, R, 3, R, 5, R, 7, R, R, R, 10, R, R, R },
-           "........X.x..... ....x.x.x...X...");
-    throws (engine.leadBank[0], (int) LeadParamID::DelaySend, { { 10, 0.6f }, { 28, 0.9f } });
-
-    buildSections (engine, {
-        { 0, 0, -1, -1, -1, -1, -1 },          // 1 Intro: kick + bass
-        { 0, 0, 0, 0, 0, 0, -1 },              // 2 Riddim
-        { 0, 0, 0, 0, 0, 0, 0 },               // 3 Riddim + horns
-        { -1, 0, 1, 1, -1, -1, -1, 0.55f },    // 4 Dub: bass alone, thrown snare and organ
-        { 1, 1, -1, 1, -1, -1, 0, 0.5f },      // 5 Half-time, bass B, horns thrown
-        { 0, 1, 0, 0, 0, 0, -1 },              // 6 Riddim, bass B
-    }, { { 0, 2 }, { 1, 2 }, { 2, 2 }, { 3, 2 }, { 1, 2 }, { 4, 2 }, { 5, 2 }, { 3, 2 }, { 2, 2 }, { 0, 1 } });
-}
 }
 
 int main (int argc, char* argv[])
 {
     if (argc < 3)
     {
-        std::cout << "Usage: RawDubDemo <steppers|roots|heavy> <out.json> [--render out.wav seconds]\n";
+        std::cout << "Usage: RawDubDemo <steppers|roots> <out.json> [--render out.wav seconds]\n";
         return 1;
     }
 
@@ -369,7 +306,6 @@ int main (int argc, char* argv[])
     juce::String style (argv[1]);
     if (style == "steppers")   buildSteppers (engine);
     else if (style == "roots") buildRoots (engine);
-    else if (style == "heavy") buildHeavy (engine);
     else
     {
         std::cerr << "Unknown style " << style << "\n";

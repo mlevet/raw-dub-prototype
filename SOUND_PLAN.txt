@@ -340,15 +340,17 @@ with --render, an offline mix of the whole song):
   with ghosts, Block perc, flute lead; 6 sections, 9-part song.
 - Roots76: one-drop (kick + rim on 3) and a rockers variant, Solomon
   legato roll on a C2 pedal, organ bubble, bongos, melodica.
-- Heavy66: B0 TNT bass in long notes + chromatic walk, rockers and
-  half-time kicks, ringing snare, horns, dub sections where everything
-  but the bass drops out.
+(A third, Heavy66, was judged "totally bad" by the user and removed.)
 Delay is used as dub does: sends are one-hit "throws" drawn as Delay
 Send curves on the patterns, Feedback ~0.4 everywhere (decays), raised
 to 0.5-0.55 only by the dub sections' overrides. (The first steppers
 demo sent skank and lead continuously into 0.55-0.75 feedback: echoes
 piled up and never came back down - user feedback, 2026-12-15.)
-Renders stay within ~2 dB RMS over each song (no build-up).
+The user still heard the delay "totally out of control": the real bug
+was DubDelay's in-loop saturation, normalised like the bass's Drive
+(tanh(kx)/tanh(k)) - a small-signal gain of ~k, so Drive >= ~0.15 with
+Feedback 0.4 gave a loop gain > 1 and every echo grew into a drone
+(measured). Now tanh(kx)/k: repeats always decay; RawDubTests checks it.
 
 Check: `lead` / `tone` harmonic rolloff ~0, -12, -17, -21 dB (TNT);
   Jungle Dub's near-sine lead (H2 ~-14 dB, G minor, G4-D5) as a second

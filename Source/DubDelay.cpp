@@ -66,16 +66,20 @@ void DubDelay::process (float* mixOut, const float* sendInput, int numSamples,
         // not just the final output. See class comment.
         toneState += toneCoeff * (delayed - toneState);
 
-        // Drive: tanh saturation, INSIDE the loop, same shaping curve
-        // BassSynth::drive already established. This is also what keeps
-        // the loop bounded at high Feedback - see class comment on why
-        // that alone isn't treated as sufficient (Feedback is capped
-        // separately, well below 1.0).
+        // Drive: tanh saturation, INSIDE the loop. Normalised by k, not by
+        // tanh(k): unity gain for quiet repeats, compression for loud ones.
+        // The bass-style tanh(k*x)/tanh(k) used here before had a small-
+        // signal gain of ~k - at Drive 0.15 that is x2.8, so even Feedback
+        // 0.4 made a loop gain above 1 and every echo grew into a drone
+        // that never decayed (measured: one hit still at -21 dB after 12 s;
+        // user report "delay totally out of control", 2026-12-15). Now the
+        // loop gain never exceeds Feedback, so repeats always die away;
+        // Drive only colours and tames the loud ones.
         double driven = toneState;
         if (drv > 0.0001)
         {
             double k = 1.0 + drv * 12.0;
-            driven = std::tanh (toneState * k) / std::tanh (k);
+            driven = std::tanh (toneState * k) / k;
         }
 
         double feedbackSignal = driven * fb;
