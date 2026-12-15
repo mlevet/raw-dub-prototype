@@ -7,3 +7,5 @@ cmake-build-*/
 *.wav
 *.aiff
 __pycache__/
+# demo using the user's local drum-machine samples (absolute paths)
+demos/*Machines*.json

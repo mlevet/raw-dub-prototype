@@ -231,6 +231,32 @@ void buildSteppers (AudioEngine& engine)
     }, { { 0, 2 }, { 1, 2 }, { 2, 2 }, { 3, 1 }, { 4, 2 }, { 5, 2 }, { 2, 2 }, { 3, 1 }, { 0, 1 } });
 }
 
+// ------------------------------------------------------- steppers-machines
+// The same song with the drums played by real drum-machine one-shots from
+// the user's own sample folder (never in the repo - the project file just
+// points at them): DR-550 MK2 "909 Bd" (among match_samples.py's closest
+// to Babylon's kick - the SR-16 ones rank higher but are recorded ~15 dB
+// low) under the synth kick's sub; RX-5 snare over the Ring snare's
+// resonance; RX-5 hats over half the synth hat; RX-5 rim alone.
+void buildSteppersMachines (AudioEngine& engine)
+{
+    buildSteppers (engine);
+    auto folder = juce::File::getSpecialLocation (juce::File::userHomeDirectory)
+                      .getChildFile ("Music/RawDub Samples/drum-machines-collection");
+    auto load = [&] (DrumLayers& layers, const char* path, float sampleLevel, float synthLevel, float bits)
+    {
+        if (! layers.loadSample (engine.samples, folder.getChildFile (path)))
+            std::cerr << "Missing sample " << path << " (" << layers.sampleError << ")\n";
+        layers.sampleLevel.store (sampleLevel);
+        layers.synthLevel.store (synthLevel);
+        layers.bits.store (bits);
+    };
+    load (engine.kick.layers, "Boss DR-550 MK2/Boss DR-550 MK2/909 Bd.wav", 0.9f, 0.5f, 16.0f);
+    load (engine.snare.layers, "Yamaha RX-5/Yamaha RX-5/Heavy S1.wav", 0.8f, 0.4f, 12.0f);
+    load (engine.hihat.layers, "Yamaha RX-5/Yamaha RX-5/Hh Cl.wav", 1.0f, 0.5f, 12.0f);
+    load (engine.perc.layers, "Yamaha RX-5/Yamaha RX-5/Rim 1.wav", 0.9f, 0.0f, 12.0f);
+}
+
 // ---------------------------------------------------------------- roots
 void buildRoots (AudioEngine& engine)
 {
@@ -302,7 +328,7 @@ int main (int argc, char* argv[])
 {
     if (argc < 3)
     {
-        std::cout << "Usage: RawDubDemo <steppers|roots> <out.json> [--render out.wav seconds]\n";
+        std::cout << "Usage: RawDubDemo <steppers|steppers-machines|roots> <out.json> [--render out.wav seconds]\n";
         return 1;
     }
 
@@ -310,6 +336,7 @@ int main (int argc, char* argv[])
     juce::String style (argv[1]);
     if (style == "steppers")   buildSteppers (engine);
     else if (style == "roots") buildRoots (engine);
+    else if (style == "steppers-machines") buildSteppersMachines (engine);
     else
     {
         std::cerr << "Unknown style " << style << "\n";
