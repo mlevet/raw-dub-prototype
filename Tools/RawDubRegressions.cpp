@@ -18,8 +18,8 @@
 // real synth class (renderAdd), 512-sample blocks, sample rates 44100,
 // 48000 and 96000. "Stable" means: no non-finite sample, peak below a
 // stated bound, the last 0.5 s of a tail with no new hits below
-// -60 dBFS RMS, and an overall RMS within +3.5 dB of the same render at
-// 96 kHz (see judgeRates). Thresholds are stated next to each check.
+// -60 dBFS RMS, audible output (peak >= -40 dBFS, RMS >= -60 dBFS), and an
+// overall RMS within +3.5 dB of the same render at 96 kHz (see judgeRates). Thresholds are stated next to each check.
 
 #include <JuceHeader.h>
 #include "../Source/AudioEngine.h"
@@ -113,9 +113,19 @@ const std::vector<double> fourHits { 0.0, 0.25, 0.5, 0.75 };
 constexpr double runSeconds = 3.5;
 constexpr double tailRmsLimit = 0.001;   // -60 dBFS
 
+// DubDelay settings for the delay checks: feedback, tone (Hz), drive, wet, time (ms).
+constexpr float delayFeedback = 0.4f, delayTone = 3000.0f, delayDrive = 0.15f, delayWet = 0.35f, delayTimeMs = 350.0f;
+
+// A voice that renders nothing (muted, broken, never triggered) must not pass
+// just because silence is finite and bounded: every triggered render needs a
+// peak above -40 dBFS and an overall RMS above -60 dBFS.
+constexpr double minPeak = 0.01, minRms = 0.001;
+
+bool audible (const Stats& s) { return s.peak >= minPeak && s.rms >= minRms; }
+
 bool stable (const Stats& s, double peakLimit)
 {
-    return s.nonFinite == 0 && s.peak < peakLimit && s.tailRms < tailRmsLimit;
+    return s.nonFinite == 0 && s.peak < peakLimit && s.tailRms < tailRmsLimit && audible (s);
 }
 
 juce::String rateName (double sr) { return juce::String ((int) sr) + " Hz"; }
@@ -350,27 +360,101 @@ void knownPercIntoDelay()
     }
 }
 
+// Renders DubDelay for `seconds`; `send` returns the send sample for an
+// absolute sample index. Returns the output.
+std::vector<float> runDelay (DubDelay& d, double sr, double seconds, const std::function<float (int)>& send)
+{
+    const int total = (int) std::llround (seconds * sr);
+    std::vector<float> in ((size_t) blockSize), out ((size_t) total, 0.0f);
+    for (int pos = 0; pos < total; pos += blockSize)
+    {
+        int n = std::min (blockSize, total - pos);
+        for (int i = 0; i < n; ++i)
+            in[(size_t) i] = send (pos + i);
+        d.process (out.data() + pos, in.data(), n, delayFeedback, delayTone, delayDrive, delayWet, delayTimeMs);
+    }
+    return out;
+}
+
+double peakIn (const std::vector<float>& x, int from, int to)
+{
+    double p = 0.0;
+    for (int i = std::max (0, from); i < std::min ((int) x.size(), to); ++i)
+        p = std::max (p, (double) std::abs (x[(size_t) i]));
+    return p;
+}
+
 void knownDelayRecovery()
 {
-    // One Inf sample into the send must not leave DubDelay non-finite.
-    std::cout << "DubDelay after one injected Inf\n";
+    // One Inf sample into the send at t = 0. The delay must be finite again
+    // after 2 s and, when a fresh unit impulse is sent at t = 3 s, must give
+    // back its first echo at t = 3 s + Time with the same level (within 1 dB)
+    // as a delay that never saw the Inf. Checks, per rate: finite after 2 s,
+    // and the echo matches the clean reference.
+    std::cout << "DubDelay after one injected Inf, then a fresh impulse\n";
+    for (double sr : rates)
+    {
+        const int impulseAt = (int) (3.0 * sr);
+        const int echoAt = impulseAt + (int) std::llround (delayTimeMs * 0.001 * sr);
+        const int window = (int) (0.02 * sr);   // +-20 ms around the expected echo
+
+        DubDelay clean;
+        clean.prepare (sr);
+        auto ref = runDelay (clean, sr, 4.0, [&] (int i) { return i == impulseAt ? 1.0f : 0.0f; });
+        double refEcho = peakIn (ref, echoAt - window, echoAt + window);
+
+        DubDelay hit;
+        hit.prepare (sr);
+        auto out = runDelay (hit, sr, 4.0, [&] (int i)
+        {
+            if (i == 10) return std::numeric_limits<float>::infinity();
+            return i == impulseAt ? 1.0f : 0.0f;
+        });
+        long bad = 0;
+        for (int i = (int) (2.0 * sr); i < (int) out.size(); ++i)
+            if (! std::isfinite (out[(size_t) i])) ++bad;
+        double echo = peakIn (out, echoAt - window, echoAt + window);
+        double db = (echo > 0.0 && refEcho > 0.0) ? 20.0 * std::log10 (echo / refEcho) : -999.0;
+
+        expect ("finite again after 2 s @ " + rateName (sr), bad == 0, juce::String (bad) + " non-finite samples from 2 s on");
+        expect ("fresh impulse echoes again @ " + rateName (sr),
+                std::isfinite (echo) && refEcho >= minPeak && std::abs (db) <= 1.0,
+                "echo peak " + juce::String (echo, 4) + " vs clean " + juce::String (refEcho, 4)
+                    + (std::isfinite (db) && db > -999.0 ? " (" + juce::String (db, 2) + " dB)" : juce::String()));
+    }
+}
+
+void contractSilenceIsRejected()
+{
+    // Guard self-check: a voice rendering nothing must FAIL the stability
+    // criterion, so a muted or broken voice can't pass by being silent.
+    std::cout << "stability criterion rejects a silent voice\n";
+    for (double sr : rates)
+    {
+        PercSynth v;
+        v.prepare (sr);
+        v.volume.store (0.0f);
+        auto s = renderVoice (sr, runSeconds, fourHits, [&] { v.trigger(); }, [&] (float* o, int n) { v.renderAdd (o, n); });
+        expect ("Perc at volume 0 is not 'stable' @ " + rateName (sr), ! stable (s, 2.0), describe (s));
+    }
+}
+
+void contractDelayEcho()
+{
+    // The clean reference itself: an impulse gives an audible first echo at Time.
+    std::cout << "DubDelay echo of a unit impulse (clean)\n";
     for (double sr : rates)
     {
         DubDelay d;
         d.prepare (sr);
-        std::vector<float> send ((size_t) blockSize, 0.0f), out ((size_t) blockSize);
-        long bad = 0;
-        const int total = (int) (5 * sr);
-        for (int pos = 0; pos < total; pos += blockSize)
-        {
-            send[10] = pos == 0 ? std::numeric_limits<float>::infinity() : 0.0f;
-            std::fill (out.begin(), out.end(), 0.0f);
-            d.process (out.data(), send.data(), blockSize, 0.4f, 3000.0f, 0.15f, 0.35f, 350.0f);
-            if (pos >= 2 * (int) sr)
-                for (float x : out)
-                    if (! std::isfinite (x)) ++bad;
-        }
-        expect ("finite again after 2 s @ " + rateName (sr), bad == 0, juce::String (bad) + " non-finite samples in the last 3 s");
+        auto out = runDelay (d, sr, 1.0, [] (int i) { return i == 0 ? 1.0f : 0.0f; });
+        const int echoAt = (int) std::llround (delayTimeMs * 0.001 * sr);
+        const int window = (int) (0.02 * sr);
+        double echo = peakIn (out, echoAt - window, echoAt + window);
+        double early = peakIn (out, window, echoAt - window);
+        expect ("first echo at " + juce::String (delayTimeMs, 0) + " ms @ " + rateName (sr),
+                echo >= minPeak && early < 0.1 * echo,
+                "echo peak " + juce::String (echo, 4) + ", before it " + juce::String (early, 4));
     }
 }
 
@@ -429,6 +513,8 @@ int main (int argc, char** argv)
         contractDemoSettings();
         contractCutoffJumps();
         contractModalSamePitch();
+        contractSilenceIsRejected();
+        contractDelayEcho();
     }
     if (group == "known-failures" || group == "all")
     {

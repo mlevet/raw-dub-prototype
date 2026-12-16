@@ -15,7 +15,10 @@
 // revision, compiler, build type, flags, platform) matches the baseline's.
 // Under a different build, hashes are reported but not required; peak and
 // RMS must then agree within a relative 1e-3 (cross-platform tolerance).
-// Non-finite samples always fail.
+// Non-finite samples always fail. So do: an empty or missing demos
+// directory, a project that does not load or has no song, a silent render,
+// a baseline with no entries, and any baseline entry with no matching
+// project (or any project with no baseline entry).
 //
 // timing: Rockers96 at 48 kHz for 30 s at 64, 256 and 1024 frames; reports
 // mean, 99th percentile and worst callback time against the block's
@@ -87,7 +90,7 @@ struct Result
 
 bool loadDemo (AudioEngine& engine, const juce::File& file, double sr, int block)
 {
-    if (! ProjectIO::load (engine, file))
+    if (! file.existsAsFile() || ! ProjectIO::load (engine, file))
         return false;
     engine.prepare (sr, block);
     engine.requestPlaySong();   // same pair the app's Song button sends:
@@ -134,10 +137,15 @@ Result renderDemo (const juce::File& file, double sr, int frames = blockSize)
 
 juce::Array<juce::File> demoFiles (const juce::File& dir)
 {
-    auto files = dir.findChildFiles (juce::File::findFiles, false, "*.json");
+    juce::Array<juce::File> files;
+    if (dir.isDirectory())
+        files = dir.findChildFiles (juce::File::findFiles, false, "*.json");
     files.sort();
     return files;
 }
+
+// A render is usable only if the project loaded, has a song, and played sound.
+bool usable (const Result& r) { return r.sha != "LOAD-FAILED" && r.nonFinite == 0 && r.rms > 0.0; }
 
 std::vector<Result> renderAll (const juce::File& dir)
 {
@@ -197,15 +205,27 @@ int check (const juce::File& dir, const juce::File& baselineFile)
     int failures = 0;
     auto rel = [] (double a, double b) { return std::abs (a - b) / std::max (1e-12, std::abs (b)); };
 
+    if (stored.empty())
+    {
+        std::cout << "  FAIL baseline file has no entries: " << baselineFile.getFullPathName() << "\n";
+        return 1;
+    }
+
+    std::map<juce::String, bool> seen;
     for (auto& r : renderAll (dir))
     {
         auto it = stored.find (r.key);
-        bool ok = it != stored.end() && r.nonFinite == 0;
+        seen[r.key] = true;
+        bool ok = it != stored.end() && usable (r);
         juce::String why;
         if (it == stored.end())
             why = "not in baseline";
+        else if (r.sha == "LOAD-FAILED")
+            why = "project did not load (or has no song)";
         else if (r.nonFinite != 0)
             why = "non-finite output";
+        else if (r.rms <= 0.0)
+            why = "silent render";
         else if (sameBuild && r.sha != it->second.sha)
             ok = false, why = "hash differs";
         else if (! sameBuild && (rel (r.peak, it->second.peak) > 1e-3 || rel (r.rms, it->second.rms) > 1e-3))
@@ -214,6 +234,13 @@ int check (const juce::File& dir, const juce::File& baselineFile)
             ++failures;
         std::cout << (ok ? "  ok   " : "  FAIL ") << r.key << (ok ? "" : " - " + why) << "\n";
     }
+    for (auto& [key, expected] : stored)
+        if (! seen.count (key))
+        {
+            ++failures;
+            std::cout << "  FAIL " << key << " - in baseline but not rendered (project missing from "
+                      << dir.getFullPathName() << ")\n";
+        }
     std::cout << (failures == 0 ? "baseline matches\n" : juce::String (failures) + " renders differ\n");
     return failures == 0 ? 0 : 1;
 }
@@ -292,14 +319,29 @@ int main (int argc, char** argv)
     juce::File dir = juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]);
     std::cout << "fingerprint: " << fingerprint() << "\n";
 
+    if (demoFiles (dir).isEmpty())
+    {
+        std::cerr << "FAIL: no *.json projects in " << dir.getFullPathName() << "\n";
+        return 1;
+    }
+
     if (mode == "render")
     {
         auto results = renderAll (dir);
+        int bad = 0;
+        for (auto& r : results)
+            if (! usable (r))
+            {
+                ++bad;
+                std::cerr << "FAIL: " << r.key << (r.sha == "LOAD-FAILED" ? " did not load (or has no song)" : " is silent or non-finite") << "\n";
+            }
+        if (bad != 0)
+        {
+            std::cerr << "baseline NOT written: " << bad << " unusable renders\n";
+            return 1;
+        }
         if (argc > 3)
             juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]).replaceWithText (baselineText (results));
-        for (auto& r : results)
-            if (r.nonFinite != 0 || r.sha == "LOAD-FAILED" || r.rms <= 0.0)
-                return 1;
         return 0;
     }
     if (mode == "check" && argc > 3)
