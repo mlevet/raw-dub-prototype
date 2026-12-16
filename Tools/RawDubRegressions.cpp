@@ -1,0 +1,445 @@
+// RawDubRegressions - DSP regression checks from docs/DESIGN_REVIEW.md (Phase 0).
+//
+//   build/RawDubRegressions_artefacts/RawDubRegressions [contract|known-failures|all]
+//
+// Two groups, run separately so RawDubTests stays green:
+//
+//   contract        must pass today and keep passing: silence in -> silence
+//                   out, every voice stable at the settings the demos use,
+//                   cutoff jumps inside the stable region, same-pitch modal
+//                   restrike. Default group.
+//   known-failures  reproduce the defects found in the review. Each one is
+//                   EXPECTED TO FAIL until its Phase 1 fix lands; a fix
+//                   moves the case into the contract group.
+//
+// Exit code 0 = every check in the chosen group passed.
+//
+// Conventions for every voice check: mono float renders through the
+// real synth class (renderAdd), 512-sample blocks, sample rates 44100,
+// 48000 and 96000. "Stable" means: no non-finite sample, peak below a
+// stated bound, the last 0.5 s of a tail with no new hits below
+// -60 dBFS RMS, and an overall RMS within +3.5 dB of the same render at
+// 96 kHz (see judgeRates). Thresholds are stated next to each check.
+
+#include <JuceHeader.h>
+#include "../Source/AudioEngine.h"
+#include "../Source/KickSynth.h"
+#include "../Source/BassSynth.h"
+#include "../Source/SkankSynth.h"
+#include "../Source/SnareSynth.h"
+#include "../Source/HiHatSynth.h"
+#include "../Source/PercSynth.h"
+#include "../Source/LeadSynth.h"
+#include "../Source/DubDelay.h"
+#include "../Source/Resonator.h"
+
+#include <cmath>
+#include <functional>
+#include <iostream>
+#include <limits>
+#include <vector>
+
+using namespace RawDub;
+
+namespace
+{
+int checks = 0, failures = 0;
+
+void expect (const juce::String& what, bool ok, const juce::String& detail)
+{
+    ++checks;
+    if (! ok)
+        ++failures;
+    std::cout << (ok ? "  ok   " : "  FAIL ") << what << " - " << detail << "\n";
+}
+
+constexpr double rates[] { 44100.0, 48000.0, 96000.0 };
+constexpr int blockSize = 512;
+
+struct Stats
+{
+    long nonFinite = 0;
+    double peak = 0.0;
+    double tailRms = 0.0;   // RMS of the last 0.5 s
+    double rms = 0.0;       // RMS of the whole render
+};
+
+// Renders `seconds` of a voice. `hit (sampleIndex)` is called at the start
+// of every block that contains a hit time; hits land on block starts.
+Stats renderVoice (double sr, double seconds, const std::vector<double>& hitTimes,
+                   const std::function<void()>& hit,
+                   const std::function<void (float*, int)>& render)
+{
+    const int total = (int) std::llround (seconds * sr);
+    const int tailStart = total - (int) (0.5 * sr);
+    std::vector<float> block ((size_t) blockSize);
+    Stats s;
+    double tailSq = 0.0, sumSq = 0.0;
+    size_t nextHit = 0;
+
+    for (int pos = 0; pos < total; pos += blockSize)
+    {
+        int n = std::min (blockSize, total - pos);
+        while (nextHit < hitTimes.size() && hitTimes[nextHit] * sr < pos + n)
+        {
+            hit();
+            ++nextHit;
+        }
+        std::fill (block.begin(), block.end(), 0.0f);
+        render (block.data(), n);
+        for (int i = 0; i < n; ++i)
+        {
+            double x = block[(size_t) i];
+            if (! std::isfinite (x)) { ++s.nonFinite; continue; }
+            s.peak = std::max (s.peak, std::abs (x));
+            sumSq += x * x;
+            if (pos + i >= tailStart)
+                tailSq += x * x;
+        }
+    }
+    s.tailRms = std::sqrt (tailSq / std::max (1, total - tailStart));
+    s.rms = std::sqrt (sumSq / std::max (1, total));
+    return s;
+}
+
+juce::String describe (const Stats& s)
+{
+    return "non-finite " + juce::String (s.nonFinite) + ", peak " + juce::String (s.peak, 4)
+         + ", RMS " + juce::String (s.rms, 4) + ", tail RMS " + juce::String (s.tailRms, 6);
+}
+
+// Four hits in the first second, then 2.5 s with no hits.
+const std::vector<double> fourHits { 0.0, 0.25, 0.5, 0.75 };
+constexpr double runSeconds = 3.5;
+constexpr double tailRmsLimit = 0.001;   // -60 dBFS
+
+bool stable (const Stats& s, double peakLimit)
+{
+    return s.nonFinite == 0 && s.peak < peakLimit && s.tailRms < tailRmsLimit;
+}
+
+juce::String rateName (double sr) { return juce::String ((int) sr) + " Hz"; }
+
+// A saturating instability can stay finite and bounded (the voice's drive
+// stage clips it) while the note plays at full level. So a voice must also
+// render at the same level at every rate: the 96 kHz render, where every
+// filter in the review is stable, is the reference, and the other rates
+// must stay within +3.5 dB RMS of it (ratio 1.5).
+constexpr double rmsRatioLimit = 1.5;
+
+void judgeRates (const juce::String& name, const std::function<Stats (double)>& run, double peakLimit)
+{
+    Stats byRate[3];
+    for (int i = 0; i < 3; ++i)
+        byRate[i] = run (rates[i]);
+    const Stats& ref = byRate[2];
+    for (int i = 0; i < 3; ++i)
+    {
+        const Stats& s = byRate[i];
+        double ratio = ref.rms > 0.0 ? s.rms / ref.rms : 1.0;
+        bool ok = stable (s, peakLimit) && (i == 2 || ratio <= rmsRatioLimit);
+        expect (name + " @ " + rateName (rates[i]), ok,
+                describe (s) + (i == 2 ? juce::String (" (reference)") : ", RMS vs 96 kHz x" + juce::String (ratio, 2)));
+    }
+}
+
+// ---- per-voice stability -------------------------------------------------
+// Each takes the cutoff/resonance to test, so the same code serves the
+// contract group (demo settings) and the known-failure group (the
+// unstable region of the Chamberlin filters, see DESIGN_REVIEW.md).
+
+void kickCase (const juce::String& label, float cutoff, float res, double peakLimit)
+{
+    judgeRates ("Kick " + label, [&] (double sr)
+    {
+        KickSynth v;
+        v.prepare (sr);
+        v.cutoffHz.store (cutoff);
+        v.resonance.store (res);
+        return renderVoice (sr, runSeconds, fourHits, [&] { v.trigger(); }, [&] (float* o, int n) { v.renderAdd (o, n); });
+    }, peakLimit);
+}
+
+void hihatCase (const juce::String& label, float cutoff, float res, double peakLimit)
+{
+    judgeRates ("Hi-Hat " + label, [&] (double sr)
+    {
+        HiHatSynth v;
+        v.prepare (sr);
+        v.cutoffHz.store (cutoff);
+        v.resonance.store (res);
+        return renderVoice (sr, runSeconds, fourHits, [&] { v.trigger(); }, [&] (float* o, int n) { v.renderAdd (o, n); });
+    }, peakLimit);
+}
+
+void percCase (const juce::String& label, float cutoff, float drive, double peakLimit)
+{
+    judgeRates ("Perc " + label, [&] (double sr)
+    {
+        PercSynth v;
+        v.prepare (sr);
+        v.cutoffHz.store (cutoff);
+        v.drive.store (drive);
+        return renderVoice (sr, runSeconds, fourHits, [&] { v.trigger(); }, [&] (float* o, int n) { v.renderAdd (o, n); });
+    }, peakLimit);
+}
+
+void skankCase (const juce::String& label, float cutoff, float res, double peakLimit)
+{
+    judgeRates ("Skank " + label, [&] (double sr)
+    {
+        SkankSynth v;
+        v.prepare (sr);
+        v.cutoffHz.store (cutoff);
+        v.resonance.store (res);
+        return renderVoice (sr, runSeconds, fourHits, [&] { v.triggerChord(); }, [&] (float* o, int n) { v.renderAdd (o, n); });
+    }, peakLimit);
+}
+
+// Bass on a key-tracked engine: a note `semitones` above the base pushes the
+// effective cutoff up by the same ratio (BassSynth.cpp, filter key tracking).
+void bassCase (const juce::String& label, BassEngine engine, float cutoff, float res, int semitones, double peakLimit)
+{
+    judgeRates ("Bass " + label, [&] (double sr)
+    {
+        BassSynth v;
+        v.prepare (sr);
+        v.engine.store ((int) engine);
+        v.cutoffHz.store (cutoff);
+        v.resonance.store (res);
+        return renderVoice (sr, runSeconds, fourHits, [&] { v.trigger (semitones); }, [&] (float* o, int n) { v.renderAdd (o, n); });
+    }, peakLimit);
+}
+
+// ---- contract ------------------------------------------------------------
+
+void contractSilence()
+{
+    std::cout << "silence in, silence out (no hits, 1 s)\n";
+    for (double sr : rates)
+    {
+        KickSynth kick;   kick.prepare (sr);
+        BassSynth bass;   bass.prepare (sr);
+        SkankSynth skank; skank.prepare (sr);
+        SnareSynth snare; snare.prepare (sr);
+        HiHatSynth hihat; hihat.prepare (sr);
+        PercSynth perc;   perc.prepare (sr);
+        LeadSynth lead;   lead.prepare (sr);
+        std::vector<float> out ((size_t) sr, 0.0f);
+        kick.renderAdd (out.data(), (int) out.size());
+        bass.renderAdd (out.data(), (int) out.size());
+        skank.renderAdd (out.data(), (int) out.size());
+        snare.renderAdd (out.data(), (int) out.size());
+        hihat.renderAdd (out.data(), (int) out.size());
+        perc.renderAdd (out.data(), (int) out.size());
+        lead.renderAdd (out.data(), (int) out.size());
+        bool allZero = std::all_of (out.begin(), out.end(), [] (float x) { return x == 0.0f; });
+        expect ("all voices untriggered @ " + rateName (sr), allZero, allZero ? "exact zeros" : "non-zero output");
+    }
+}
+
+void contractDemoSettings()
+{
+    // The filter settings stored in demos/*.json (Kick 8 kHz / 0.1,
+    // Hi-Hat 6 kHz / 0.1, Perc filter off, Skank 2.5 kHz / 0.78, Bass default).
+    std::cout << "voices stable at the demos' filter settings\n";
+    kickCase ("8 kHz res 0.1", 8000.0f, 0.1f, 2.0);
+    hihatCase ("6 kHz res 0.1", 6000.0f, 0.1f, 2.0);
+    percCase ("filter off, drive 0.1", 20000.0f, 0.1f, 2.0);
+    skankCase ("2.5 kHz res 0.78", 2490.0f, 0.78f, 2.0);
+    bassCase ("Analog default cutoff", BassEngine::Analog, 1200.0f, 0.1f, 0, 2.0);
+}
+
+void contractCutoffJumps()
+{
+    // Coefficients jump at every hit, staying inside the stable region
+    // (f well under the q-dependent bound at every rate).
+    std::cout << "cutoff jumps between hits, stable region\n";
+    for (double sr : rates)
+    {
+        HiHatSynth v;
+        v.prepare (sr);
+        v.resonance.store (0.1f);
+        int k = 0;
+        auto s = renderVoice (sr, runSeconds, { 0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7 },
+                              [&] { v.cutoffHz.store ((k++ % 2) ? 8000.0f : 2000.0f); v.trigger(); },
+                              [&] (float* o, int n) { v.renderAdd (o, n); });
+        expect ("Hi-Hat 2 <-> 8 kHz @ " + rateName (sr), stable (s, 2.0), describe (s));
+    }
+}
+
+double modalPeak (double sr, int set, double firstHz, double secondHz, double gapSeconds, double ring)
+{
+    ModalBank m;
+    m.prepare (sr);
+    m.strike (set, firstHz, ring, 1.0);
+    for (int i = 0; i < (int) (gapSeconds * sr); ++i)
+        m.process();
+    m.strike (set, secondHz, ring, 1.0);
+    double peak = 0.0;
+    for (int i = 0; i < (int) (sr / 10); ++i)
+        peak = std::max (peak, std::abs (m.process()));
+    return peak;
+}
+
+void contractModalSamePitch()
+{
+    // A same-pitch restrike may build up (physical), but stays well under 2x a single strike.
+    std::cout << "modal bank, same-pitch restrike (Skin, ring 0.25 s, 100 ms gap)\n";
+    for (double sr : rates)
+    {
+        double single = modalPeak (sr, 2, 440.0, 440.0, 10.0, 0.25);   // first strike fully decayed
+        double again = modalPeak (sr, 2, 440.0, 440.0, 0.1, 0.25);
+        expect ("440 -> 440 Hz @ " + rateName (sr), again < 2.0 * single,
+                "peak " + juce::String (again, 3) + " vs single " + juce::String (single, 3));
+    }
+}
+
+// ---- known failures --------------------------------------------------------
+
+void knownFilterInstability()
+{
+    // Chamberlin SVF, f = min(2 sin(pi fc / sr), 1.9), q = 1 - res: stable only
+    // while f^2 + 2 f q < 4 (DESIGN_REVIEW.md, "Verified DSP findings" 1).
+    // Expected: 44.1 and 48 kHz fail, 96 kHz passes.
+    std::cout << "Chamberlin filters in their unstable region\n";
+    percCase ("16 kHz, drive 0.1", 16000.0f, 0.1f, 2.0);
+    percCase ("16 kHz, drive 0 (TESTS.md production case)", 16000.0f, 0.0f, 10.0);
+    hihatCase ("12 kHz res 0.1", 12000.0f, 0.1f, 2.0);
+    kickCase ("10 kHz res 0", 10000.0f, 0.0f, 2.0);
+    skankCase ("15 kHz res 0.1", 15000.0f, 0.1f, 2.0);
+    bassCase ("Analog 4 kHz res 0.1, +36 st (key tracking)", BassEngine::Analog, 4000.0f, 0.1f, 36, 2.0);
+}
+
+void knownPercIntoDelay()
+{
+    // Engine path: Perc overflows with Drive 0, its delay send is 0, but
+    // inf * 0 = NaN reaches DubDelay. After the Perc filter is switched off,
+    // the master must be finite again within 3 s, without a reload.
+    std::cout << "Perc overflow with zero delay send, through AudioEngine\n";
+    for (double sr : { 44100.0, 48000.0 })
+    {
+        AudioEngine engine;
+        engine.prepare (sr, blockSize);
+        engine.perc.cutoffHz.store (16000.0f);
+        engine.perc.drive.store (0.0f);
+        engine.perc.delaySend.store (0.0f);
+        juce::AudioBuffer<float> buffer (2, blockSize);
+        long badDuring = 0, badAfter = 0;
+        engine.requestManualPercTrigger();
+        for (int pos = 0; pos < (int) sr; pos += blockSize)
+        {
+            buffer.clear();
+            engine.renderNextBlock (buffer, blockSize);
+            for (int i = 0; i < blockSize; ++i)
+                if (! std::isfinite (buffer.getSample (0, i))) ++badDuring;
+        }
+        engine.perc.cutoffHz.store (20000.0f);
+        for (int pos = 0; pos < (int) (4 * sr); pos += blockSize)
+        {
+            buffer.clear();
+            engine.renderNextBlock (buffer, blockSize);
+            if (pos >= (int) sr)   // allow 1 s to settle
+                for (int i = 0; i < blockSize; ++i)
+                    if (! std::isfinite (buffer.getSample (0, i))) ++badAfter;
+        }
+        expect ("master finite while Perc overflows @ " + rateName (sr), badDuring == 0,
+                juce::String (badDuring) + " non-finite master samples in 1 s");
+        expect ("master recovers without reload @ " + rateName (sr), badAfter == 0,
+                juce::String (badAfter) + " non-finite master samples in the last 3 s");
+    }
+}
+
+void knownDelayRecovery()
+{
+    // One Inf sample into the send must not leave DubDelay non-finite.
+    std::cout << "DubDelay after one injected Inf\n";
+    for (double sr : rates)
+    {
+        DubDelay d;
+        d.prepare (sr);
+        std::vector<float> send ((size_t) blockSize, 0.0f), out ((size_t) blockSize);
+        long bad = 0;
+        const int total = (int) (5 * sr);
+        for (int pos = 0; pos < total; pos += blockSize)
+        {
+            send[10] = pos == 0 ? std::numeric_limits<float>::infinity() : 0.0f;
+            std::fill (out.begin(), out.end(), 0.0f);
+            d.process (out.data(), send.data(), blockSize, 0.4f, 3000.0f, 0.15f, 0.35f, 350.0f);
+            if (pos >= 2 * (int) sr)
+                for (float x : out)
+                    if (! std::isfinite (x)) ++bad;
+        }
+        expect ("finite again after 2 s @ " + rateName (sr), bad == 0, juce::String (bad) + " non-finite samples in the last 3 s");
+    }
+}
+
+void knownModalRetune()
+{
+    // Retuning a ringing mode downward scales its residual by ~f_old/f_new
+    // (state kept, coefficients replaced). Bound: no more than 1.25x the
+    // same-pitch restrike at the same spacing.
+    std::cout << "modal bank, downward retune while ringing (Skin, ring 0.25 s, 100 ms gap)\n";
+    for (double sr : rates)
+    {
+        double same = modalPeak (sr, 2, 440.0, 440.0, 0.1, 0.25);
+        for (double to : { 110.0, 60.0 })
+        {
+            double retuned = modalPeak (sr, 2, 440.0, to, 0.1, 0.25);
+            expect ("440 -> " + juce::String ((int) to) + " Hz @ " + rateName (sr), retuned <= 1.25 * same,
+                    "peak " + juce::String (retuned, 3) + " vs same-pitch " + juce::String (same, 3));
+        }
+    }
+}
+
+void knownStaleModes()
+{
+    // Wood (6 modes) -> Block (3 modes) -> long wait -> Wood at zero gain.
+    // Block decays fully; slots 4-6 must not come back with old state.
+    std::cout << "modal bank, stale slots after a smaller mode set\n";
+    for (double sr : rates)
+    {
+        ModalBank m;
+        m.prepare (sr);
+        m.strike (0, 330.0, 0.3, 1.0);
+        for (int i = 0; i < (int) (0.1 * sr); ++i) m.process();
+        m.strike (3, 330.0, 0.3, 1.0);
+        for (int i = 0; i < (int) (5.0 * sr); ++i) m.process();
+        m.strike (0, 330.0, 0.3, 0.0);
+        double peak = 0.0;
+        for (int i = 0; i < (int) (0.1 * sr); ++i) peak = std::max (peak, std::abs (m.process()));
+        expect ("Wood -> Block -> Wood (gain 0) @ " + rateName (sr), peak < 1e-3, "peak " + juce::String (peak, 4));
+    }
+}
+}
+
+int main (int argc, char** argv)
+{
+    juce::String group = argc > 1 ? juce::String (argv[1]) : "contract";
+    if (group != "contract" && group != "known-failures" && group != "all")
+    {
+        std::cerr << "usage: RawDubRegressions [contract|known-failures|all]\n";
+        return 2;
+    }
+
+    if (group == "contract" || group == "all")
+    {
+        std::cout << "== contract (must pass)\n";
+        contractSilence();
+        contractDemoSettings();
+        contractCutoffJumps();
+        contractModalSamePitch();
+    }
+    if (group == "known-failures" || group == "all")
+    {
+        std::cout << "== known failures (expected to fail until Phase 1)\n";
+        knownFilterInstability();
+        knownPercIntoDelay();
+        knownDelayRecovery();
+        knownModalRetune();
+        knownStaleModes();
+    }
+
+    std::cout << "\n" << (checks - failures) << " of " << checks << " checks passed\n";
+    return failures == 0 ? 0 : 1;
+}
