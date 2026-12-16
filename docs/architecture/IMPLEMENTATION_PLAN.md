@@ -3,8 +3,8 @@
 Date: 2026-12-16
 Status: **plan only. Nothing implemented.** For Claude Code sessions on the Mac.
 Governing documents (read before any stage):
-- `GLOBAL_ARCHITECTURE_REVIEW.md` (decisions D1–D11)
-- `BASS_ARCHITECTURE_ASSESSMENT.md`
+- `docs/architecture/GLOBAL_ARCHITECTURE_REVIEW.md` (decisions D1–D11)
+- `docs/architecture/BASS_ARCHITECTURE_ASSESSMENT.md`
 - `HANDOFF.md`
 
 Scope: **Phase A only**, the Voice restructuring (D8 step 1). Phase B (bass V2) and Phase C
@@ -61,9 +61,16 @@ Scope: **Phase A only**, the Voice restructuring (D8 step 1). Phase B (bass V2) 
 - `cmake --build build --target RawDubPrototype RawDubTests RawDubRegressions RawDubBaseline RawDubRender RawDubDemo`
 - `RawDubTests`
 - `RawDubRegressions` (contract group; must pass)
-- `RawDubRegressions known-failures` (report only; the count must not grow)
-- `RawDubBaseline check demos Tools/baseline/golden-mac-arm64.txt`
-- `RawDubBaseline blocks demos`
+- `RawDubRegressions known-failures`: every failing check is identified (`group | label`) and compared
+  with `Tools/baseline/known-failures.txt`. A new ID fails the run (so a new failure cannot replace a
+  resolved one); resolved IDs are reported, and must then be deleted from the list in that stage's
+  commit. The ceiling (22) stays as a second guard.
+- `RawDubBaseline check <tracked demos> Tools/baseline/golden-mac-arm64.txt`
+- `RawDubBaseline blocks <tracked demos> Tools/baseline/blocks-mac-arm64.txt`: max and RMS sample error
+  of block sizes 64/256/1024 against 512; fails if an error grows by more than 1 %.
+
+Goldens and block sizes run on a temporary copy of `git ls-files 'demos/*.json'`, never on `demos/`
+itself, so untracked local demos cannot reach `RawDubBaseline`. The Linux golden is left unchanged.
 
 ---
 
@@ -378,7 +385,7 @@ undoable).
 
 **Goal:** the audio thread plays its own copy of each voice's playing pattern, replaced only
 at step boundaries. Edits can't be read half-applied.
-**Read first:** `GLOBAL_ARCHITECTURE_REVIEW.md` D11, the S7 controller, `advanceStep`.
+**Read first:** `docs/architecture/GLOBAL_ARCHITECTURE_REVIEW.md` D11, the S7 controller, `advanceStep`.
 
 **Do:**
 1. Per voice, three preallocated pattern buffers:

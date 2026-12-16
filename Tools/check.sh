@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Tools/check.sh - the gate for every stage (IMPLEMENTATION_PLAN.md §2). Release build.
 #
-#   build -> RawDubTests -> contract regressions -> known-failure count (must not grow)
-#         -> golden renders -> block-size report
+#   build -> RawDubTests -> contract regressions -> known failures (ceiling + per-ID list)
+#         -> golden renders -> block-size error vs baseline
 #
 # Goldens and block sizes run on the TRACKED demos only (git ls-files 'demos/*.json',
 # copied to a temporary directory), so untracked local demos in demos/ (for example
@@ -12,8 +12,10 @@
 set -u
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)" || exit 2
 
-KNOWN_FAILURES_MAX=22                       # RawDubRegressions known-failures: FAIL lines; lower it as defects are fixed
-GOLDEN=Tools/baseline/golden-mac-arm64.txt  # Mac arm64; the Linux file is stale (see its header)
+KNOWN_FAILURES_MAX=22                       # ceiling on FAIL lines of `RawDubRegressions known-failures`
+GOLDEN=Tools/baseline/golden-mac-arm64.txt  # Mac arm64; the Linux golden is left unchanged
+BLOCKS=Tools/baseline/blocks-mac-arm64.txt  # block-size error (max and RMS) vs the 512-frame render
+KNOWN_LIST=Tools/baseline/known-failures.txt  # one ID per known failing check
 
 ART=build
 R=$ART/RawDubRegressions_artefacts/Release/RawDubRegressions
@@ -39,19 +41,31 @@ step "build" cmake --build "$ART" --target RawDubPrototype RawDubTests RawDubReg
 step "RawDubTests" "$T"
 step "RawDubRegressions (contract)" "$R"
 
-echo "== RawDubRegressions known-failures (report only)"
+echo "== RawDubRegressions known-failures (identified one by one)"
 "$R" known-failures >"$LOG" 2>&1
-kf=$(grep -c '^  FAIL' "$LOG")
-if [ "$kf" -le "$KNOWN_FAILURES_MAX" ]; then summary+=("PASS  known failures: $kf (max $KNOWN_FAILURES_MAX)")
-else summary+=("FAIL  known failures grew: $kf > $KNOWN_FAILURES_MAX"); fail=1; fi
+# ID = "<group> | <label>" of every FAIL line, measured values stripped.
+awk '/^== /{next} /^[0-9]+ of [0-9]+ checks/{next} /^[^ ]/ && NF {g=$0; next}
+     /^  FAIL /{l=$0; sub(/^  FAIL /,"",l); sub(/ - .*/,"",l); print g " | " l}' "$LOG" | LC_ALL=C sort >"$LOG.now"
+grep -v '^#' "$KNOWN_LIST" | LC_ALL=C sort >"$LOG.listed"
+kf=$(wc -l <"$LOG.now" | tr -d ' ')
+newf=$(LC_ALL=C comm -13 "$LOG.listed" "$LOG.now")
+gone=$(LC_ALL=C comm -23 "$LOG.listed" "$LOG.now")
+rm -f "$LOG.now" "$LOG.listed"
+if [ -n "$newf" ]; then
+    summary+=("FAIL  NEW known-failure IDs (not in $KNOWN_LIST):"); fail=1
+    while IFS= read -r l; do summary+=("        + $l"); done <<<"$newf"
+fi
+if [ "$kf" -gt "$KNOWN_FAILURES_MAX" ]; then
+    summary+=("FAIL  known failures grew: $kf > $KNOWN_FAILURES_MAX"); fail=1
+fi
+if [ -n "$gone" ]; then
+    summary+=("NOTE  RESOLVED known failures, now passing; delete them from $KNOWN_LIST:")
+    while IFS= read -r l; do summary+=("        - $l"); done <<<"$gone"
+fi
+[ -z "$newf" ] && [ "$kf" -le "$KNOWN_FAILURES_MAX" ] && summary+=("PASS  known failures: $kf (ceiling $KNOWN_FAILURES_MAX, no new IDs)")
 
 step "golden renders ($GOLDEN)" "$B" check "$DEMOS" "$GOLDEN"
-
-echo "== block-size invariance (report only)"
-"$B" blocks "$DEMOS" >"$LOG" 2>&1; rc=$?
-nd=$(grep -c ' differs ' "$LOG"); ni=$(grep -c ' identical ' "$LOG")
-if [ $rc -eq 0 ]; then summary+=("INFO  blocks: $ni identical, $nd differ (rms ~1e-5, report only)")
-else summary+=("FAIL  blocks: RawDubBaseline exited $rc"); fail=1; tail -20 "$LOG"; fi
+step "block-size error vs baseline ($BLOCKS)" "$B" blocks "$DEMOS" "$BLOCKS"
 
 echo; echo "---- check.sh summary ----"
 printf '%s\n' "${summary[@]}"

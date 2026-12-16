@@ -1,0 +1,24 @@
+# Known DSP failures: one ID per failing check of `RawDubRegressions known-failures` (group | label).
+# Tools/check.sh fails on any ID not listed here; it reports listed IDs that now pass (remove them).
+Chamberlin filters in their unstable region | Bass Analog 4 kHz res 0.1, +36 st (key tracking) @ 44100 Hz
+Chamberlin filters in their unstable region | Bass Analog 4 kHz res 0.1, +36 st (key tracking) @ 48000 Hz
+Chamberlin filters in their unstable region | Hi-Hat 12 kHz res 0.1 @ 44100 Hz
+Chamberlin filters in their unstable region | Hi-Hat 12 kHz res 0.1 @ 48000 Hz
+Chamberlin filters in their unstable region | Kick 10 kHz res 0 @ 44100 Hz
+Chamberlin filters in their unstable region | Skank 15 kHz res 0.1 @ 44100 Hz
+Chamberlin filters in their unstable region | Skank 15 kHz res 0.1 @ 48000 Hz
+DubDelay after one injected Inf, then a fresh impulse | finite again after 2 s @ 44100 Hz
+DubDelay after one injected Inf, then a fresh impulse | finite again after 2 s @ 48000 Hz
+DubDelay after one injected Inf, then a fresh impulse | finite again after 2 s @ 96000 Hz
+DubDelay after one injected Inf, then a fresh impulse | fresh impulse echoes again @ 44100 Hz
+DubDelay after one injected Inf, then a fresh impulse | fresh impulse echoes again @ 48000 Hz
+DubDelay after one injected Inf, then a fresh impulse | fresh impulse echoes again @ 96000 Hz
+modal bank, downward retune while ringing (Skin, ring 0.25 s, 100 ms gap) | 440 -> 110 Hz @ 44100 Hz
+modal bank, downward retune while ringing (Skin, ring 0.25 s, 100 ms gap) | 440 -> 110 Hz @ 48000 Hz
+modal bank, downward retune while ringing (Skin, ring 0.25 s, 100 ms gap) | 440 -> 110 Hz @ 96000 Hz
+modal bank, downward retune while ringing (Skin, ring 0.25 s, 100 ms gap) | 440 -> 60 Hz @ 44100 Hz
+modal bank, downward retune while ringing (Skin, ring 0.25 s, 100 ms gap) | 440 -> 60 Hz @ 48000 Hz
+modal bank, downward retune while ringing (Skin, ring 0.25 s, 100 ms gap) | 440 -> 60 Hz @ 96000 Hz
+modal bank, stale slots after a smaller mode set | Wood -> Block -> Wood (gain 0) @ 44100 Hz
+modal bank, stale slots after a smaller mode set | Wood -> Block -> Wood (gain 0) @ 48000 Hz
+modal bank, stale slots after a smaller mode set | Wood -> Block -> Wood (gain 0) @ 96000 Hz

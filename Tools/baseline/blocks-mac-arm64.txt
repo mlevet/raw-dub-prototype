@@ -1,0 +1,13 @@
+# RawDubBaseline block-size error baseline - written by `RawDubBaseline blocks-record`
+# fingerprint: juce=3ba67d4585e9 (JUCE v8.0.13); compiler=clang 21.0.0 (clang-2100.1.1.101); build=Release; flags=-O3 -DNDEBUG; platform=Mac OSX 26.3.2 64-bit
+# 44100 Hz, 60 s, error of each block size vs the 512-frame render
+# demo frames max_abs_diff rms_diff
+Rockers96 64 7.406986e-02 2.114213e-03
+Rockers96 256 7.406986e-02 1.616310e-03
+Rockers96 1024 7.157850e-02 2.260935e-03
+Roots76 64 0.000000e+00 0.000000e+00
+Roots76 256 0.000000e+00 0.000000e+00
+Roots76 1024 1.535569e-01 3.487592e-03
+Steppers149 64 8.205390e-02 1.783370e-03
+Steppers149 256 8.205390e-02 1.393749e-03
+Steppers149 1024 8.925585e-02 1.769697e-03

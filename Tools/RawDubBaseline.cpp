@@ -4,7 +4,9 @@
 //   RawDubBaseline render <demosDir> [out.txt]   render, print, optionally write a baseline
 //   RawDubBaseline check  <demosDir> <baseline>  render again and compare
 //   RawDubBaseline timing <demosDir>             per-callback render time
-//   RawDubBaseline blocks <demosDir>             block-size invariance (64/256/1024 vs 512)
+//   RawDubBaseline blocks <demosDir> [baseline]  block-size invariance (64/256/1024 vs 512): max and RMS
+//                                                sample error; with a baseline, fails if an error grew
+//   RawDubBaseline blocks-record <demosDir> <out> write the block-size error baseline
 //
 // render/check: every demos/*.json through the full AudioEngine (song mode,
 // delay, master stage) at 44100, 48000 and 96000 Hz, 512-sample blocks,
@@ -98,7 +100,7 @@ bool loadDemo (AudioEngine& engine, const juce::File& file, double sr, int block
     return engine.getSongLength() > 0;
 }
 
-Result renderDemo (const juce::File& file, double sr, int frames = blockSize)
+Result renderDemo (const juce::File& file, double sr, int frames = blockSize, std::vector<float>* keep = nullptr)
 {
     Result r;
     r.key = file.getFileNameWithoutExtension() + " " + juce::String ((int) sr);
@@ -132,6 +134,8 @@ Result renderDemo (const juce::File& file, double sr, int frames = blockSize)
     }
     r.rms = std::sqrt (sumSq / (2.0 * total));
     r.sha = juce::SHA256 (samples.data(), samples.size() * sizeof (float)).toHexString();
+    if (keep != nullptr)
+        *keep = std::move (samples);
     return r;
 }
 
@@ -245,24 +249,107 @@ int check (const juce::File& dir, const juce::File& baselineFile)
     return failures == 0 ? 0 : 1;
 }
 
-// Same demo, same rate, different callback sizes. Reports whether the
-// output is bit-identical to the 512-frame render and, if not, how far apart.
-int blocks (const juce::File& dir)
+// Same demo, same rate, different callback sizes, against the 512-frame render.
+// Error magnitude: max |difference| and RMS of the difference over all samples
+// (both channels). 0 / 0 means bit-identical.
+struct BlockErr
 {
-    std::cout << "block-size invariance, 44100 Hz, 60 s\n";
+    juce::String key;   // "<demo> <frames>"
+    double maxAbs = 0.0, rmsDiff = 0.0;
+    double peak = 0.0, rms = 0.0, refPeak = 0.0, refRms = 0.0;
+};
+
+std::vector<BlockErr> measureBlocks (const juce::File& dir)
+{
+    std::vector<BlockErr> out;
     for (auto& f : demoFiles (dir))
     {
-        auto ref = renderDemo (f, 44100.0, 512);
+        std::vector<float> a;
+        auto ref = renderDemo (f, 44100.0, blockSize, &a);
         for (int frames : { 64, 256, 1024 })
         {
-            auto r = renderDemo (f, 44100.0, frames);
-            std::cout << "  " << f.getFileNameWithoutExtension().paddedRight (' ', 12) << juce::String (frames).paddedLeft (' ', 5)
-                      << " vs 512: " << (r.sha == ref.sha ? "identical" : "differs")
-                      << "  peak " << juce::String (r.peak, 6) << " / " << juce::String (ref.peak, 6)
-                      << "  rms " << juce::String (r.rms, 6) << " / " << juce::String (ref.rms, 6) << "\n";
+            std::vector<float> b;
+            auto r = renderDemo (f, 44100.0, frames, &b);
+            BlockErr e;
+            e.key = f.getFileNameWithoutExtension() + " " + juce::String (frames);
+            e.peak = r.peak; e.rms = r.rms; e.refPeak = ref.peak; e.refRms = ref.rms;
+            double sq = 0.0;
+            const size_t n = std::min (a.size(), b.size());
+            for (size_t i = 0; i < n; ++i)
+            {
+                double d = (double) b[i] - (double) a[i];
+                e.maxAbs = std::max (e.maxAbs, std::abs (d));
+                sq += d * d;
+            }
+            e.rmsDiff = n > 0 ? std::sqrt (sq / (double) n) : 0.0;
+            if (a.size() != b.size())
+                e.maxAbs = 1e9;   // length mismatch: always a regression
+            out.push_back (e);
         }
     }
-    return 0;
+    return out;
+}
+
+juce::String sci (double v) { return juce::String::formatted ("%.6e", v); }
+
+int blocks (const juce::File& dir, const juce::File* baselineFile, const juce::File* recordTo)
+{
+    auto errs = measureBlocks (dir);
+    std::cout << "block-size invariance, 44100 Hz, 60 s (error vs the 512-frame render)\n";
+    for (auto& e : errs)
+        std::cout << "  " << e.key.paddedRight (' ', 18) << (e.maxAbs == 0.0 ? " identical" : " differs  ")
+                  << "  max|d| " << sci (e.maxAbs) << "  rms(d) " << sci (e.rmsDiff)
+                  << "  rms " << juce::String (e.rms, 6) << " / " << juce::String (e.refRms, 6) << "\n";
+
+    if (recordTo != nullptr)
+    {
+        juce::String t;
+        t << "# RawDubBaseline block-size error baseline - written by `RawDubBaseline blocks-record`\n"
+          << "# fingerprint: " << fingerprint() << "\n"
+          << "# 44100 Hz, 60 s, error of each block size vs the 512-frame render\n"
+          << "# demo frames max_abs_diff rms_diff\n";
+        for (auto& e : errs)
+            t << e.key << " " << sci (e.maxAbs) << " " << sci (e.rmsDiff) << "\n";
+        recordTo->replaceWithText (t);
+        return 0;
+    }
+    if (baselineFile == nullptr)
+        return 0;
+
+    juce::String storedPrint;
+    std::map<juce::String, std::pair<double, double>> stored;
+    for (auto& line : juce::StringArray::fromLines (baselineFile->loadFileAsString()))
+    {
+        if (line.startsWith ("# fingerprint: "))
+            storedPrint = line.fromFirstOccurrenceOf ("# fingerprint: ", false, false).trim();
+        if (line.startsWith ("#") || line.trim().isEmpty())
+            continue;
+        auto tok = juce::StringArray::fromTokens (line, " ", "");
+        if (tok.size() >= 4)
+            stored[tok[0] + " " + tok[1]] = { tok[2].getDoubleValue(), tok[3].getDoubleValue() };
+    }
+    const bool sameBuild = storedPrint == fingerprint();
+    std::cout << (sameBuild ? "same build fingerprint: block errors must not grow\n"
+                            : "different build fingerprint: block errors reported against the baseline, not enforced\n");
+    int failures = 0;
+    std::map<juce::String, bool> seen;
+    for (auto& e : errs)
+    {
+        seen[e.key] = true;
+        auto it = stored.find (e.key);
+        if (it == stored.end()) { ++failures; std::cout << "  FAIL " << e.key << " - not in block baseline\n"; continue; }
+        // A growth of more than 1 % (plus 1e-12 so exact zeros stay exact) is a regression.
+        const bool grew = e.maxAbs > it->second.first * 1.01 + 1e-12 || e.rmsDiff > it->second.second * 1.01 + 1e-12;
+        const bool shrank = e.maxAbs < it->second.first * 0.99 || e.rmsDiff < it->second.second * 0.99;
+        if (grew && sameBuild) ++failures;
+        std::cout << "  " << (grew ? (sameBuild ? "FAIL  " : "worse ") : shrank ? "better" : "ok    ") << " " << e.key
+                  << "  max|d| " << sci (e.maxAbs) << " (baseline " << sci (it->second.first) << ")"
+                  << "  rms(d) " << sci (e.rmsDiff) << " (baseline " << sci (it->second.second) << ")\n";
+    }
+    for (auto& [key, v] : stored)
+        if (! seen.count (key)) { ++failures; std::cout << "  FAIL " << key << " - in block baseline but not measured\n"; }
+    std::cout << (failures == 0 ? "block errors within baseline\n" : juce::String (failures) + " block-size errors grew\n");
+    return failures == 0 ? 0 : 1;
 }
 
 int timing (const juce::File& dir)
@@ -312,7 +399,7 @@ int main (int argc, char** argv)
 {
     if (argc < 3)
     {
-        std::cerr << "usage: RawDubBaseline render <demosDir> [out.txt] | check <demosDir> <baseline.txt> | timing <demosDir> | blocks <demosDir>\n";
+        std::cerr << "usage: RawDubBaseline render <demosDir> [out.txt] | check <demosDir> <baseline.txt> | timing <demosDir> | blocks <demosDir> [baseline.txt] | blocks-record <demosDir> <out.txt>\n";
         return 2;
     }
     juce::String mode (argv[1]);
@@ -349,7 +436,19 @@ int main (int argc, char** argv)
     if (mode == "timing")
         return timing (dir);
     if (mode == "blocks")
-        return blocks (dir);
+    {
+        if (argc > 3)
+        {
+            auto b = juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]);
+            return blocks (dir, &b, nullptr);
+        }
+        return blocks (dir, nullptr, nullptr);
+    }
+    if (mode == "blocks-record" && argc > 3)
+    {
+        auto o = juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]);
+        return blocks (dir, nullptr, &o);
+    }
 
     std::cerr << "unknown mode\n";
     return 2;
