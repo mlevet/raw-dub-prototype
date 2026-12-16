@@ -67,7 +67,8 @@ private:
     double t = 0.0;
     double noiseAmt = 0.0, noiseTau = 0.04, driveAmt = 0.1, triggerGain = 1.0;
     bool filterOn = false;
-    double svfF = 0.5, svfLow = 0.0, svfBand = 0.0;
+    // TPT state-variable low-pass (Zavalishin), damping 0.7: stable at every cutoff.
+    double svfA1 = 0.5, svfA2 = 0.2, svfA3 = 0.1, svfLow = 0.0, svfBand = 0.0;
     static constexpr double modalGain = 0.6;
 };
 }

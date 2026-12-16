@@ -307,23 +307,34 @@ void contractModalSamePitch()
 
 // ---- known failures --------------------------------------------------------
 
+void contractPercFilter()
+{
+    // Phase 1: TPT filter, stable at every cutoff the knob can reach.
+    std::cout << "Perc filter across the cutoff range\n";
+    percCase ("16 kHz, drive 0.1", 16000.0f, 0.1f, 2.0);
+    percCase ("16 kHz, drive 0 (TESTS.md production case)", 16000.0f, 0.0f, 10.0);
+    for (float fc : { 40.0f, 500.0f, 4000.0f, 10000.0f, 12000.0f, 18000.0f, 19990.0f })
+        percCase (juce::String ((int) fc) + " Hz, drive 0", fc, 0.0f, 2.0);
+    // bypass boundary (filter switches off at >= 19999 Hz): no jump in level
+    percCase ("19998 Hz (last filtered), drive 0", 19998.0f, 0.0f, 2.0);
+    percCase ("19999 Hz (bypass), drive 0", 19999.0f, 0.0f, 2.0);
+}
+
 void knownFilterInstability()
 {
     // Chamberlin SVF, f = min(2 sin(pi fc / sr), 1.9), q = 1 - res: stable only
     // while f^2 + 2 f q < 4 (DESIGN_REVIEW.md, "Verified DSP findings" 1).
     // Expected: 44.1 and 48 kHz fail, 96 kHz passes.
     std::cout << "Chamberlin filters in their unstable region\n";
-    percCase ("16 kHz, drive 0.1", 16000.0f, 0.1f, 2.0);
-    percCase ("16 kHz, drive 0 (TESTS.md production case)", 16000.0f, 0.0f, 10.0);
     hihatCase ("12 kHz res 0.1", 12000.0f, 0.1f, 2.0);
     kickCase ("10 kHz res 0", 10000.0f, 0.0f, 2.0);
     skankCase ("15 kHz res 0.1", 15000.0f, 0.1f, 2.0);
     bassCase ("Analog 4 kHz res 0.1, +36 st (key tracking)", BassEngine::Analog, 4000.0f, 0.1f, 36, 2.0);
 }
 
-void knownPercIntoDelay()
+void contractPercIntoDelay()
 {
-    // Engine path: Perc overflows with Drive 0, its delay send is 0, but
+    // Engine path (was a known failure before the Phase 1 Perc filter fix): Perc overflowed with Drive 0, its delay send is 0, but
     // inf * 0 = NaN reaches DubDelay. After the Perc filter is switched off,
     // the master must be finite again within 3 s, without a reload.
     std::cout << "Perc overflow with zero delay send, through AudioEngine\n";
@@ -511,6 +522,8 @@ int main (int argc, char** argv)
         std::cout << "== contract (must pass)\n";
         contractSilence();
         contractDemoSettings();
+        contractPercFilter();
+        contractPercIntoDelay();
         contractCutoffJumps();
         contractModalSamePitch();
         contractSilenceIsRejected();
@@ -518,9 +531,8 @@ int main (int argc, char** argv)
     }
     if (group == "known-failures" || group == "all")
     {
-        std::cout << "== known failures (expected to fail until Phase 1)\n";
+        std::cout << "== known failures (expected to fail until their fix)\n";
         knownFilterInstability();
-        knownPercIntoDelay();
         knownDelayRecovery();
         knownModalRetune();
         knownStaleModes();
