@@ -14,6 +14,8 @@
 #include "../Source/InstrumentPreset.h"
 #include "../Source/Sampler.h"
 #include "../Source/LeadSynth.h"
+#include "../Source/ParamInfo.h"
+#include "../Source/DubDelay.h"
 
 #include <iostream>
 
@@ -22,6 +24,15 @@ using namespace RawDub;
 namespace
 {
 int failures = 0;
+
+void expect (const juce::String& what, bool ok)
+{
+    if (! ok)
+    {
+        ++failures;
+        std::cout << "FAIL: " << what << "\n";
+    }
+}
 
 void expectNear (const juce::String& what, double actual, double expected, double tolerance = 1e-4)
 {
@@ -482,6 +493,161 @@ void testSampleInProject (const juce::File& projectFile)
 }
 }
 
+// S1: ParamInfo tables. OLD holds a frozen copy of every range literal that
+// lived in AudioEngine.cpp before the tables existed (resolve*VoicingOverrides,
+// SawMix x2, the delay-send lambda, the delay-param lambda); the tables must
+// reproduce them exactly (bit-for-bit, not near).
+struct OldRange { int id; float lo, hi; };
+
+template <size_t N>
+void checkParamTable (const char* tableName, const std::array<ParamInfo, N>& table, int count,
+                      std::initializer_list<OldRange> old)
+{
+    expect (juce::String (tableName) + " size == Count", (int) N == count);
+    expect (juce::String (tableName) + " has an old range for every id", (int) old.size() == count);
+    juce::StringArray names;
+    for (const auto& o : old)
+    {
+        const auto& r = table[(size_t) o.id];
+        juce::String w = juce::String (tableName) + " row " + juce::String (o.id) + " (" + r.name + ")";
+        expect (w + " min", r.min == o.lo);
+        expect (w + " max", r.max == o.hi);
+        expect (w + " curveCapable", r.curveCapable);
+        expect (w + " rate", r.rate == ParamRate::trigger);
+        expect (w + " scope", r.scope == ParamScope::engine);
+        expect (w + " name non-empty", r.name != nullptr && r.name[0] != 0);
+        expect (w + " name unique", ! names.contains (r.name));
+        names.add (r.name);
+    }
+}
+
+void testParamInfo()
+{
+    std::cout << "\n== ParamInfo tables\n";
+    expect ("delayMaxFeedback == DubDelay::maxFeedback", delayMaxFeedback == DubDelay::maxFeedback);
+    checkParamTable ("kDelayParams", kDelayParams, (int) DelayParamID::Count, {
+    { (int) DelayParamID::Drive, 0.0f, 1.0f },
+    { (int) DelayParamID::Feedback, 0.0f, 0.95f },
+    { (int) DelayParamID::Tone, 200.0f, 8000.0f },
+    { (int) DelayParamID::Wet, 0.0f, 1.0f },
+    });
+    checkParamTable ("kBassParams", kBassParams, (int) BassParamID::Count, {
+    { (int) BassParamID::AmDepth, 0.0f, 1.0f },
+    { (int) BassParamID::Color, 0.0f, 1.0f },
+    { (int) BassParamID::ColorDecay, 5.0f, 1000.0f },
+    { (int) BassParamID::ColorEnv, 0.0f, 1.0f },
+    { (int) BassParamID::Cutoff, 100.0f, 4000.0f },
+    { (int) BassParamID::DelaySend, 0.0f, 1.0f },
+    { (int) BassParamID::Drift, 0.0f, 50.0f },
+    { (int) BassParamID::Drive, 0.0f, 1.0f },
+    { (int) BassParamID::DriveTransientAmount, 0.0f, 1.0f },
+    { (int) BassParamID::Feedback, 0.0f, 1.0f },
+    { (int) BassParamID::FilterEnvAmount, 0.0f, 3000.0f },
+    { (int) BassParamID::FilterEnvDecay, 10.0f, 300.0f },
+    { (int) BassParamID::Glide, 0.0f, 300.0f },
+    { (int) BassParamID::Length, 50.0f, 4000.0f },
+    { (int) BassParamID::PitchEnvAmount, 0.0f, 12.0f },
+    { (int) BassParamID::PitchEnvDecay, 10.0f, 300.0f },
+    { (int) BassParamID::Ratio, 0.5f, 8.0f },
+    { (int) BassParamID::Resonance, 0.0f, 0.95f },
+    { (int) BassParamID::Sub, 0.0f, 1.0f },
+    { (int) BassParamID::Tune, 30.0f, 120.0f },
+    { (int) BassParamID::Warmth, 0.0f, 1.0f },
+    });
+    checkParamTable ("kKickParams", kKickParams, (int) KickParamID::Count, {
+    { (int) KickParamID::Asym, 0.0f, 1.0f },
+    { (int) KickParamID::Attack, 0.0f, 50.0f },
+    { (int) KickParamID::Bits, 4.0f, 16.0f },
+    { (int) KickParamID::Click, 0.0f, 1.0f },
+    { (int) KickParamID::Crush, 2000.0f, 48000.0f },
+    { (int) KickParamID::Cutoff, 40.0f, 10000.0f },
+    { (int) KickParamID::Decay, 10.0f, 800.0f },
+    { (int) KickParamID::DelaySend, 0.0f, 1.0f },
+    { (int) KickParamID::Drive, 0.0f, 1.0f },
+    { (int) KickParamID::Hold, 0.0f, 300.0f },
+    { (int) KickParamID::KnockDecay, 5.0f, 100.0f },
+    { (int) KickParamID::KnockLevel, 0.0f, 1.0f },
+    { (int) KickParamID::KnockTune, 100.0f, 800.0f },
+    { (int) KickParamID::Punch, 5.0f, 120.0f },
+    { (int) KickParamID::Resonance, 0.0f, 0.95f },
+    { (int) KickParamID::SampleLevel, 0.0f, 1.0f },
+    { (int) KickParamID::SampleTune, -24.0f, 24.0f },
+    { (int) KickParamID::Sweep, 0.0f, 36.0f },
+    { (int) KickParamID::SynthLevel, 0.0f, 1.0f },
+    { (int) KickParamID::Tune, 15.0f, 120.0f },
+    });
+    checkParamTable ("kSkankParams", kSkankParams, (int) SkankParamID::Count, {
+    { (int) SkankParamID::Color, 0.0f, 1.0f },
+    { (int) SkankParamID::Cutoff, 200.0f, 20000.0f },
+    { (int) SkankParamID::Decay, 30.0f, 500.0f },
+    { (int) SkankParamID::DelaySend, 0.0f, 1.0f },
+    { (int) SkankParamID::Drive, 0.0f, 1.0f },
+    { (int) SkankParamID::Resonance, 0.0f, 0.95f },
+    { (int) SkankParamID::SawMix, 0.0f, 1.0f },
+    { (int) SkankParamID::Tune, 200.0f, 800.0f },
+    });
+    checkParamTable ("kSnareParams", kSnareParams, (int) SnareParamID::Count, {
+    { (int) SnareParamID::Bits, 4.0f, 16.0f },
+    { (int) SnareParamID::Crack, 0.0f, 1.0f },
+    { (int) SnareParamID::Crush, 2000.0f, 48000.0f },
+    { (int) SnareParamID::Cutoff, 200.0f, 8000.0f },
+    { (int) SnareParamID::Decay, 30.0f, 500.0f },
+    { (int) SnareParamID::DelaySend, 0.0f, 1.0f },
+    { (int) SnareParamID::Drive, 0.0f, 1.0f },
+    { (int) SnareParamID::NoiseMix, 0.0f, 1.0f },
+    { (int) SnareParamID::Resonance, 0.0f, 0.95f },
+    { (int) SnareParamID::Ring, 5.0f, 1500.0f },
+    { (int) SnareParamID::SampleLevel, 0.0f, 1.0f },
+    { (int) SnareParamID::SampleTune, -24.0f, 24.0f },
+    { (int) SnareParamID::SynthLevel, 0.0f, 1.0f },
+    { (int) SnareParamID::Tune, 50.0f, 500.0f },
+    });
+    checkParamTable ("kHiHatParams", kHiHatParams, (int) HiHatParamID::Count, {
+    { (int) HiHatParamID::Bits, 4.0f, 16.0f },
+    { (int) HiHatParamID::Crush, 2000.0f, 48000.0f },
+    { (int) HiHatParamID::Cutoff, 2000.0f, 14000.0f },
+    { (int) HiHatParamID::Decay, 20.0f, 400.0f },
+    { (int) HiHatParamID::DelaySend, 0.0f, 1.0f },
+    { (int) HiHatParamID::Drive, 0.0f, 1.0f },
+    { (int) HiHatParamID::Resonance, 0.0f, 0.95f },
+    { (int) HiHatParamID::SampleLevel, 0.0f, 1.0f },
+    { (int) HiHatParamID::SampleTune, -24.0f, 24.0f },
+    { (int) HiHatParamID::SynthLevel, 0.0f, 1.0f },
+    });
+    checkParamTable ("kPercParams", kPercParams, (int) PercParamID::Count, {
+    { (int) PercParamID::Bits, 4.0f, 16.0f },
+    { (int) PercParamID::Crack, 0.0f, 1.0f },
+    { (int) PercParamID::Crush, 2000.0f, 48000.0f },
+    { (int) PercParamID::Cutoff, 200.0f, 20000.0f },
+    { (int) PercParamID::Decay, 5.0f, 500.0f },
+    { (int) PercParamID::DelaySend, 0.0f, 1.0f },
+    { (int) PercParamID::Drive, 0.0f, 1.0f },
+    { (int) PercParamID::NoiseMix, 0.0f, 1.0f },
+    { (int) PercParamID::Ring, 3.0f, 1500.0f },
+    { (int) PercParamID::SampleLevel, 0.0f, 1.0f },
+    { (int) PercParamID::SampleTune, -24.0f, 24.0f },
+    { (int) PercParamID::SynthLevel, 0.0f, 1.0f },
+    { (int) PercParamID::Tune, 60.0f, 4000.0f },
+    });
+    checkParamTable ("kLeadParams", kLeadParams, (int) LeadParamID::Count, {
+    { (int) LeadParamID::Attack, 1.0f, 500.0f },
+    { (int) LeadParamID::Color, 0.0f, 1.0f },
+    { (int) LeadParamID::ColorEnv, 0.0f, 1.0f },
+    { (int) LeadParamID::Cutoff, 100.0f, 20000.0f },
+    { (int) LeadParamID::DelaySend, 0.0f, 1.0f },
+    { (int) LeadParamID::Drive, 0.0f, 1.0f },
+    { (int) LeadParamID::FilterEnv, 0.0f, 8000.0f },
+    { (int) LeadParamID::Glide, 0.0f, 300.0f },
+    { (int) LeadParamID::Length, 10.0f, 3000.0f },
+    { (int) LeadParamID::Ratio, 0.5f, 8.0f },
+    { (int) LeadParamID::Release, 5.0f, 1000.0f },
+    { (int) LeadParamID::Resonance, 0.0f, 0.95f },
+    { (int) LeadParamID::Tune, 100.0f, 1000.0f },
+    { (int) LeadParamID::VibratoDepth, 0.0f, 100.0f },
+    { (int) LeadParamID::VibratoRate, 0.5f, 10.0f },
+    });
+}
+
 int main()
 {
     juce::TemporaryFile temp (".json");
@@ -495,6 +661,7 @@ int main()
     testLead (temp.getFile());
     testSampler();
     testSampleInProject (temp.getFile());
+    testParamInfo();
 
     std::cout << (failures == 0 ? "\nall tests passed\n" : "\n" + std::to_string (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;

@@ -1,0 +1,184 @@
+#pragma once
+#include "ParamID.h"
+#include <array>
+
+namespace RawDub
+{
+// Per-parameter metadata, one constexpr table per ParamID enum, one row
+// per id, in enum order (indexed by (int) id; the static_asserts below
+// tie each table's size to the enum's Count). S1 of the voice plan: the
+// min/max here are the ONLY place a curve's normalised 0-1 range gets
+// its real-world meaning - AudioEngine's resolve functions read them
+// from here instead of carrying literals. Values are `float` on
+// purpose: resolveParam computes in float, so these stay bit-identical
+// to the literals they replaced.
+//
+// The UI sliders in MainComponent.cpp still carry their own copies of
+// these ranges (kept in sync by hand, "must match resolve*" comments);
+// a later stage can read them from here.
+enum class ParamRate  { trigger };   // resolved once per trigger/step, not per sample
+enum class ParamScope { engine };    // engine-wide, not per-voice
+
+struct ParamInfo
+{
+    const char* name;
+    float min;
+    float max;
+    bool curveCapable;
+    ParamRate rate;
+    ParamScope scope;
+};
+
+namespace detail
+{
+constexpr ParamInfo row (const char* name, float lo, float hi)
+{
+    return { name, lo, hi, true, ParamRate::trigger, ParamScope::engine };
+}
+}
+
+// DubDelay::maxFeedback (DubDelay.h) is 0.95f; that header pulls in JUCE so
+// it is not included here. RawDubTests asserts the two stay equal.
+inline constexpr float delayMaxFeedback = 0.95f;
+
+using detail::row;
+
+inline constexpr std::array<ParamInfo, (size_t) DelayParamID::Count> kDelayParams {{
+    row ("Feedback", 0.0f,   delayMaxFeedback),
+    row ("Tone",     200.0f, 8000.0f),
+    row ("Drive",    0.0f,   1.0f),
+    row ("Wet",      0.0f,   1.0f),
+}};
+
+inline constexpr std::array<ParamInfo, (size_t) BassParamID::Count> kBassParams {{
+    row ("Tune",                 30.0f,  120.0f),
+    row ("Drive",                0.0f,   1.0f),
+    row ("Cutoff",               100.0f, 4000.0f),
+    row ("Resonance",            0.0f,   0.95f),
+    row ("Length",               50.0f,  4000.0f),
+    row ("AmDepth",              0.0f,   1.0f),
+    row ("PitchEnvAmount",       0.0f,   12.0f),
+    row ("PitchEnvDecay",        10.0f,  300.0f),
+    row ("FilterEnvAmount",      0.0f,   3000.0f),
+    row ("FilterEnvDecay",       10.0f,  300.0f),
+    row ("DriveTransientAmount", 0.0f,   1.0f),
+    row ("DelaySend",            0.0f,   1.0f),
+    row ("Warmth",               0.0f,   1.0f),
+    row ("Color",                0.0f,   1.0f),
+    row ("ColorEnv",             0.0f,   1.0f),
+    row ("ColorDecay",           5.0f,   1000.0f),
+    row ("Sub",                  0.0f,   1.0f),
+    row ("Ratio",                0.5f,   8.0f),
+    row ("Feedback",             0.0f,   1.0f),
+    row ("Glide",                0.0f,   300.0f),
+    row ("Drift",                0.0f,   50.0f),
+}};
+
+inline constexpr std::array<ParamInfo, (size_t) KickParamID::Count> kKickParams {{
+    row ("Tune",        15.0f,   120.0f),
+    row ("Punch",       5.0f,    120.0f),
+    row ("Decay",       10.0f,   800.0f),
+    row ("Drive",       0.0f,    1.0f),
+    row ("DelaySend",   0.0f,    1.0f),
+    row ("Cutoff",      40.0f,   10000.0f),
+    row ("Resonance",   0.0f,    0.95f),
+    row ("Sweep",       0.0f,    36.0f),
+    row ("Attack",      0.0f,    50.0f),
+    row ("Hold",        0.0f,    300.0f),
+    row ("KnockLevel",  0.0f,    1.0f),
+    row ("KnockTune",   100.0f,  800.0f),
+    row ("KnockDecay",  5.0f,    100.0f),
+    row ("Click",       0.0f,    1.0f),
+    row ("Asym",        0.0f,    1.0f),
+    row ("SampleLevel", 0.0f,    1.0f),
+    row ("SampleTune",  -24.0f,  24.0f),
+    row ("SynthLevel",  0.0f,    1.0f),
+    row ("Bits",        4.0f,    16.0f),
+    row ("Crush",       2000.0f, 48000.0f),
+}};
+
+inline constexpr std::array<ParamInfo, (size_t) SkankParamID::Count> kSkankParams {{
+    row ("Tune",      200.0f, 800.0f),
+    row ("Decay",     30.0f,  500.0f),
+    row ("Drive",     0.0f,   1.0f),
+    row ("DelaySend", 0.0f,   1.0f),
+    row ("SawMix",    0.0f,   1.0f),
+    row ("Cutoff",    200.0f, 20000.0f),
+    row ("Resonance", 0.0f,   0.95f),
+    row ("Color",     0.0f,   1.0f),
+}};
+
+inline constexpr std::array<ParamInfo, (size_t) SnareParamID::Count> kSnareParams {{
+    row ("Tune",        50.0f,   500.0f),
+    row ("NoiseMix",    0.0f,    1.0f),
+    row ("Cutoff",      200.0f,  8000.0f),
+    row ("Resonance",   0.0f,    0.95f),
+    row ("Decay",       30.0f,   500.0f),
+    row ("Drive",       0.0f,    1.0f),
+    row ("DelaySend",   0.0f,    1.0f),
+    row ("SampleLevel", 0.0f,    1.0f),
+    row ("SampleTune",  -24.0f,  24.0f),
+    row ("SynthLevel",  0.0f,    1.0f),
+    row ("Bits",        4.0f,    16.0f),
+    row ("Crush",       2000.0f, 48000.0f),
+    row ("Ring",        5.0f,    1500.0f),
+    row ("Crack",       0.0f,    1.0f),
+}};
+
+inline constexpr std::array<ParamInfo, (size_t) HiHatParamID::Count> kHiHatParams {{
+    row ("Cutoff",      2000.0f, 14000.0f),
+    row ("Resonance",   0.0f,    0.95f),
+    row ("Decay",       20.0f,   400.0f),
+    row ("Drive",       0.0f,    1.0f),
+    row ("DelaySend",   0.0f,    1.0f),
+    row ("SampleLevel", 0.0f,    1.0f),
+    row ("SampleTune",  -24.0f,  24.0f),
+    row ("SynthLevel",  0.0f,    1.0f),
+    row ("Bits",        4.0f,    16.0f),
+    row ("Crush",       2000.0f, 48000.0f),
+}};
+
+inline constexpr std::array<ParamInfo, (size_t) PercParamID::Count> kPercParams {{
+    row ("Tune",        60.0f,   4000.0f),
+    row ("Ring",        3.0f,    1500.0f),
+    row ("Crack",       0.0f,    1.0f),
+    row ("NoiseMix",    0.0f,    1.0f),
+    row ("Decay",       5.0f,    500.0f),
+    row ("Drive",       0.0f,    1.0f),
+    row ("Cutoff",      200.0f,  20000.0f),
+    row ("DelaySend",   0.0f,    1.0f),
+    row ("SampleLevel", 0.0f,    1.0f),
+    row ("SampleTune",  -24.0f,  24.0f),
+    row ("SynthLevel",  0.0f,    1.0f),
+    row ("Bits",        4.0f,    16.0f),
+    row ("Crush",       2000.0f, 48000.0f),
+}};
+
+inline constexpr std::array<ParamInfo, (size_t) LeadParamID::Count> kLeadParams {{
+    row ("Tune",         100.0f,  1000.0f),
+    row ("Color",        0.0f,    1.0f),
+    row ("ColorEnv",     0.0f,    1.0f),
+    row ("Ratio",        0.5f,    8.0f),
+    row ("Cutoff",       100.0f,  20000.0f),
+    row ("Resonance",    0.0f,    0.95f),
+    row ("FilterEnv",    0.0f,    8000.0f),
+    row ("Attack",       1.0f,    500.0f),
+    row ("Length",       10.0f,   3000.0f),
+    row ("Release",      5.0f,    1000.0f),
+    row ("Glide",        0.0f,    300.0f),
+    row ("VibratoDepth", 0.0f,    100.0f),
+    row ("VibratoRate",  0.5f,    10.0f),
+    row ("Drive",        0.0f,    1.0f),
+    row ("DelaySend",    0.0f,    1.0f),
+}};
+
+// Lookup by id. Plain array index - safe on the audio thread.
+constexpr const ParamInfo& info (DelayParamID id) { return kDelayParams[(size_t) id]; }
+constexpr const ParamInfo& info (BassParamID id)  { return kBassParams[(size_t) id]; }
+constexpr const ParamInfo& info (KickParamID id)  { return kKickParams[(size_t) id]; }
+constexpr const ParamInfo& info (SkankParamID id) { return kSkankParams[(size_t) id]; }
+constexpr const ParamInfo& info (SnareParamID id) { return kSnareParams[(size_t) id]; }
+constexpr const ParamInfo& info (HiHatParamID id) { return kHiHatParams[(size_t) id]; }
+constexpr const ParamInfo& info (PercParamID id)  { return kPercParams[(size_t) id]; }
+constexpr const ParamInfo& info (LeadParamID id)  { return kLeadParams[(size_t) id]; }
+}

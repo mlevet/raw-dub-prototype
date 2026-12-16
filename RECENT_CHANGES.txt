@@ -3,6 +3,17 @@ Everything below is uncommitted work since the last commit
 (fa74f21, "64-step Bass phrases via a 4-page editor").
 =======================================================================
 
+S1 (2026-12-16) - PARAMETER METADATA TABLES, NO BEHAVIOUR CHANGE
+-----------------------------------------------------------------------
+New Source/ParamInfo.h: one constexpr table per ParamID enum (105 rows)
+with name, min, max, curveCapable, rate, scope. AudioEngine's resolve
+functions, the SawMix call sites (x2), the delay-send lambda and the
+delay-param lambda now read min/max from the tables instead of
+literals. No default column (decided). Delay Feedback max is 0.95f in
+the table; RawDubTests asserts it equals DubDelay::maxFeedback (the
+header can't include DubDelay.h without JUCE). MainComponent's slider
+ranges are untouched duplicates - a later stage can read them from here.
+
 1. BASS ENVELOPE - FROM "TRIGGERED SYNTH" TO "HELD NOTE"
 -----------------------------------------------------------------------
 A sequence of small, isolated experiments driven entirely by listening

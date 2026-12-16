@@ -1,5 +1,6 @@
 #include "AudioEngine.h"
 #include "ParamID.h"
+#include "ParamInfo.h"
 #include <algorithm>
 #include <cmath>
 
@@ -45,13 +46,13 @@ float resolveParam (const StepPattern& pattern, int paramId, float stepFraction,
 // resolveParam/the override map, per-instrument enums exist only for
 // call-site readability, not type safety across instruments (see
 // ParamID.h).
-float resolve (const StepPattern& p, BassParamID id, float f, float lo, float hi, const AudioEngine::ParamOverride* ov)  { return resolveParam (p, (int) id, f, lo, hi, ov); }
-float resolve (const StepPattern& p, KickParamID id, float f, float lo, float hi, const AudioEngine::ParamOverride* ov)  { return resolveParam (p, (int) id, f, lo, hi, ov); }
-float resolve (const StepPattern& p, SkankParamID id, float f, float lo, float hi, const AudioEngine::ParamOverride* ov) { return resolveParam (p, (int) id, f, lo, hi, ov); }
-float resolve (const StepPattern& p, SnareParamID id, float f, float lo, float hi, const AudioEngine::ParamOverride* ov) { return resolveParam (p, (int) id, f, lo, hi, ov); }
-float resolve (const StepPattern& p, HiHatParamID id, float f, float lo, float hi, const AudioEngine::ParamOverride* ov) { return resolveParam (p, (int) id, f, lo, hi, ov); }
-float resolve (const StepPattern& p, PercParamID id, float f, float lo, float hi, const AudioEngine::ParamOverride* ov)  { return resolveParam (p, (int) id, f, lo, hi, ov); }
-float resolve (const StepPattern& p, LeadParamID id, float f, float lo, float hi, const AudioEngine::ParamOverride* ov)  { return resolveParam (p, (int) id, f, lo, hi, ov); }
+float resolve (const StepPattern& p, BassParamID id, float f, const AudioEngine::ParamOverride* ov)   { return resolveParam (p, (int) id, f, info (id).min, info (id).max, ov); }
+float resolve (const StepPattern& p, KickParamID id, float f, const AudioEngine::ParamOverride* ov)   { return resolveParam (p, (int) id, f, info (id).min, info (id).max, ov); }
+float resolve (const StepPattern& p, SkankParamID id, float f, const AudioEngine::ParamOverride* ov)  { return resolveParam (p, (int) id, f, info (id).min, info (id).max, ov); }
+float resolve (const StepPattern& p, SnareParamID id, float f, const AudioEngine::ParamOverride* ov)  { return resolveParam (p, (int) id, f, info (id).min, info (id).max, ov); }
+float resolve (const StepPattern& p, HiHatParamID id, float f, const AudioEngine::ParamOverride* ov)  { return resolveParam (p, (int) id, f, info (id).min, info (id).max, ov); }
+float resolve (const StepPattern& p, PercParamID id, float f, const AudioEngine::ParamOverride* ov)   { return resolveParam (p, (int) id, f, info (id).min, info (id).max, ov); }
+float resolve (const StepPattern& p, LeadParamID id, float f, const AudioEngine::ParamOverride* ov)   { return resolveParam (p, (int) id, f, info (id).min, info (id).max, ov); }
 
 // Builds the full set of resolved overrides for one trigger, per
 // instrument. Ranges here must match the sliders' ranges in
@@ -63,27 +64,27 @@ BassVoicingOverrides resolveBassVoicingOverrides (const StepPattern& pattern, co
 {
     using AE = AudioEngine;
     BassVoicingOverrides overrides;
-    overrides.tuneHz               = resolve (pattern, BassParamID::Tune,               stepFraction, 30.0f,  120.0f,  AE::findOverride (gp.bassOverrides, (int) BassParamID::Tune));
-    overrides.drive                = resolve (pattern, BassParamID::Drive,              stepFraction, 0.0f,   1.0f,    AE::findOverride (gp.bassOverrides, (int) BassParamID::Drive));
-    overrides.cutoffHz             = resolve (pattern, BassParamID::Cutoff,             stepFraction, 100.0f, 4000.0f, AE::findOverride (gp.bassOverrides, (int) BassParamID::Cutoff));
-    overrides.resonance            = resolve (pattern, BassParamID::Resonance,          stepFraction, 0.0f,   0.95f,   AE::findOverride (gp.bassOverrides, (int) BassParamID::Resonance));
-    overrides.decayMs              = resolve (pattern, BassParamID::Length,             stepFraction, 50.0f,  4000.0f, AE::findOverride (gp.bassOverrides, (int) BassParamID::Length));
-    overrides.amDepth              = resolve (pattern, BassParamID::AmDepth,            stepFraction, 0.0f,   1.0f,    AE::findOverride (gp.bassOverrides, (int) BassParamID::AmDepth));
-    overrides.pitchEnvAmount       = resolve (pattern, BassParamID::PitchEnvAmount,     stepFraction, 0.0f,   12.0f,   AE::findOverride (gp.bassOverrides, (int) BassParamID::PitchEnvAmount));
-    overrides.pitchEnvDecayMs      = resolve (pattern, BassParamID::PitchEnvDecay,      stepFraction, 10.0f,  300.0f,  AE::findOverride (gp.bassOverrides, (int) BassParamID::PitchEnvDecay));
-    overrides.filterEnvAmount      = resolve (pattern, BassParamID::FilterEnvAmount,    stepFraction, 0.0f,   3000.0f, AE::findOverride (gp.bassOverrides, (int) BassParamID::FilterEnvAmount));
-    overrides.filterEnvDecayMs     = resolve (pattern, BassParamID::FilterEnvDecay,     stepFraction, 10.0f,  300.0f,  AE::findOverride (gp.bassOverrides, (int) BassParamID::FilterEnvDecay));
-    overrides.driveTransientAmount = resolve (pattern, BassParamID::DriveTransientAmount, stepFraction, 0.0f, 1.0f,    AE::findOverride (gp.bassOverrides, (int) BassParamID::DriveTransientAmount));
-    auto bass = [&] (BassParamID id, float lo, float hi) { return resolve (pattern, id, stepFraction, lo, hi, AE::findOverride (gp.bassOverrides, (int) id)); };
-    overrides.warmth       = bass (BassParamID::Warmth,     0.0f, 1.0f);
-    overrides.color        = bass (BassParamID::Color,      0.0f, 1.0f);
-    overrides.colorEnv     = bass (BassParamID::ColorEnv,   0.0f, 1.0f);
-    overrides.colorDecayMs = bass (BassParamID::ColorDecay, 5.0f, 1000.0f);
-    overrides.sub          = bass (BassParamID::Sub,        0.0f, 1.0f);
-    overrides.ratio        = bass (BassParamID::Ratio,      0.5f, 8.0f);
-    overrides.feedback     = bass (BassParamID::Feedback,   0.0f, 1.0f);
-    overrides.glideMs      = bass (BassParamID::Glide,      0.0f, 300.0f);
-    overrides.driftCents   = bass (BassParamID::Drift,      0.0f, 50.0f);
+    overrides.tuneHz               = resolve (pattern, BassParamID::Tune,               stepFraction,  AE::findOverride (gp.bassOverrides, (int) BassParamID::Tune));
+    overrides.drive                = resolve (pattern, BassParamID::Drive,              stepFraction,    AE::findOverride (gp.bassOverrides, (int) BassParamID::Drive));
+    overrides.cutoffHz             = resolve (pattern, BassParamID::Cutoff,             stepFraction, AE::findOverride (gp.bassOverrides, (int) BassParamID::Cutoff));
+    overrides.resonance            = resolve (pattern, BassParamID::Resonance,          stepFraction,   AE::findOverride (gp.bassOverrides, (int) BassParamID::Resonance));
+    overrides.decayMs              = resolve (pattern, BassParamID::Length,             stepFraction, AE::findOverride (gp.bassOverrides, (int) BassParamID::Length));
+    overrides.amDepth              = resolve (pattern, BassParamID::AmDepth,            stepFraction,    AE::findOverride (gp.bassOverrides, (int) BassParamID::AmDepth));
+    overrides.pitchEnvAmount       = resolve (pattern, BassParamID::PitchEnvAmount,     stepFraction,   AE::findOverride (gp.bassOverrides, (int) BassParamID::PitchEnvAmount));
+    overrides.pitchEnvDecayMs      = resolve (pattern, BassParamID::PitchEnvDecay,      stepFraction,  AE::findOverride (gp.bassOverrides, (int) BassParamID::PitchEnvDecay));
+    overrides.filterEnvAmount      = resolve (pattern, BassParamID::FilterEnvAmount,    stepFraction, AE::findOverride (gp.bassOverrides, (int) BassParamID::FilterEnvAmount));
+    overrides.filterEnvDecayMs     = resolve (pattern, BassParamID::FilterEnvDecay,     stepFraction,  AE::findOverride (gp.bassOverrides, (int) BassParamID::FilterEnvDecay));
+    overrides.driveTransientAmount = resolve (pattern, BassParamID::DriveTransientAmount, stepFraction,    AE::findOverride (gp.bassOverrides, (int) BassParamID::DriveTransientAmount));
+    auto bass = [&] (BassParamID id) { return resolve (pattern, id, stepFraction, AE::findOverride (gp.bassOverrides, (int) id)); };
+    overrides.warmth       = bass (BassParamID::Warmth);
+    overrides.color        = bass (BassParamID::Color);
+    overrides.colorEnv     = bass (BassParamID::ColorEnv);
+    overrides.colorDecayMs = bass (BassParamID::ColorDecay);
+    overrides.sub          = bass (BassParamID::Sub);
+    overrides.ratio        = bass (BassParamID::Ratio);
+    overrides.feedback     = bass (BassParamID::Feedback);
+    overrides.glideMs      = bass (BassParamID::Glide);
+    overrides.driftCents   = bass (BassParamID::Drift);
     return overrides;
 }
 
@@ -91,28 +92,28 @@ KickVoicingOverrides resolveKickVoicingOverrides (const StepPattern& pattern, co
 {
     using AE = AudioEngine;
     KickVoicingOverrides overrides;
-    auto kick = [&] (KickParamID id, float lo, float hi) { return resolve (pattern, id, stepFraction, lo, hi, AE::findOverride (gp.kickOverrides, (int) id)); };
+    auto kick = [&] (KickParamID id) { return resolve (pattern, id, stepFraction, AE::findOverride (gp.kickOverrides, (int) id)); };
     // Tune/Decay ranges changed with the layered kick (was 30-150 / 50-800)
     // - ProjectIO's legacy-kick migration rescales old curves to these.
-    overrides.tuneHz         = kick (KickParamID::Tune,       15.0f,  120.0f);
-    overrides.punchMs        = kick (KickParamID::Punch,      5.0f,   120.0f);
-    overrides.decayMs        = kick (KickParamID::Decay,      10.0f,  800.0f);
-    overrides.drive          = kick (KickParamID::Drive,      0.0f,   1.0f);
-    overrides.cutoffHz       = kick (KickParamID::Cutoff,     40.0f,  10000.0f);
-    overrides.resonance      = kick (KickParamID::Resonance,  0.0f,   0.95f);
-    overrides.sweepSemitones = kick (KickParamID::Sweep,      0.0f,   36.0f);
-    overrides.attackMs       = kick (KickParamID::Attack,     0.0f,   50.0f);
-    overrides.holdMs         = kick (KickParamID::Hold,       0.0f,   300.0f);
-    overrides.knockLevel     = kick (KickParamID::KnockLevel, 0.0f,   1.0f);
-    overrides.knockHz        = kick (KickParamID::KnockTune,  100.0f, 800.0f);
-    overrides.knockDecayMs   = kick (KickParamID::KnockDecay, 5.0f,   100.0f);
-    overrides.clickLevel     = kick (KickParamID::Click,      0.0f,   1.0f);
-    overrides.asym           = kick (KickParamID::Asym,       0.0f,   1.0f);
-    overrides.sampleLevel    = kick (KickParamID::SampleLevel, 0.0f,  1.0f);
-    overrides.sampleTune     = kick (KickParamID::SampleTune, -24.0f, 24.0f);
-    overrides.synthLevel     = kick (KickParamID::SynthLevel, 0.0f,   1.0f);
-    overrides.bits           = kick (KickParamID::Bits,       4.0f,   16.0f);
-    overrides.crushHz        = kick (KickParamID::Crush,      2000.0f, 48000.0f);
+    overrides.tuneHz         = kick (KickParamID::Tune);
+    overrides.punchMs        = kick (KickParamID::Punch);
+    overrides.decayMs        = kick (KickParamID::Decay);
+    overrides.drive          = kick (KickParamID::Drive);
+    overrides.cutoffHz       = kick (KickParamID::Cutoff);
+    overrides.resonance      = kick (KickParamID::Resonance);
+    overrides.sweepSemitones = kick (KickParamID::Sweep);
+    overrides.attackMs       = kick (KickParamID::Attack);
+    overrides.holdMs         = kick (KickParamID::Hold);
+    overrides.knockLevel     = kick (KickParamID::KnockLevel);
+    overrides.knockHz        = kick (KickParamID::KnockTune);
+    overrides.knockDecayMs   = kick (KickParamID::KnockDecay);
+    overrides.clickLevel     = kick (KickParamID::Click);
+    overrides.asym           = kick (KickParamID::Asym);
+    overrides.sampleLevel    = kick (KickParamID::SampleLevel);
+    overrides.sampleTune     = kick (KickParamID::SampleTune);
+    overrides.synthLevel     = kick (KickParamID::SynthLevel);
+    overrides.bits           = kick (KickParamID::Bits);
+    overrides.crushHz        = kick (KickParamID::Crush);
     return overrides;
 }
 
@@ -120,12 +121,12 @@ SkankVoicingOverrides resolveSkankVoicingOverrides (const StepPattern& pattern, 
 {
     using AE = AudioEngine;
     SkankVoicingOverrides overrides;
-    overrides.tuneHz  = resolve (pattern, SkankParamID::Tune,  stepFraction, 200.0f, 800.0f, AE::findOverride (gp.skankOverrides, (int) SkankParamID::Tune));
-    overrides.decayMs = resolve (pattern, SkankParamID::Decay, stepFraction, 30.0f,  500.0f, AE::findOverride (gp.skankOverrides, (int) SkankParamID::Decay));
-    overrides.drive   = resolve (pattern, SkankParamID::Drive, stepFraction, 0.0f,   1.0f,   AE::findOverride (gp.skankOverrides, (int) SkankParamID::Drive));
-    overrides.cutoffHz  = resolve (pattern, SkankParamID::Cutoff,    stepFraction, 200.0f, 20000.0f, AE::findOverride (gp.skankOverrides, (int) SkankParamID::Cutoff));
-    overrides.resonance = resolve (pattern, SkankParamID::Resonance, stepFraction, 0.0f,   0.95f,    AE::findOverride (gp.skankOverrides, (int) SkankParamID::Resonance));
-    overrides.color     = resolve (pattern, SkankParamID::Color,     stepFraction, 0.0f,   1.0f,     AE::findOverride (gp.skankOverrides, (int) SkankParamID::Color));
+    overrides.tuneHz  = resolve (pattern, SkankParamID::Tune,  stepFraction, AE::findOverride (gp.skankOverrides, (int) SkankParamID::Tune));
+    overrides.decayMs = resolve (pattern, SkankParamID::Decay, stepFraction, AE::findOverride (gp.skankOverrides, (int) SkankParamID::Decay));
+    overrides.drive   = resolve (pattern, SkankParamID::Drive, stepFraction,   AE::findOverride (gp.skankOverrides, (int) SkankParamID::Drive));
+    overrides.cutoffHz  = resolve (pattern, SkankParamID::Cutoff,    stepFraction, AE::findOverride (gp.skankOverrides, (int) SkankParamID::Cutoff));
+    overrides.resonance = resolve (pattern, SkankParamID::Resonance, stepFraction,    AE::findOverride (gp.skankOverrides, (int) SkankParamID::Resonance));
+    overrides.color     = resolve (pattern, SkankParamID::Color,     stepFraction,     AE::findOverride (gp.skankOverrides, (int) SkankParamID::Color));
     return overrides;
 }
 
@@ -133,19 +134,19 @@ SnareVoicingOverrides resolveSnareVoicingOverrides (const StepPattern& pattern, 
 {
     using AE = AudioEngine;
     SnareVoicingOverrides overrides;
-    overrides.tuneHz    = resolve (pattern, SnareParamID::Tune,      stepFraction, 50.0f,  500.0f,  AE::findOverride (gp.snareOverrides, (int) SnareParamID::Tune));
-    overrides.noiseMix  = resolve (pattern, SnareParamID::NoiseMix,  stepFraction, 0.0f,   1.0f,    AE::findOverride (gp.snareOverrides, (int) SnareParamID::NoiseMix));
-    overrides.cutoffHz  = resolve (pattern, SnareParamID::Cutoff,    stepFraction, 200.0f, 8000.0f, AE::findOverride (gp.snareOverrides, (int) SnareParamID::Cutoff));
-    overrides.resonance = resolve (pattern, SnareParamID::Resonance, stepFraction, 0.0f,   0.95f,   AE::findOverride (gp.snareOverrides, (int) SnareParamID::Resonance));
-    overrides.decayMs   = resolve (pattern, SnareParamID::Decay,     stepFraction, 30.0f,  500.0f,  AE::findOverride (gp.snareOverrides, (int) SnareParamID::Decay));
-    overrides.drive     = resolve (pattern, SnareParamID::Drive,     stepFraction, 0.0f,   1.0f,    AE::findOverride (gp.snareOverrides, (int) SnareParamID::Drive));
-    overrides.ringMs    = resolve (pattern, SnareParamID::Ring,      stepFraction, 5.0f,   1500.0f, AE::findOverride (gp.snareOverrides, (int) SnareParamID::Ring));
-    overrides.crack     = resolve (pattern, SnareParamID::Crack,     stepFraction, 0.0f,   1.0f,    AE::findOverride (gp.snareOverrides, (int) SnareParamID::Crack));
-    overrides.sampleLevel = resolve (pattern, SnareParamID::SampleLevel, stepFraction, 0.0f,    1.0f,     AE::findOverride (gp.snareOverrides, (int) SnareParamID::SampleLevel));
-    overrides.sampleTune  = resolve (pattern, SnareParamID::SampleTune,  stepFraction, -24.0f,  24.0f,    AE::findOverride (gp.snareOverrides, (int) SnareParamID::SampleTune));
-    overrides.synthLevel  = resolve (pattern, SnareParamID::SynthLevel,  stepFraction, 0.0f,    1.0f,     AE::findOverride (gp.snareOverrides, (int) SnareParamID::SynthLevel));
-    overrides.bits        = resolve (pattern, SnareParamID::Bits,        stepFraction, 4.0f,    16.0f,    AE::findOverride (gp.snareOverrides, (int) SnareParamID::Bits));
-    overrides.crushHz     = resolve (pattern, SnareParamID::Crush,       stepFraction, 2000.0f, 48000.0f, AE::findOverride (gp.snareOverrides, (int) SnareParamID::Crush));
+    overrides.tuneHz    = resolve (pattern, SnareParamID::Tune,      stepFraction,  AE::findOverride (gp.snareOverrides, (int) SnareParamID::Tune));
+    overrides.noiseMix  = resolve (pattern, SnareParamID::NoiseMix,  stepFraction,    AE::findOverride (gp.snareOverrides, (int) SnareParamID::NoiseMix));
+    overrides.cutoffHz  = resolve (pattern, SnareParamID::Cutoff,    stepFraction, AE::findOverride (gp.snareOverrides, (int) SnareParamID::Cutoff));
+    overrides.resonance = resolve (pattern, SnareParamID::Resonance, stepFraction,   AE::findOverride (gp.snareOverrides, (int) SnareParamID::Resonance));
+    overrides.decayMs   = resolve (pattern, SnareParamID::Decay,     stepFraction,  AE::findOverride (gp.snareOverrides, (int) SnareParamID::Decay));
+    overrides.drive     = resolve (pattern, SnareParamID::Drive,     stepFraction,    AE::findOverride (gp.snareOverrides, (int) SnareParamID::Drive));
+    overrides.ringMs    = resolve (pattern, SnareParamID::Ring,      stepFraction, AE::findOverride (gp.snareOverrides, (int) SnareParamID::Ring));
+    overrides.crack     = resolve (pattern, SnareParamID::Crack,     stepFraction,    AE::findOverride (gp.snareOverrides, (int) SnareParamID::Crack));
+    overrides.sampleLevel = resolve (pattern, SnareParamID::SampleLevel, stepFraction,     AE::findOverride (gp.snareOverrides, (int) SnareParamID::SampleLevel));
+    overrides.sampleTune  = resolve (pattern, SnareParamID::SampleTune,  stepFraction,    AE::findOverride (gp.snareOverrides, (int) SnareParamID::SampleTune));
+    overrides.synthLevel  = resolve (pattern, SnareParamID::SynthLevel,  stepFraction,     AE::findOverride (gp.snareOverrides, (int) SnareParamID::SynthLevel));
+    overrides.bits        = resolve (pattern, SnareParamID::Bits,        stepFraction,    AE::findOverride (gp.snareOverrides, (int) SnareParamID::Bits));
+    overrides.crushHz     = resolve (pattern, SnareParamID::Crush,       stepFraction, AE::findOverride (gp.snareOverrides, (int) SnareParamID::Crush));
     return overrides;
 }
 
@@ -153,15 +154,15 @@ HiHatVoicingOverrides resolveHiHatVoicingOverrides (const StepPattern& pattern, 
 {
     using AE = AudioEngine;
     HiHatVoicingOverrides overrides;
-    overrides.cutoffHz  = resolve (pattern, HiHatParamID::Cutoff,    stepFraction, 2000.0f, 14000.0f, AE::findOverride (gp.hihatOverrides, (int) HiHatParamID::Cutoff));
-    overrides.resonance = resolve (pattern, HiHatParamID::Resonance, stepFraction, 0.0f,    0.95f,    AE::findOverride (gp.hihatOverrides, (int) HiHatParamID::Resonance));
-    overrides.decayMs   = resolve (pattern, HiHatParamID::Decay,     stepFraction, 20.0f,   400.0f,   AE::findOverride (gp.hihatOverrides, (int) HiHatParamID::Decay));
-    overrides.drive     = resolve (pattern, HiHatParamID::Drive,     stepFraction, 0.0f,    1.0f,     AE::findOverride (gp.hihatOverrides, (int) HiHatParamID::Drive));
-    overrides.sampleLevel = resolve (pattern, HiHatParamID::SampleLevel, stepFraction, 0.0f,    1.0f,     AE::findOverride (gp.hihatOverrides, (int) HiHatParamID::SampleLevel));
-    overrides.sampleTune  = resolve (pattern, HiHatParamID::SampleTune,  stepFraction, -24.0f,  24.0f,    AE::findOverride (gp.hihatOverrides, (int) HiHatParamID::SampleTune));
-    overrides.synthLevel  = resolve (pattern, HiHatParamID::SynthLevel,  stepFraction, 0.0f,    1.0f,     AE::findOverride (gp.hihatOverrides, (int) HiHatParamID::SynthLevel));
-    overrides.bits        = resolve (pattern, HiHatParamID::Bits,        stepFraction, 4.0f,    16.0f,    AE::findOverride (gp.hihatOverrides, (int) HiHatParamID::Bits));
-    overrides.crushHz     = resolve (pattern, HiHatParamID::Crush,       stepFraction, 2000.0f, 48000.0f, AE::findOverride (gp.hihatOverrides, (int) HiHatParamID::Crush));
+    overrides.cutoffHz  = resolve (pattern, HiHatParamID::Cutoff,    stepFraction, AE::findOverride (gp.hihatOverrides, (int) HiHatParamID::Cutoff));
+    overrides.resonance = resolve (pattern, HiHatParamID::Resonance, stepFraction,    AE::findOverride (gp.hihatOverrides, (int) HiHatParamID::Resonance));
+    overrides.decayMs   = resolve (pattern, HiHatParamID::Decay,     stepFraction,   AE::findOverride (gp.hihatOverrides, (int) HiHatParamID::Decay));
+    overrides.drive     = resolve (pattern, HiHatParamID::Drive,     stepFraction,     AE::findOverride (gp.hihatOverrides, (int) HiHatParamID::Drive));
+    overrides.sampleLevel = resolve (pattern, HiHatParamID::SampleLevel, stepFraction,     AE::findOverride (gp.hihatOverrides, (int) HiHatParamID::SampleLevel));
+    overrides.sampleTune  = resolve (pattern, HiHatParamID::SampleTune,  stepFraction,    AE::findOverride (gp.hihatOverrides, (int) HiHatParamID::SampleTune));
+    overrides.synthLevel  = resolve (pattern, HiHatParamID::SynthLevel,  stepFraction,     AE::findOverride (gp.hihatOverrides, (int) HiHatParamID::SynthLevel));
+    overrides.bits        = resolve (pattern, HiHatParamID::Bits,        stepFraction,    AE::findOverride (gp.hihatOverrides, (int) HiHatParamID::Bits));
+    overrides.crushHz     = resolve (pattern, HiHatParamID::Crush,       stepFraction, AE::findOverride (gp.hihatOverrides, (int) HiHatParamID::Crush));
     return overrides;
 }
 
@@ -169,22 +170,22 @@ LeadVoicingOverrides resolveLeadVoicingOverrides (const StepPattern& pattern, co
 {
     using AE = AudioEngine;
     LeadVoicingOverrides o;
-    auto lead = [&] (LeadParamID id, float lo, float hi) { return resolve (pattern, id, stepFraction, lo, hi, AE::findOverride (gp.leadOverrides, (int) id)); };
+    auto lead = [&] (LeadParamID id) { return resolve (pattern, id, stepFraction, AE::findOverride (gp.leadOverrides, (int) id)); };
     // ranges must match the Lead tab's sliders (MainComponent.cpp)
-    o.tuneHz       = lead (LeadParamID::Tune,         100.0f, 1000.0f);
-    o.color        = lead (LeadParamID::Color,        0.0f,   1.0f);
-    o.colorEnv     = lead (LeadParamID::ColorEnv,     0.0f,   1.0f);
-    o.ratio        = lead (LeadParamID::Ratio,        0.5f,   8.0f);
-    o.cutoffHz     = lead (LeadParamID::Cutoff,       100.0f, 20000.0f);
-    o.resonance    = lead (LeadParamID::Resonance,    0.0f,   0.95f);
-    o.filterEnv    = lead (LeadParamID::FilterEnv,    0.0f,   8000.0f);
-    o.attackMs     = lead (LeadParamID::Attack,       1.0f,   500.0f);
-    o.lengthMs     = lead (LeadParamID::Length,       10.0f,  3000.0f);
-    o.releaseMs    = lead (LeadParamID::Release,      5.0f,   1000.0f);
-    o.glideMs      = lead (LeadParamID::Glide,        0.0f,   300.0f);
-    o.vibratoCents = lead (LeadParamID::VibratoDepth, 0.0f,   100.0f);
-    o.vibratoHz    = lead (LeadParamID::VibratoRate,  0.5f,   10.0f);
-    o.drive        = lead (LeadParamID::Drive,        0.0f,   1.0f);
+    o.tuneHz       = lead (LeadParamID::Tune);
+    o.color        = lead (LeadParamID::Color);
+    o.colorEnv     = lead (LeadParamID::ColorEnv);
+    o.ratio        = lead (LeadParamID::Ratio);
+    o.cutoffHz     = lead (LeadParamID::Cutoff);
+    o.resonance    = lead (LeadParamID::Resonance);
+    o.filterEnv    = lead (LeadParamID::FilterEnv);
+    o.attackMs     = lead (LeadParamID::Attack);
+    o.lengthMs     = lead (LeadParamID::Length);
+    o.releaseMs    = lead (LeadParamID::Release);
+    o.glideMs      = lead (LeadParamID::Glide);
+    o.vibratoCents = lead (LeadParamID::VibratoDepth);
+    o.vibratoHz    = lead (LeadParamID::VibratoRate);
+    o.drive        = lead (LeadParamID::Drive);
     return o;
 }
 
@@ -192,20 +193,20 @@ PercVoicingOverrides resolvePercVoicingOverrides (const StepPattern& pattern, co
 {
     using AE = AudioEngine;
     PercVoicingOverrides overrides;
-    auto perc = [&] (PercParamID id, float lo, float hi) { return resolve (pattern, id, stepFraction, lo, hi, AE::findOverride (gp.percOverrides, (int) id)); };
+    auto perc = [&] (PercParamID id) { return resolve (pattern, id, stepFraction, AE::findOverride (gp.percOverrides, (int) id)); };
     // ranges must match the Perc tab's sliders (MainComponent.cpp)
-    overrides.tuneHz      = perc (PercParamID::Tune,        60.0f,   4000.0f);
-    overrides.ringMs      = perc (PercParamID::Ring,        3.0f,    1500.0f);
-    overrides.crack       = perc (PercParamID::Crack,       0.0f,    1.0f);
-    overrides.noiseMix    = perc (PercParamID::NoiseMix,    0.0f,    1.0f);
-    overrides.decayMs     = perc (PercParamID::Decay,       5.0f,    500.0f);
-    overrides.drive       = perc (PercParamID::Drive,       0.0f,    1.0f);
-    overrides.cutoffHz    = perc (PercParamID::Cutoff,      200.0f,  20000.0f);
-    overrides.sampleLevel = perc (PercParamID::SampleLevel, 0.0f,    1.0f);
-    overrides.sampleTune  = perc (PercParamID::SampleTune,  -24.0f,  24.0f);
-    overrides.synthLevel  = perc (PercParamID::SynthLevel,  0.0f,    1.0f);
-    overrides.bits        = perc (PercParamID::Bits,        4.0f,    16.0f);
-    overrides.crushHz     = perc (PercParamID::Crush,       2000.0f, 48000.0f);
+    overrides.tuneHz      = perc (PercParamID::Tune);
+    overrides.ringMs      = perc (PercParamID::Ring);
+    overrides.crack       = perc (PercParamID::Crack);
+    overrides.noiseMix    = perc (PercParamID::NoiseMix);
+    overrides.decayMs     = perc (PercParamID::Decay);
+    overrides.drive       = perc (PercParamID::Drive);
+    overrides.cutoffHz    = perc (PercParamID::Cutoff);
+    overrides.sampleLevel = perc (PercParamID::SampleLevel);
+    overrides.sampleTune  = perc (PercParamID::SampleTune);
+    overrides.synthLevel  = perc (PercParamID::SynthLevel);
+    overrides.bits        = perc (PercParamID::Bits);
+    overrides.crushHz     = perc (PercParamID::Crush);
     return overrides;
 }
 }
@@ -486,7 +487,7 @@ void AudioEngine::advanceStep()
         // per-step chord quality - always explicit for sequenced notes,
         // never falls back to the global knob (see SkankPatternSlot::chordIsMinor)
         int minorOverride = skankPatternSlot().getChordIsMinor (skankStep) ? 1 : 0;
-        float sawMix = resolve (skankPattern(), SkankParamID::SawMix, fraction, 0.0f, 1.0f,
+        float sawMix = resolve (skankPattern(), SkankParamID::SawMix, fraction,
                                  AudioEngine::findOverride (gp.skankOverrides, (int) SkankParamID::SawMix));
         skank.triggerChord (skankPattern().getSemitoneOffset (skankStep), stepLevelGain (skankPattern().getLevel (skankStep)),
                              sawMix, skankOverrides, minorOverride);
@@ -505,26 +506,26 @@ void AudioEngine::resolveDelaySends()
     const auto& gp = globalPatterns[(size_t) currentGlobalPatternSlot.load()];
     int step = globalStepAtomic.load();
 
-    auto resolveSend = [step] (const StepPattern& pattern, int paramId, int len, const ParamOverride* ov, float baseValue) -> float
+    auto resolveSend = [step] (const StepPattern& pattern, const ParamInfo& pi, int paramId, int len, const ParamOverride* ov, float baseValue) -> float
     {
         float fraction = len > 1 ? (float) (step % len) / (float) (len - 1) : 0.0f;
-        float send = resolveParam (pattern, paramId, fraction, 0.0f, 1.0f, ov);
+        float send = resolveParam (pattern, paramId, fraction, pi.min, pi.max, ov);
         return send >= 0.0f ? send : baseValue;
     };
 
-    resolvedKickSend.store (resolveSend (kickPattern(), (int) KickParamID::DelaySend, kickPattern().getActiveLength(),
+    resolvedKickSend.store (resolveSend (kickPattern(), info (KickParamID::DelaySend), (int) KickParamID::DelaySend, kickPattern().getActiveLength(),
                                           findOverride (gp.kickOverrides, (int) KickParamID::DelaySend), kick.delaySend.load()));
-    resolvedBassSend.store (resolveSend (bassPattern(), (int) BassParamID::DelaySend, bassPattern().getActiveLength(),
+    resolvedBassSend.store (resolveSend (bassPattern(), info (BassParamID::DelaySend), (int) BassParamID::DelaySend, bassPattern().getActiveLength(),
                                           findOverride (gp.bassOverrides, (int) BassParamID::DelaySend), bass.delaySend.load()));
-    resolvedSkankSend.store (resolveSend (skankPattern(), (int) SkankParamID::DelaySend, skankPattern().getActiveLength(),
+    resolvedSkankSend.store (resolveSend (skankPattern(), info (SkankParamID::DelaySend), (int) SkankParamID::DelaySend, skankPattern().getActiveLength(),
                                            findOverride (gp.skankOverrides, (int) SkankParamID::DelaySend), skank.delaySend.load()));
-    resolvedSnareSend.store (resolveSend (snarePattern(), (int) SnareParamID::DelaySend, snarePattern().getActiveLength(),
+    resolvedSnareSend.store (resolveSend (snarePattern(), info (SnareParamID::DelaySend), (int) SnareParamID::DelaySend, snarePattern().getActiveLength(),
                                            findOverride (gp.snareOverrides, (int) SnareParamID::DelaySend), snare.delaySend.load()));
-    resolvedHihatSend.store (resolveSend (hihatPattern(), (int) HiHatParamID::DelaySend, hihatPattern().getActiveLength(),
+    resolvedHihatSend.store (resolveSend (hihatPattern(), info (HiHatParamID::DelaySend), (int) HiHatParamID::DelaySend, hihatPattern().getActiveLength(),
                                            findOverride (gp.hihatOverrides, (int) HiHatParamID::DelaySend), hihat.delaySend.load()));
-    resolvedPercSend.store (resolveSend (percPattern(), (int) PercParamID::DelaySend, percPattern().getActiveLength(),
+    resolvedPercSend.store (resolveSend (percPattern(), info (PercParamID::DelaySend), (int) PercParamID::DelaySend, percPattern().getActiveLength(),
                                           findOverride (gp.percOverrides, (int) PercParamID::DelaySend), perc.delaySend.load()));
-    resolvedLeadSend.store (resolveSend (leadPattern(), (int) LeadParamID::DelaySend, leadPattern().getActiveLength(),
+    resolvedLeadSend.store (resolveSend (leadPattern(), info (LeadParamID::DelaySend), (int) LeadParamID::DelaySend, leadPattern().getActiveLength(),
                                           findOverride (gp.leadOverrides, (int) LeadParamID::DelaySend), lead.delaySend.load()));
 }
 
@@ -540,16 +541,16 @@ void AudioEngine::resolveDelayParams (float& feedbackOut, float& toneOut, float&
     int step = globalStepAtomic.load();
     float fraction = len > 1 ? (float) (step % len) / (float) (len - 1) : 0.0f;
 
-    auto resolve1 = [&] (DelayParamID id, float lo, float hi, const ParamOverride* ov, float baseValue) -> float
+    auto resolve1 = [&] (DelayParamID id, const ParamOverride* ov, float baseValue) -> float
     {
-        float v = resolveParam (delayPattern, (int) id, fraction, lo, hi, ov);
+        float v = resolveParam (delayPattern, (int) id, fraction, info (id).min, info (id).max, ov);
         return v >= 0.0f ? v : baseValue;
     };
 
-    feedbackOut = resolve1 (DelayParamID::Feedback, 0.0f, DubDelay::maxFeedback, findOverride (gp.delayOverrides, (int) DelayParamID::Feedback), delay.feedback.load());
-    toneOut     = resolve1 (DelayParamID::Tone,     200.0f, 8000.0f,             findOverride (gp.delayOverrides, (int) DelayParamID::Tone),     delay.toneHz.load());
-    driveOut    = resolve1 (DelayParamID::Drive,    0.0f,   1.0f,                findOverride (gp.delayOverrides, (int) DelayParamID::Drive),    delay.drive.load());
-    wetOut      = resolve1 (DelayParamID::Wet,      0.0f,   1.0f,                findOverride (gp.delayOverrides, (int) DelayParamID::Wet),      delay.wet.load());
+    feedbackOut = resolve1 (DelayParamID::Feedback, findOverride (gp.delayOverrides, (int) DelayParamID::Feedback), delay.feedback.load());
+    toneOut     = resolve1 (DelayParamID::Tone, findOverride (gp.delayOverrides, (int) DelayParamID::Tone),     delay.toneHz.load());
+    driveOut    = resolve1 (DelayParamID::Drive, findOverride (gp.delayOverrides, (int) DelayParamID::Drive),    delay.drive.load());
+    wetOut      = resolve1 (DelayParamID::Wet, findOverride (gp.delayOverrides, (int) DelayParamID::Wet),      delay.wet.load());
 }
 
 void AudioEngine::renderInstrumentsAndDelay (float* out, int numSamples)
@@ -698,7 +699,7 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
     if (manualSkankTriggerRequested.exchange (false))
     {
         auto skankOverrides = resolveSkankVoicingOverrides (skankPattern(), manualGp, 0.0f);
-        float sawMix = resolve (skankPattern(), SkankParamID::SawMix, 0.0f, 0.0f, 1.0f,
+        float sawMix = resolve (skankPattern(), SkankParamID::SawMix, 0.0f,
                                  AudioEngine::findOverride (manualGp.skankOverrides, (int) SkankParamID::SawMix));
         skank.triggerChord (0, stepLevelGain (StepLevel::Normal), sawMix, skankOverrides);
     }
