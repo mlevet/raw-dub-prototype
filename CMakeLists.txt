@@ -161,3 +161,52 @@ target_link_libraries(RawDubDemo PRIVATE
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags
 )
+
+# Phase 0 safety net - see docs/DESIGN_REVIEW.md.
+# RawDubRegressions: DSP contract checks and known-failure reproductions.
+# RawDubBaseline: golden renders of demos/*.json and callback timing.
+set(RAWDUB_ENGINE_SOURCES
+    Source/AudioEngine.cpp
+    Source/ProjectIO.cpp
+    Source/KickSynth.cpp
+    Source/BassSynth.cpp
+    Source/SkankSynth.cpp
+    Source/SnareSynth.cpp
+    Source/HiHatSynth.cpp
+    Source/DubDelay.cpp
+    Source/Sampler.cpp
+    Source/PercSynth.cpp
+    Source/LeadSynth.cpp
+)
+
+# Build fingerprint, so a baseline records exactly what produced it.
+execute_process(
+    COMMAND git -C ${CMAKE_CURRENT_SOURCE_DIR}/../DDD1BassTranslator/JUCE rev-parse --short=12 HEAD
+    OUTPUT_VARIABLE RAWDUB_JUCE_REV
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+)
+if(NOT RAWDUB_JUCE_REV)
+    set(RAWDUB_JUCE_REV "unknown")
+endif()
+string(TOUPPER "${CMAKE_BUILD_TYPE}" RAWDUB_BUILD_TYPE_UPPER)
+set(RAWDUB_FLAGS "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${RAWDUB_BUILD_TYPE_UPPER}}")
+
+foreach(tool RawDubRegressions RawDubBaseline)
+    juce_add_console_app(${tool} PRODUCT_NAME "${tool}")
+    juce_generate_juce_header(${tool})
+    target_sources(${tool} PRIVATE Tools/${tool}.cpp ${RAWDUB_ENGINE_SOURCES})
+    target_compile_definitions(${tool} PUBLIC
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        RAWDUB_JUCE_REV="${RAWDUB_JUCE_REV}"
+        RAWDUB_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
+        RAWDUB_CXX_FLAGS="${RAWDUB_FLAGS}"
+    )
+    target_link_libraries(${tool} PRIVATE
+        juce::juce_audio_formats
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags
+    )
+endforeach()
+target_link_libraries(RawDubBaseline PRIVATE juce::juce_cryptography)   # juce::SHA256

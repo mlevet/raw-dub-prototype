@@ -94,6 +94,30 @@ cmake --build build --target RawDubPrototype
 Output app is at
 `build/RawDubPrototype_artefacts/Raw Dub Prototype.app`.
 
+The checks below are console tools and also build on Linux. They were last
+run against JUCE `70ab2dbca5af` (v9.0.7), gcc 13.3.0, Release (`-O3`);
+`RawDubBaseline` prints the exact fingerprint of the build it ran from.
+
+```
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target RawDubTests RawDubRegressions RawDubBaseline
+build/RawDubTests_artefacts/Release/RawDubTests                    # project format
+build/RawDubRegressions_artefacts/Release/RawDubRegressions        # DSP contract (must pass)
+build/RawDubRegressions_artefacts/Release/RawDubRegressions known-failures   # open DSP defects
+build/RawDubBaseline_artefacts/Release/RawDubBaseline check demos Tools/baseline/golden-linux-x86_64.txt
+```
+
+`RawDubBaseline` renders the three demos through the full engine at 44.1,
+48 and 96 kHz (512-frame blocks, 60 s). Hashes must match under the same
+build fingerprint; under another build or platform, peak and RMS are
+compared within 1e-3 relative. It fails on an empty or missing demos
+folder, a project that does not load or has no song, a silent or
+non-finite render, and any baseline entry without a matching project.
+Record a Mac baseline with
+`RawDubBaseline render demos Tools/baseline/golden-mac-arm64.txt`.
+`RawDubBaseline timing demos` measures per-callback render time at 64,
+256 and 1024 frames; `RawDubBaseline blocks demos` compares block sizes.
+
 ## Further reading
 
 - `IMPLEMENTATION_NOTES.txt` - detailed walkthrough of the original
