@@ -63,7 +63,12 @@ void PercSynth::trigger (float levelGain, const PercVoicingOverrides& overrides)
 
     double cutoff = juce::jlimit (40.0, 20000.0, (double) pick (overrides.cutoffHz, cutoffHz));
     filterOn = cutoff < 19999.0;
-    svfF = juce::jmin (2.0 * std::sin (juce::MathConstants<double>::pi * juce::jmin (cutoff, sampleRate * 0.45) / sampleRate), 1.9);
+    // Prewarped TPT coefficients: unconditionally stable (the Chamberlin form
+    // needed f^2 + 1.4 f < 4, which 16 kHz at 44.1/48 kHz violated).
+    const double g = std::tan (juce::MathConstants<double>::pi * juce::jmin (cutoff, sampleRate * 0.45) / sampleRate);
+    svfA1 = 1.0 / (1.0 + g * (g + 0.7));
+    svfA2 = g * svfA1;
+    svfA3 = g * svfA2;
 
     modal.strike (modeSet.load(), juce::jlimit (20.0, sampleRate * 0.45, (double) pick (overrides.tuneHz, tuneHz)),
                   juce::jmax (0.002, (double) pick (overrides.ringMs, ringMs) / 1000.0), modalGain);
@@ -104,12 +109,14 @@ void PercSynth::renderSynth (double* out, int numSamples)
 
         if (filterOn)
         {
-            double high = x - svfLow - 0.7 * svfBand;
-            svfBand += svfF * high;
-            svfLow  += svfF * svfBand;
+            const double v3 = x - svfLow;
+            const double v1 = svfA1 * svfBand + svfA2 * v3;
+            const double v2 = svfLow + svfA2 * svfBand + svfA3 * v3;
+            svfBand = 2.0 * v1 - svfBand;
+            svfLow  = 2.0 * v2 - svfLow;
             if (! std::isfinite (svfLow) || ! std::isfinite (svfBand))
                 svfLow = svfBand = 0.0;
-            x = svfLow;
+            x = v2;
         }
 
         x *= triggerGain;
