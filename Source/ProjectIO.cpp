@@ -480,8 +480,8 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     auto* kickParams = new juce::DynamicObject();
     for (const auto& [key, id] : kickParamKeys)
         kickParams->setProperty (key, (double) engine.kick.getParam (id)->load());
-    kickParams->setProperty ("volume", (double) engine.kick.volume.load());
-    kickParams->setProperty ("muted", engine.kick.muted.load());
+    kickParams->setProperty ("volume", (double) engine.mix[(size_t) RawDub::VoiceId::Kick].level.load());
+    kickParams->setProperty ("muted", engine.mix[(size_t) RawDub::VoiceId::Kick].mute.load());
 
     auto* kickObj = new juce::DynamicObject();
     kickObj->setProperty ("version", kickFormatVersion);
@@ -497,9 +497,9 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     bassParams->setProperty ("cutoff",    (double) engine.bass.cutoffHz.load());
     bassParams->setProperty ("resonance", (double) engine.bass.resonance.load());
     bassParams->setProperty ("length",    (double) engine.bass.decayMs.load());
-    bassParams->setProperty ("volume",    (double) engine.bass.volume.load());
-    bassParams->setProperty ("muted", engine.bass.muted.load());
-    bassParams->setProperty ("delaySend", (double) engine.bass.delaySend.load());
+    bassParams->setProperty ("volume",    (double) engine.mix[(size_t) RawDub::VoiceId::Bass].level.load());
+    bassParams->setProperty ("muted", engine.mix[(size_t) RawDub::VoiceId::Bass].mute.load());
+    bassParams->setProperty ("delaySend", (double) engine.mix[(size_t) RawDub::VoiceId::Bass].sends[0].load());
     bassParams->setProperty ("useAM",     engine.bass.useAMMode.load());
     bassParams->setProperty ("amRatio",   (double) engine.bass.amRatio.load());
     bassParams->setProperty ("amDepth",   (double) engine.bass.amDepth.load());
@@ -525,9 +525,9 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     skankParams->setProperty ("decay",  (double) engine.skank.decayMs.load());
     skankParams->setProperty ("drive",  (double) engine.skank.drive.load());
     skankParams->setProperty ("minor",  engine.skank.minorChord.load());
-    skankParams->setProperty ("volume", (double) engine.skank.volume.load());
-    skankParams->setProperty ("muted", engine.skank.muted.load());
-    skankParams->setProperty ("delaySend", (double) engine.skank.delaySend.load());
+    skankParams->setProperty ("volume", (double) engine.mix[(size_t) RawDub::VoiceId::Skank].level.load());
+    skankParams->setProperty ("muted", engine.mix[(size_t) RawDub::VoiceId::Skank].mute.load());
+    skankParams->setProperty ("delaySend", (double) engine.mix[(size_t) RawDub::VoiceId::Skank].sends[0].load());
     skankParams->setProperty ("engine", engine.skank.engine.load());
     skankParams->setProperty ("openVoicing", engine.skank.openVoicing.load());
     skankParams->setProperty ("cutoff", (double) engine.skank.cutoffHz.load());
@@ -548,9 +548,9 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     snareParams->setProperty ("resonance",(double) engine.snare.resonance.load());
     snareParams->setProperty ("decay",    (double) engine.snare.decayMs.load());
     snareParams->setProperty ("drive",    (double) engine.snare.drive.load());
-    snareParams->setProperty ("volume",   (double) engine.snare.volume.load());
-    snareParams->setProperty ("muted", engine.snare.muted.load());
-    snareParams->setProperty ("delaySend",(double) engine.snare.delaySend.load());
+    snareParams->setProperty ("volume",   (double) engine.mix[(size_t) RawDub::VoiceId::Snare].level.load());
+    snareParams->setProperty ("muted", engine.mix[(size_t) RawDub::VoiceId::Snare].mute.load());
+    snareParams->setProperty ("delaySend",(double) engine.mix[(size_t) RawDub::VoiceId::Snare].sends[0].load());
     snareParams->setProperty ("engine", engine.snare.engine.load());
     snareParams->setProperty ("modeSet", engine.snare.modeSet.load());
     snareParams->setProperty ("ring", (double) engine.snare.ringMs.load());
@@ -568,9 +568,9 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     hihatParams->setProperty ("resonance",(double) engine.hihat.resonance.load());
     hihatParams->setProperty ("decay",    (double) engine.hihat.decayMs.load());
     hihatParams->setProperty ("drive",    (double) engine.hihat.drive.load());
-    hihatParams->setProperty ("volume",   (double) engine.hihat.volume.load());
-    hihatParams->setProperty ("muted", engine.hihat.muted.load());
-    hihatParams->setProperty ("delaySend",(double) engine.hihat.delaySend.load());
+    hihatParams->setProperty ("volume",   (double) engine.mix[(size_t) RawDub::VoiceId::HiHat].level.load());
+    hihatParams->setProperty ("muted", engine.mix[(size_t) RawDub::VoiceId::HiHat].mute.load());
+    hihatParams->setProperty ("delaySend",(double) engine.mix[(size_t) RawDub::VoiceId::HiHat].sends[0].load());
 
     auto* hihatObj = new juce::DynamicObject();
     saveLayers (hihatParams, hihatObj, engine.hihat.layers, file);
@@ -583,8 +583,8 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     for (const auto& [key, id] : percParamKeys)
         percParams->setProperty (key, (double) engine.perc.getParam (id)->load());
     percParams->setProperty ("modeSet", engine.perc.modeSet.load());
-    percParams->setProperty ("volume", (double) engine.perc.volume.load());
-    percParams->setProperty ("muted", engine.perc.muted.load());
+    percParams->setProperty ("volume", (double) engine.mix[(size_t) RawDub::VoiceId::Perc].level.load());
+    percParams->setProperty ("muted", engine.mix[(size_t) RawDub::VoiceId::Perc].mute.load());
     auto* percObj = new juce::DynamicObject();
     saveLayers (percParams, percObj, engine.perc.layers, file);
     percObj->setProperty ("params", juce::var (percParams));
@@ -597,8 +597,8 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
         leadParams->setProperty (key, (double) engine.lead.getParam (id)->load());
     leadParams->setProperty ("engine", engine.lead.engine.load());
     leadParams->setProperty ("legato", engine.lead.legato.load());
-    leadParams->setProperty ("volume", (double) engine.lead.volume.load());
-    leadParams->setProperty ("muted", engine.lead.muted.load());
+    leadParams->setProperty ("volume", (double) engine.mix[(size_t) RawDub::VoiceId::Lead].level.load());
+    leadParams->setProperty ("muted", engine.mix[(size_t) RawDub::VoiceId::Lead].mute.load());
     auto* leadObj = new juce::DynamicObject();
     leadObj->setProperty ("params", juce::var (leadParams));
     saveSampleRef (leadObj, engine.lead.sample.path, file);
@@ -702,8 +702,8 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
             auto* param = engine.kick.getParam (id);
             param->store ((float) (double) p.getProperty (key, (double) param->load()));
         }
-        engine.kick.volume.store  ((float) (double) p.getProperty ("volume", (double) engine.kick.volume.load()));
-        engine.kick.muted.store  ((bool) p.getProperty ("muted", engine.kick.muted.load()));
+        engine.mix[(size_t) RawDub::VoiceId::Kick].level.store  ((float) (double) p.getProperty ("volume", (double) engine.mix[(size_t) RawDub::VoiceId::Kick].level.load()));
+        engine.mix[(size_t) RawDub::VoiceId::Kick].mute.store  ((bool) p.getProperty ("muted", engine.mix[(size_t) RawDub::VoiceId::Kick].mute.load()));
         legacyKick = (int) kickVar.getProperty ("version", 1) < kickFormatVersion;
         loadLayers (p, kickVar, engine.kick.layers, engine.samples, file, false); // its knobs are in kickParamKeys
 
@@ -731,9 +731,9 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         engine.bass.cutoffHz.store  ((float) (double) p.getProperty ("cutoff",    (double) engine.bass.cutoffHz.load()));
         engine.bass.resonance.store ((float) (double) p.getProperty ("resonance", (double) engine.bass.resonance.load()));
         engine.bass.decayMs.store   ((float) (double) p.getProperty ("length",    (double) engine.bass.decayMs.load()));
-        engine.bass.volume.store   ((float) (double) p.getProperty ("volume",    (double) engine.bass.volume.load()));
-        engine.bass.muted.store   ((bool) p.getProperty ("muted", engine.bass.muted.load()));
-        engine.bass.delaySend.store ((float) (double) p.getProperty ("delaySend", (double) engine.bass.delaySend.load()));
+        engine.mix[(size_t) RawDub::VoiceId::Bass].level.store   ((float) (double) p.getProperty ("volume",    (double) engine.mix[(size_t) RawDub::VoiceId::Bass].level.load()));
+        engine.mix[(size_t) RawDub::VoiceId::Bass].mute.store   ((bool) p.getProperty ("muted", engine.mix[(size_t) RawDub::VoiceId::Bass].mute.load()));
+        engine.mix[(size_t) RawDub::VoiceId::Bass].sends[0].store ((float) (double) p.getProperty ("delaySend", (double) engine.mix[(size_t) RawDub::VoiceId::Bass].sends[0].load()));
         engine.bass.useAMMode.store ((bool) p.getProperty ("useAM", engine.bass.useAMMode.load()));
         engine.bass.amRatio.store  ((float) (double) p.getProperty ("amRatio",   (double) engine.bass.amRatio.load()));
         engine.bass.amDepth.store  ((float) (double) p.getProperty ("amDepth",   (double) engine.bass.amDepth.load()));
@@ -773,9 +773,9 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         engine.skank.decayMs.store   ((float) (double) p.getProperty ("decay",  (double) engine.skank.decayMs.load()));
         engine.skank.drive.store     ((float) (double) p.getProperty ("drive",  (double) engine.skank.drive.load()));
         engine.skank.minorChord.store ((bool) p.getProperty ("minor", engine.skank.minorChord.load()));
-        engine.skank.volume.store    ((float) (double) p.getProperty ("volume", (double) engine.skank.volume.load()));
-        engine.skank.muted.store    ((bool) p.getProperty ("muted", engine.skank.muted.load()));
-        engine.skank.delaySend.store ((float) (double) p.getProperty ("delaySend", (double) engine.skank.delaySend.load()));
+        engine.mix[(size_t) RawDub::VoiceId::Skank].level.store    ((float) (double) p.getProperty ("volume", (double) engine.mix[(size_t) RawDub::VoiceId::Skank].level.load()));
+        engine.mix[(size_t) RawDub::VoiceId::Skank].mute.store    ((bool) p.getProperty ("muted", engine.mix[(size_t) RawDub::VoiceId::Skank].mute.load()));
+        engine.mix[(size_t) RawDub::VoiceId::Skank].sends[0].store ((float) (double) p.getProperty ("delaySend", (double) engine.mix[(size_t) RawDub::VoiceId::Skank].sends[0].load()));
         // engines (Phase 5): absent = saved before them -> Classic, close
         // voicing, filter off (the original sound)
         engine.skank.engine.store (juce::jlimit (0, (int) SkankEngine::Count - 1, (int) p.getProperty ("engine", (int) SkankEngine::Classic)));
@@ -826,9 +826,9 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         engine.snare.resonance.store ((float) (double) p.getProperty ("resonance", (double) engine.snare.resonance.load()));
         engine.snare.decayMs.store   ((float) (double) p.getProperty ("decay",     (double) engine.snare.decayMs.load()));
         engine.snare.drive.store     ((float) (double) p.getProperty ("drive",     (double) engine.snare.drive.load()));
-        engine.snare.volume.store    ((float) (double) p.getProperty ("volume",    (double) engine.snare.volume.load()));
-        engine.snare.muted.store    ((bool) p.getProperty ("muted", engine.snare.muted.load()));
-        engine.snare.delaySend.store ((float) (double) p.getProperty ("delaySend", (double) engine.snare.delaySend.load()));
+        engine.mix[(size_t) RawDub::VoiceId::Snare].level.store    ((float) (double) p.getProperty ("volume",    (double) engine.mix[(size_t) RawDub::VoiceId::Snare].level.load()));
+        engine.mix[(size_t) RawDub::VoiceId::Snare].mute.store    ((bool) p.getProperty ("muted", engine.mix[(size_t) RawDub::VoiceId::Snare].mute.load()));
+        engine.mix[(size_t) RawDub::VoiceId::Snare].sends[0].store ((float) (double) p.getProperty ("delaySend", (double) engine.mix[(size_t) RawDub::VoiceId::Snare].sends[0].load()));
         loadLayers (p, snareVar, engine.snare.layers, engine.samples, file, true);
         // Modal engine (Phase 6): absent = saved before it -> Classic
         engine.snare.engine.store (juce::jlimit (0, 1, (int) p.getProperty ("engine", 0)));
@@ -853,9 +853,9 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         engine.hihat.resonance.store ((float) (double) p.getProperty ("resonance", (double) engine.hihat.resonance.load()));
         engine.hihat.decayMs.store   ((float) (double) p.getProperty ("decay",     (double) engine.hihat.decayMs.load()));
         engine.hihat.drive.store     ((float) (double) p.getProperty ("drive",     (double) engine.hihat.drive.load()));
-        engine.hihat.volume.store    ((float) (double) p.getProperty ("volume",    (double) engine.hihat.volume.load()));
-        engine.hihat.muted.store    ((bool) p.getProperty ("muted", engine.hihat.muted.load()));
-        engine.hihat.delaySend.store ((float) (double) p.getProperty ("delaySend", (double) engine.hihat.delaySend.load()));
+        engine.mix[(size_t) RawDub::VoiceId::HiHat].level.store    ((float) (double) p.getProperty ("volume",    (double) engine.mix[(size_t) RawDub::VoiceId::HiHat].level.load()));
+        engine.mix[(size_t) RawDub::VoiceId::HiHat].mute.store    ((bool) p.getProperty ("muted", engine.mix[(size_t) RawDub::VoiceId::HiHat].mute.load()));
+        engine.mix[(size_t) RawDub::VoiceId::HiHat].sends[0].store ((float) (double) p.getProperty ("delaySend", (double) engine.mix[(size_t) RawDub::VoiceId::HiHat].sends[0].load()));
         loadLayers (p, hihatVar, engine.hihat.layers, engine.samples, file, true);
 
         auto* bankArr = hihatVar.getProperty ("patternBank", juce::var()).getArray();
@@ -871,6 +871,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
     // Perc, never whatever the previously open project had
     auto percVar = rootVar.getProperty ("perc", juce::var());
     engine.perc.resetToDefaults();
+    engine.mix[(size_t) VoiceId::Perc].setShippedDefaults (VoiceId::Perc); // fader, mute, send: part of the synth's reset before S4
     for (auto& pattern : engine.bank<VoiceId::Perc>())
     {
         pattern.clearAll();
@@ -886,8 +887,8 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
             param->store ((float) (double) p.getProperty (key, (double) param->load()));
         }
         engine.perc.modeSet.store (juce::jlimit (0, numModeSets - 1, (int) p.getProperty ("modeSet", engine.perc.modeSet.load())));
-        engine.perc.volume.store ((float) (double) p.getProperty ("volume", (double) engine.perc.volume.load()));
-        engine.perc.muted.store ((bool) p.getProperty ("muted", false));
+        engine.mix[(size_t) RawDub::VoiceId::Perc].level.store ((float) (double) p.getProperty ("volume", (double) engine.mix[(size_t) RawDub::VoiceId::Perc].level.load()));
+        engine.mix[(size_t) RawDub::VoiceId::Perc].mute.store ((bool) p.getProperty ("muted", false));
         loadLayers (p, percVar, engine.perc.layers, engine.samples, file, true);
 
         if (auto* bankArr = percVar.getProperty ("patternBank", juce::var()).getArray())
@@ -901,6 +902,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
     // Lead (Phase 7) - absent = saved before it existed: an empty, default Lead
     auto leadVar = rootVar.getProperty ("lead", juce::var());
     engine.lead.resetToDefaults();
+    engine.mix[(size_t) VoiceId::Lead].setShippedDefaults (VoiceId::Lead); // fader, mute, send: part of the synth's reset before S4
     for (auto& pattern : engine.bank<VoiceId::Lead>())
     {
         pattern.clearAll();
@@ -917,8 +919,8 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         }
         engine.lead.engine.store (juce::jlimit (0, (int) LeadEngine::Count - 1, (int) p.getProperty ("engine", 0)));
         engine.lead.legato.store ((bool) p.getProperty ("legato", true));
-        engine.lead.volume.store ((float) (double) p.getProperty ("volume", (double) engine.lead.volume.load()));
-        engine.lead.muted.store ((bool) p.getProperty ("muted", false));
+        engine.mix[(size_t) RawDub::VoiceId::Lead].level.store ((float) (double) p.getProperty ("volume", (double) engine.mix[(size_t) RawDub::VoiceId::Lead].level.load()));
+        engine.mix[(size_t) RawDub::VoiceId::Lead].mute.store ((bool) p.getProperty ("muted", false));
         if (auto sampleFile = sampleRefFile (leadVar, file); sampleFile != juce::File())
             engine.lead.sample.load (engine.samples, sampleFile);
 

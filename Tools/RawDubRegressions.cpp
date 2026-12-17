@@ -344,7 +344,7 @@ void contractPercIntoDelay()
         engine.prepare (sr, blockSize);
         engine.perc.cutoffHz.store (16000.0f);
         engine.perc.drive.store (0.0f);
-        engine.perc.delaySend.store (0.0f);
+        engine.mix[(size_t) RawDub::VoiceId::Perc].sends[0].store (0.0f);
         juce::AudioBuffer<float> buffer (2, blockSize);
         long badDuring = 0, badAfter = 0;
         engine.requestManualPercTrigger();
@@ -444,8 +444,8 @@ void contractSilenceIsRejected()
     {
         PercSynth v;
         v.prepare (sr);
-        v.volume.store (0.0f);
-        auto s = renderVoice (sr, runSeconds, fourHits, [&] { v.trigger(); }, [&] (float* o, int n) { v.renderAdd (o, n); });
+        // gain 0 = what a strip at volume 0 (or muted) hands the synth
+        auto s = renderVoice (sr, runSeconds, fourHits, [&] { v.trigger(); }, [&] (float* o, int n) { v.renderAdd (o, n, 0.0); });
         expect ("Perc at volume 0 is not 'stable' @ " + rateName (sr), ! stable (s, 2.0), describe (s));
     }
 }

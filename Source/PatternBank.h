@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "VoiceId.h"
 #include "StepPattern.h"
 #include "SkankPatternSlot.h"
 #include <atomic>
@@ -7,11 +8,6 @@
 
 namespace RawDub
 {
-// One id per voice, in the order the engine has always used for its
-// seven instruments. Values index per-voice containers.
-enum class VoiceId { Kick, Bass, Skank, Snare, HiHat, Perc, Lead };
-constexpr int numVoices = 7;
-
 // The StepPattern inside a bank slot (Skank's slot wraps one).
 inline StepPattern& stepsOf (StepPattern& p)            { return p; }
 inline const StepPattern& stepsOf (const StepPattern& p) { return p; }

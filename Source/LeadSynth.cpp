@@ -40,9 +40,6 @@ void LeadSynth::resetToDefaults()
     vibratoCents.store (0.0f);
     vibratoHz.store (5.0f);
     drive.store (0.1f);
-    volume.store (0.7f);
-    muted.store (false);
-    delaySend.store (0.25f);
     sample.clear();
 }
 
@@ -64,7 +61,7 @@ std::atomic<float>* LeadSynth::getParam (LeadParamID id)
         case LeadParamID::VibratoDepth: return &vibratoCents;
         case LeadParamID::VibratoRate:  return &vibratoHz;
         case LeadParamID::Drive:        return &drive;
-        case LeadParamID::DelaySend:    return &delaySend;
+        case LeadParamID::DelaySend:    return delaySendParam;
         case LeadParamID::Count:        break;
     }
     return nullptr;
@@ -136,13 +133,12 @@ void LeadSynth::trigger (int semitoneOffset, float levelGain, const LeadVoicingO
                 sampleVoice.start (playingZone, SampleSlot::speedFor (*playingZone, freq), 1.0f, 0.0);
 }
 
-void LeadSynth::renderAdd (float* out, int numSamples)
+void LeadSynth::renderAdd (float* out, int numSamples, double vol)
 {
     if (! active)
         return;
 
     const double dt = 1.0 / sampleRate;
-    const double vol = muted.load() ? 0.0 : (double) volume.load();
     const auto eng = (LeadEngine) engineSnapshot;
 
     for (int done = 0; done < numSamples && active;)

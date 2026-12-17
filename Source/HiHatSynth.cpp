@@ -16,9 +16,6 @@ void HiHatSynth::resetToDefaults()
     resonance.store (0.1f);
     decayMs.store (60.0f);
     drive.store (0.1f);
-    volume.store (0.7f);
-    muted.store (false);
-    delaySend.store (0.0f);
     layers.resetToDefaults();
 }
 
@@ -30,7 +27,7 @@ std::atomic<float>* HiHatSynth::getParam (HiHatParamID id)
         case HiHatParamID::Resonance: return &resonance;
         case HiHatParamID::Decay: return &decayMs;
         case HiHatParamID::Drive: return &drive;
-        case HiHatParamID::DelaySend: return &delaySend;
+        case HiHatParamID::DelaySend: return delaySendParam;
         case HiHatParamID::SampleLevel: return &layers.sampleLevel;
         case HiHatParamID::SampleTune:  return &layers.sampleTune;
         case HiHatParamID::SynthLevel:  return &layers.synthLevel;
@@ -90,12 +87,11 @@ void HiHatSynth::trigger (float levelGain, const HiHatVoicingOverrides& override
                     pick (overrides.synthLevel, layers.synthLevel), pick (overrides.bits, layers.bits), pick (overrides.crushHz, layers.crushHz));
 }
 
-void HiHatSynth::renderAdd (float* out, int numSamples)
+void HiHatSynth::renderAdd (float* out, int numSamples, double vol)
 {
     if (! active && ! layers.isRinging())
         return;
 
-    const double vol = muted.load() ? 0.0 : (double) volume.load();
 
     // same chunked synth -> layers -> Volume path as KickSynth::renderAdd
     for (int done = 0; done < numSamples;)

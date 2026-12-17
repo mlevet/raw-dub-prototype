@@ -262,8 +262,8 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (kickMuteButton);
     kickMuteButton.onClick = [this]
     {
-        bool newMuted = ! engine.kick.muted.load();
-        engine.kick.muted.store (newMuted);
+        bool newMuted = ! engine.mix[(size_t) RawDub::VoiceId::Kick].mute.load();
+        engine.mix[(size_t) RawDub::VoiceId::Kick].mute.store (newMuted);
         kickMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
         kickMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
     };
@@ -411,7 +411,7 @@ MainComponent::MainComponent()
         // Volume - continuously-read mixing control, plain row, see
         // kickPlainRows' comment in MainComponent.h.
         ParamSpec plainSpecs[1] = {
-            { "Volume", &engine.kick.volume, 0.0, 1.0, 0.01 },
+            { "Volume", &engine.mix[(size_t) RawDub::VoiceId::Kick].level, 0.0, 1.0, 0.01 },
         };
         for (int i = 0; i < 1; ++i)
         {
@@ -451,8 +451,8 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (bassMuteButton);
     bassMuteButton.onClick = [this]
     {
-        bool newMuted = ! engine.bass.muted.load();
-        engine.bass.muted.store (newMuted);
+        bool newMuted = ! engine.mix[(size_t) RawDub::VoiceId::Bass].mute.load();
+        engine.mix[(size_t) RawDub::VoiceId::Bass].mute.store (newMuted);
         bassMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
         bassMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
     };
@@ -669,7 +669,7 @@ MainComponent::MainComponent()
         setupCurveableParam (bassCurveRows[8], "Amount", engine.bass.filterEnvAmount,  0.0, 3000.0, 10.0, (int) BassParamID::FilterEnvAmount, 1, bassPattern, bassOverrides);
         setupCurveableParam (bassCurveRows[9], "Decay",  engine.bass.filterEnvDecayMs, 10.0, 300.0, 5.0,  (int) BassParamID::FilterEnvDecay, 1, bassPattern, bassOverrides);
         setupCurveableParam (bassCurveRows[10], "Amount", engine.bass.driveTransientAmount, 0.0, 1.0, 0.01, (int) BassParamID::DriveTransientAmount, 1, bassPattern, bassOverrides);
-        setupCurveableParam (bassCurveRows[11], "Delay Send", engine.bass.delaySend, 0.0, 1.0, 0.01, (int) BassParamID::DelaySend, 1, bassPattern, bassOverrides);
+        setupCurveableParam (bassCurveRows[11], "Delay Send", engine.mix[(size_t) RawDub::VoiceId::Bass].sends[0], 0.0, 1.0, 0.01, (int) BassParamID::DelaySend, 1, bassPattern, bassOverrides);
 
         // engine + motion rows - ranges must match resolveBassVoicingOverrides
         struct EngineRowSpec { const char* name; BassParamID id; double minV, maxV, step; };
@@ -733,7 +733,7 @@ MainComponent::MainComponent()
         // Volume - continuously-read mixing control, plain row, see
         // bassPlainRows' comment in MainComponent.h.
         ParamSpec plainSpecs[1] = {
-            { "Volume", &engine.bass.volume, 0.0, 1.0, 0.01 },
+            { "Volume", &engine.mix[(size_t) RawDub::VoiceId::Bass].level, 0.0, 1.0, 0.01 },
         };
         for (int i = 0; i < 1; ++i)
         {
@@ -777,8 +777,8 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (skankMuteButton);
     skankMuteButton.onClick = [this]
     {
-        bool newMuted = ! engine.skank.muted.load();
-        engine.skank.muted.store (newMuted);
+        bool newMuted = ! engine.mix[(size_t) RawDub::VoiceId::Skank].mute.load();
+        engine.mix[(size_t) RawDub::VoiceId::Skank].mute.store (newMuted);
         skankMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
         skankMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
     };
@@ -966,7 +966,7 @@ MainComponent::MainComponent()
         setupCurveableParam (skankCurveRows[0], "Tune",  engine.skank.tuneHz,  200.0, 800.0, 1.0,  (int) SkankParamID::Tune,  2, skankPattern, skankOverrides);
         setupCurveableParam (skankCurveRows[1], "Decay", engine.skank.decayMs, 30.0, 500.0, 1.0,  (int) SkankParamID::Decay, 2, skankPattern, skankOverrides);
         setupCurveableParam (skankCurveRows[2], "Drive", engine.skank.drive,   0.0,  1.0,   0.01, (int) SkankParamID::Drive, 2, skankPattern, skankOverrides);
-        setupCurveableParam (skankCurveRows[3], "Delay Send", engine.skank.delaySend, 0.0, 1.0, 0.01, (int) SkankParamID::DelaySend, 2, skankPattern, skankOverrides);
+        setupCurveableParam (skankCurveRows[3], "Delay Send", engine.mix[(size_t) RawDub::VoiceId::Skank].sends[0], 0.0, 1.0, 0.01, (int) SkankParamID::DelaySend, 2, skankPattern, skankOverrides);
         setupCurveableParam (skankCurveRows[4], "SawMix", engine.skank.sawMix, 0.0, 1.0, 0.01, (int) SkankParamID::SawMix, 2, skankPattern, skankOverrides);
         // ranges must match resolveSkankVoicingOverrides
         setupCurveableParam (skankEngineRows[0], "Cutoff",    engine.skank.cutoffHz,  200.0, 20000.0, 10.0, (int) SkankParamID::Cutoff,    2, skankPattern, skankOverrides);
@@ -1013,7 +1013,7 @@ MainComponent::MainComponent()
         // Volume - continuously-read mixing control, plain row, see
         // skankPlainRows' comment in MainComponent.h.
         ParamSpec plainSpecs[1] = {
-            { "Volume", &engine.skank.volume, 0.0, 1.0, 0.01 },
+            { "Volume", &engine.mix[(size_t) RawDub::VoiceId::Skank].level, 0.0, 1.0, 0.01 },
         };
         for (int i = 0; i < 1; ++i)
         {
@@ -1049,8 +1049,8 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (snareMuteButton);
     snareMuteButton.onClick = [this]
     {
-        bool newMuted = ! engine.snare.muted.load();
-        engine.snare.muted.store (newMuted);
+        bool newMuted = ! engine.mix[(size_t) RawDub::VoiceId::Snare].mute.load();
+        engine.mix[(size_t) RawDub::VoiceId::Snare].mute.store (newMuted);
         snareMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
         snareMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
     };
@@ -1147,7 +1147,7 @@ MainComponent::MainComponent()
         setupCurveableParam (snareCurveRows[3], "Resonance", engine.snare.resonance, 0.0,   0.95,   0.01, (int) SnareParamID::Resonance, 3, snarePattern, snareOverrides);
         setupCurveableParam (snareCurveRows[4], "Decay",     engine.snare.decayMs,   30.0,  500.0,  1.0,  (int) SnareParamID::Decay,     3, snarePattern, snareOverrides);
         setupCurveableParam (snareCurveRows[5], "Drive",     engine.snare.drive,     0.0,   1.0,    0.01, (int) SnareParamID::Drive,     3, snarePattern, snareOverrides);
-        setupCurveableParam (snareCurveRows[6], "Delay Send", engine.snare.delaySend, 0.0,  1.0,    0.01, (int) SnareParamID::DelaySend, 3, snarePattern, snareOverrides);
+        setupCurveableParam (snareCurveRows[6], "Delay Send", engine.mix[(size_t) RawDub::VoiceId::Snare].sends[0], 0.0,  1.0,    0.01, (int) SnareParamID::DelaySend, 3, snarePattern, snareOverrides);
         // ranges must match resolveSnareVoicingOverrides
         setupCurveableParam (snareModalRows[0], "Ring",  engine.snare.ringMs, 5.0, 1500.0, 1.0,  (int) SnareParamID::Ring,  3, snarePattern, snareOverrides);
         setupCurveableParam (snareModalRows[1], "Crack", engine.snare.crack,  0.0, 1.0,    0.01, (int) SnareParamID::Crack, 3, snarePattern, snareOverrides);
@@ -1176,7 +1176,7 @@ MainComponent::MainComponent()
         // Volume - continuously-read mixing control, plain row, see
         // snarePlainRows' comment in MainComponent.h.
         ParamSpec plainSpecs[1] = {
-            { "Volume", &engine.snare.volume, 0.0, 1.0, 0.01 },
+            { "Volume", &engine.mix[(size_t) RawDub::VoiceId::Snare].level, 0.0, 1.0, 0.01 },
         };
         for (int i = 0; i < 1; ++i)
         {
@@ -1212,8 +1212,8 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (percMuteButton);
     percMuteButton.onClick = [this]
     {
-        bool newMuted = ! engine.perc.muted.load();
-        engine.perc.muted.store (newMuted);
+        bool newMuted = ! engine.mix[(size_t) RawDub::VoiceId::Perc].mute.load();
+        engine.mix[(size_t) RawDub::VoiceId::Perc].mute.store (newMuted);
         percMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
         percMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
     };
@@ -1348,8 +1348,8 @@ MainComponent::MainComponent()
         row.slider.setScrollWheelEnabled (false);
         row.slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 70, 22);
         row.slider.setRange (0.0, 1.0, 0.01);
-        row.slider.setValue ((double) engine.perc.volume.load(), juce::dontSendNotification);
-        row.slider.onValueChange = [this] { engine.perc.volume.store ((float) percPlainRows[0].slider.getValue()); };
+        row.slider.setValue ((double) engine.mix[(size_t) RawDub::VoiceId::Perc].level.load(), juce::dontSendNotification);
+        row.slider.onValueChange = [this] { engine.mix[(size_t) RawDub::VoiceId::Perc].level.store ((float) percPlainRows[0].slider.getValue()); };
     }
 
     // --- Lead (melody voice, Phase 7) ---
@@ -1366,8 +1366,8 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (leadMuteButton);
     leadMuteButton.onClick = [this]
     {
-        bool newMuted = ! engine.lead.muted.load();
-        engine.lead.muted.store (newMuted);
+        bool newMuted = ! engine.mix[(size_t) RawDub::VoiceId::Lead].mute.load();
+        engine.mix[(size_t) RawDub::VoiceId::Lead].mute.store (newMuted);
         leadMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
         leadMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
     };
@@ -1514,8 +1514,8 @@ MainComponent::MainComponent()
         row.slider.setScrollWheelEnabled (false);
         row.slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 70, 22);
         row.slider.setRange (0.0, 1.0, 0.01);
-        row.slider.setValue ((double) engine.lead.volume.load(), juce::dontSendNotification);
-        row.slider.onValueChange = [this] { engine.lead.volume.store ((float) leadPlainRows[0].slider.getValue()); };
+        row.slider.setValue ((double) engine.mix[(size_t) RawDub::VoiceId::Lead].level.load(), juce::dontSendNotification);
+        row.slider.onValueChange = [this] { engine.mix[(size_t) RawDub::VoiceId::Lead].level.store ((float) leadPlainRows[0].slider.getValue()); };
     }
 
     // --- Hi-Hat (closed) ---
@@ -1532,8 +1532,8 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (hihatMuteButton);
     hihatMuteButton.onClick = [this]
     {
-        bool newMuted = ! engine.hihat.muted.load();
-        engine.hihat.muted.store (newMuted);
+        bool newMuted = ! engine.mix[(size_t) RawDub::VoiceId::HiHat].mute.load();
+        engine.mix[(size_t) RawDub::VoiceId::HiHat].mute.store (newMuted);
         hihatMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
         hihatMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
     };
@@ -1628,7 +1628,7 @@ MainComponent::MainComponent()
         setupCurveableParam (hihatCurveRows[1], "Resonance", engine.hihat.resonance, 0.0,    0.95,    0.01, (int) HiHatParamID::Resonance, 4, hihatPattern, hihatOverrides);
         setupCurveableParam (hihatCurveRows[2], "Decay",     engine.hihat.decayMs,   20.0,   400.0,   1.0,  (int) HiHatParamID::Decay,     4, hihatPattern, hihatOverrides);
         setupCurveableParam (hihatCurveRows[3], "Drive",     engine.hihat.drive,     0.0,    1.0,     0.01, (int) HiHatParamID::Drive,     4, hihatPattern, hihatOverrides);
-        setupCurveableParam (hihatCurveRows[4], "Delay Send", engine.hihat.delaySend, 0.0,   1.0,     0.01, (int) HiHatParamID::DelaySend, 4, hihatPattern, hihatOverrides);
+        setupCurveableParam (hihatCurveRows[4], "Delay Send", engine.mix[(size_t) RawDub::VoiceId::HiHat].sends[0], 0.0,   1.0,     0.01, (int) HiHatParamID::DelaySend, 4, hihatPattern, hihatOverrides);
         setupLayerPanel (hihatLayerPanel, engine.hihat.layers,
                          { (int) HiHatParamID::SampleLevel, (int) HiHatParamID::SampleTune, (int) HiHatParamID::SynthLevel,
                            (int) HiHatParamID::Bits, (int) HiHatParamID::Crush },
@@ -1637,7 +1637,7 @@ MainComponent::MainComponent()
         // Volume - continuously-read mixing control, plain row, see
         // hihatPlainRows' comment in MainComponent.h.
         ParamSpec plainSpecs[1] = {
-            { "Volume", &engine.hihat.volume, 0.0, 1.0, 0.01 },
+            { "Volume", &engine.mix[(size_t) RawDub::VoiceId::HiHat].level, 0.0, 1.0, 0.01 },
         };
         for (int i = 0; i < 1; ++i)
         {
@@ -3341,11 +3341,11 @@ void MainComponent::refreshParamSlidersFromEngine()
         btn.setColour (juce::TextButton::textColourOffId, muted ? juce::Colours::white : juce::Colours::black);
     };
 
-    kickPlainRows[0].slider.setValue ((double) engine.kick.volume.load(), juce::dontSendNotification);
-    refreshMuteButton (kickMuteButton, engine.kick.muted.load());
+    kickPlainRows[0].slider.setValue ((double) engine.mix[(size_t) RawDub::VoiceId::Kick].level.load(), juce::dontSendNotification);
+    refreshMuteButton (kickMuteButton, engine.mix[(size_t) RawDub::VoiceId::Kick].mute.load());
 
-    bassPlainRows[0].slider.setValue ((double) engine.bass.volume.load(), juce::dontSendNotification);
-    refreshMuteButton (bassMuteButton, engine.bass.muted.load());
+    bassPlainRows[0].slider.setValue ((double) engine.mix[(size_t) RawDub::VoiceId::Bass].level.load(), juce::dontSendNotification);
+    refreshMuteButton (bassMuteButton, engine.mix[(size_t) RawDub::VoiceId::Bass].mute.load());
 
     bool useAM = engine.bass.useAMMode.load();
     bassHarmonicModeButton.setButtonText (useAM ? "Harmonic: AM" : "Harmonic: Drive");
@@ -3354,26 +3354,26 @@ void MainComponent::refreshParamSlidersFromEngine()
     bassAmRatioButtons[1].setToggleState (ratio == 2.0f, juce::dontSendNotification);
     bassAmRatioButtons[2].setToggleState (ratio == 3.0f, juce::dontSendNotification);
 
-    skankPlainRows[0].slider.setValue ((double) engine.skank.volume.load(), juce::dontSendNotification);
-    refreshMuteButton (skankMuteButton, engine.skank.muted.load());
+    skankPlainRows[0].slider.setValue ((double) engine.mix[(size_t) RawDub::VoiceId::Skank].level.load(), juce::dontSendNotification);
+    refreshMuteButton (skankMuteButton, engine.mix[(size_t) RawDub::VoiceId::Skank].mute.load());
     refreshPatternSharingIndicators();
     bool isMinor = engine.skank.minorChord.load();
     skankMajorButton.setToggleState (! isMinor, juce::dontSendNotification);
     skankMinorButton.setToggleState (isMinor, juce::dontSendNotification);
 
-    snarePlainRows[0].slider.setValue ((double) engine.snare.volume.load(), juce::dontSendNotification);
-    refreshMuteButton (snareMuteButton, engine.snare.muted.load());
-    percPlainRows[0].slider.setValue ((double) engine.perc.volume.load(), juce::dontSendNotification);
-    refreshMuteButton (percMuteButton, engine.perc.muted.load());
+    snarePlainRows[0].slider.setValue ((double) engine.mix[(size_t) RawDub::VoiceId::Snare].level.load(), juce::dontSendNotification);
+    refreshMuteButton (snareMuteButton, engine.mix[(size_t) RawDub::VoiceId::Snare].mute.load());
+    percPlainRows[0].slider.setValue ((double) engine.mix[(size_t) RawDub::VoiceId::Perc].level.load(), juce::dontSendNotification);
+    refreshMuteButton (percMuteButton, engine.mix[(size_t) RawDub::VoiceId::Perc].mute.load());
     refreshLayerPanel (percLayerPanel);
     refreshPercModes();
-    leadPlainRows[0].slider.setValue ((double) engine.lead.volume.load(), juce::dontSendNotification);
-    refreshMuteButton (leadMuteButton, engine.lead.muted.load());
+    leadPlainRows[0].slider.setValue ((double) engine.mix[(size_t) RawDub::VoiceId::Lead].level.load(), juce::dontSendNotification);
+    refreshMuteButton (leadMuteButton, engine.mix[(size_t) RawDub::VoiceId::Lead].mute.load());
     refreshSampleRow (leadSampleRow);
     refreshLeadEngine();
 
-    hihatPlainRows[0].slider.setValue ((double) engine.hihat.volume.load(), juce::dontSendNotification);
-    refreshMuteButton (hihatMuteButton, engine.hihat.muted.load());
+    hihatPlainRows[0].slider.setValue ((double) engine.mix[(size_t) RawDub::VoiceId::HiHat].level.load(), juce::dontSendNotification);
+    refreshMuteButton (hihatMuteButton, engine.mix[(size_t) RawDub::VoiceId::HiHat].mute.load());
 
     delayTimeRow.slider.setValue ((double) engine.delay.timeMs.load(), juce::dontSendNotification);
     refreshDelaySync();

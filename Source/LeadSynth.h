@@ -1,4 +1,5 @@
 #pragma once
+#include "MixStrip.h"
 #include <JuceHeader.h>
 #include <atomic>
 #include "ParamID.h"
@@ -47,7 +48,7 @@ class LeadSynth
 public:
     void prepare (double sampleRate);
     void trigger (int semitoneOffset = 0, float levelGain = 1.0f, const LeadVoicingOverrides& overrides = {});
-    void renderAdd (float* out, int numSamples);
+    void renderAdd (float* out, int numSamples, double vol = (double) defaultMixLevel (VoiceId::Lead));
     void resetToDefaults();
     std::atomic<float>* getParam (LeadParamID id);
 
@@ -67,9 +68,11 @@ public:
     std::atomic<float> vibratoCents { 0.0f };
     std::atomic<float> vibratoHz { 5.0f };
     std::atomic<float> drive { 0.1f };
-    std::atomic<float> volume { 0.7f };
-    std::atomic<bool> muted { false };
-    std::atomic<float> delaySend { 0.25f };     // melodies are what dub delays are for
+    // Fader level, mute and the delay send live in AudioEngine's MixStrip
+    // (MixStrip.h); renderAdd takes the gain. delaySendParam is only the
+    // engine-wired pointer to that strip's send-0 value, so getParam
+    // (DelaySend) keeps working for presets, project IO and the UI rows.
+    std::atomic<float>* delaySendParam = nullptr;
     SampleSlot sample;
 
 private:

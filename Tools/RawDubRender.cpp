@@ -92,6 +92,14 @@ int main (int argc, char* argv[])
     PercSynth perc;
     LeadSynth lead;
 
+    // The synths hold no mix state any more: each tool voice keeps its own
+    // fader level (what the engine's MixStrip would hold) and passes it as
+    // the gain to renderAdd. "volume=" sets it.
+    std::atomic<float> kickVol { defaultMixLevel (VoiceId::Kick) }, bassVol { defaultMixLevel (VoiceId::Bass) },
+                       skankVol { defaultMixLevel (VoiceId::Skank) }, snareVol { defaultMixLevel (VoiceId::Snare) },
+                       hihatVol { defaultMixLevel (VoiceId::HiHat) }, percVol { defaultMixLevel (VoiceId::Perc) },
+                       leadVol { defaultMixLevel (VoiceId::Lead) };
+
     std::map<juce::String, Instrument> instruments;
 
     instruments["kick"] = { { { "tune", setter (*kick.getParam (KickParamID::Tune)) }, { "punch", setter (*kick.getParam (KickParamID::Punch)) },
@@ -104,10 +112,10 @@ int main (int argc, char* argv[])
                               { "sampleLevel", setter (kick.layers.sampleLevel) }, { "sampleTune", setter (kick.layers.sampleTune) },
                               { "synthLevel", setter (kick.layers.synthLevel) }, { "bits", setter (kick.layers.bits) },
                               { "crush", setter (kick.layers.crushHz) },
-                              { "volume", setter (kick.volume) } },
+                              { "volume", setter (kickVol) } },
                             "x...x...x...x...",
                             [&] (int st) { kick.trigger (st); },
-                            [&] (float* o, int n) { kick.renderAdd (o, n); } };
+                            [&] (float* o, int n) { kick.renderAdd (o, n, (double) kickVol.load()); } };
 
     instruments["bass"] = { { { "tune", setter (bass.tuneHz) }, { "drive", setter (bass.drive) },
                               { "cutoff", setter (bass.cutoffHz) }, { "resonance", setter (bass.resonance) },
@@ -115,7 +123,7 @@ int main (int argc, char* argv[])
                               { "amRatio", setter (bass.amRatio) }, { "amDepth", setter (bass.amDepth) },
                               { "pitchEnvAmount", setter (bass.pitchEnvAmount) }, { "pitchEnvDecay", setter (bass.pitchEnvDecayMs) },
                               { "filterEnvAmount", setter (bass.filterEnvAmount) }, { "filterEnvDecay", setter (bass.filterEnvDecayMs) },
-                              { "driveTransient", setter (bass.driveTransientAmount) }, { "volume", setter (bass.volume) },
+                              { "driveTransient", setter (bass.driveTransientAmount) }, { "volume", setter (bassVol) },
                               { "engine", setter (bass.engine) }, { "legato", setter (bass.legato) },
                               { "warmth", setter (bass.warmth) }, { "color", setter (bass.color) },
                               { "colorEnv", setter (bass.colorEnv) }, { "colorDecay", setter (bass.colorDecayMs) },
@@ -124,51 +132,51 @@ int main (int argc, char* argv[])
                               { "drift", setter (bass.driftCents) } },
                             "x.x.x.x.x.x.x.x.",
                             [&] (int st) { bass.trigger (st); },
-                            [&] (float* o, int n) { bass.renderAdd (o, n); } };
+                            [&] (float* o, int n) { bass.renderAdd (o, n, (double) bassVol.load()); } };
 
     instruments["skank"] = { { { "tune", setter (skank.tuneHz) }, { "sawMix", setter (skank.sawMix) },
                                { "decay", setter (skank.decayMs) }, { "drive", setter (skank.drive) },
-                               { "minor", setter (skank.minorChord) }, { "volume", setter (skank.volume) },
+                               { "minor", setter (skank.minorChord) }, { "volume", setter (skankVol) },
                                { "engine", setter (skank.engine) }, { "open", setter (skank.openVoicing) },
                                { "cutoff", setter (skank.cutoffHz) }, { "resonance", setter (skank.resonance) },
                                { "color", setter (skank.color) } },
                              "....x.......x...",
                              [&] (int st) { skank.triggerChord (st); },
-                             [&] (float* o, int n) { skank.renderAdd (o, n); } };
+                             [&] (float* o, int n) { skank.renderAdd (o, n, (double) skankVol.load()); } };
 
     instruments["snare"] = { { { "tune", setter (snare.tuneHz) }, { "noiseMix", setter (snare.noiseMix) },
                                { "cutoff", setter (snare.cutoffHz) }, { "resonance", setter (snare.resonance) },
                                { "decay", setter (snare.decayMs) }, { "drive", setter (snare.drive) },
                                { "sampleLevel", setter (snare.layers.sampleLevel) }, { "sampleTune", setter (snare.layers.sampleTune) },
                                { "synthLevel", setter (snare.layers.synthLevel) }, { "bits", setter (snare.layers.bits) },
-                               { "crush", setter (snare.layers.crushHz) }, { "volume", setter (snare.volume) },
+                               { "crush", setter (snare.layers.crushHz) }, { "volume", setter (snareVol) },
                                { "engine", setter (snare.engine) }, { "modeSet", setter (snare.modeSet) },
                                { "ring", setter (snare.ringMs) }, { "crack", setter (snare.crack) } },
                              "....x.......x...",
                              [&] (int) { snare.trigger(); },
-                             [&] (float* o, int n) { snare.renderAdd (o, n); } };
+                             [&] (float* o, int n) { snare.renderAdd (o, n, (double) snareVol.load()); } };
 
     instruments["hihat"] = { { { "cutoff", setter (hihat.cutoffHz) }, { "resonance", setter (hihat.resonance) },
                                { "decay", setter (hihat.decayMs) }, { "drive", setter (hihat.drive) },
                                { "sampleLevel", setter (hihat.layers.sampleLevel) }, { "sampleTune", setter (hihat.layers.sampleTune) },
                                { "synthLevel", setter (hihat.layers.synthLevel) }, { "bits", setter (hihat.layers.bits) },
-                               { "crush", setter (hihat.layers.crushHz) }, { "volume", setter (hihat.volume) } },
+                               { "crush", setter (hihat.layers.crushHz) }, { "volume", setter (hihatVol) } },
                              "..x...x...x...x.",
                              [&] (int) { hihat.trigger(); },
-                             [&] (float* o, int n) { hihat.renderAdd (o, n); } };
+                             [&] (float* o, int n) { hihat.renderAdd (o, n, (double) hihatVol.load()); } };
 
     instruments["perc"] = { { { "tune", setter (perc.tuneHz) }, { "ring", setter (perc.ringMs) }, { "crack", setter (perc.crack) },
                               { "noiseMix", setter (perc.noiseMix) }, { "decay", setter (perc.decayMs) }, { "drive", setter (perc.drive) },
-                              { "cutoff", setter (perc.cutoffHz) }, { "modeSet", setter (perc.modeSet) }, { "volume", setter (perc.volume) },
+                              { "cutoff", setter (perc.cutoffHz) }, { "modeSet", setter (perc.modeSet) }, { "volume", setter (percVol) },
                               { "sampleLevel", setter (perc.layers.sampleLevel) }, { "sampleTune", setter (perc.layers.sampleTune) },
                               { "synthLevel", setter (perc.layers.synthLevel) }, { "bits", setter (perc.layers.bits) },
                               { "crush", setter (perc.layers.crushHz) } },
                             "...x...x...x...x",
                             [&] (int) { perc.trigger(); },
-                            [&] (float* o, int n) { perc.renderAdd (o, n); } };
+                            [&] (float* o, int n) { perc.renderAdd (o, n, (double) percVol.load()); } };
 
     {
-        ParamMap leadParams { { "engine", setter (lead.engine) }, { "legato", setter (lead.legato) }, { "volume", setter (lead.volume) } };
+        ParamMap leadParams { { "engine", setter (lead.engine) }, { "legato", setter (lead.legato) }, { "volume", setter (leadVol) } };
         const std::pair<const char*, LeadParamID> names[] = {
             { "tune", LeadParamID::Tune }, { "color", LeadParamID::Color }, { "colorEnv", LeadParamID::ColorEnv },
             { "ratio", LeadParamID::Ratio }, { "cutoff", LeadParamID::Cutoff }, { "resonance", LeadParamID::Resonance },
@@ -179,7 +187,7 @@ int main (int argc, char* argv[])
             leadParams[name] = setter (*lead.getParam (id));
         instruments["lead"] = { leadParams, "x...x.x...x.x...",
                                 [&] (int st) { lead.trigger (st); },
-                                [&] (float* o, int n) { lead.renderAdd (o, n); } };
+                                [&] (float* o, int n) { lead.renderAdd (o, n, (double) leadVol.load()); } };
     }
 
     if (argc < 3 || instruments.count (argv[1]) == 0)
