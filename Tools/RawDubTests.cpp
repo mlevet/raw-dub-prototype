@@ -1173,7 +1173,8 @@ static juce::String projectHash (AudioEngine& e, const juce::File& file)
     // 64-bit hash plus length of the saved bytes: enough to tell two project
     // files apart without keeping 500 copies
     const auto text = file.loadFileAsString();
-    return juce::String (text.hashCode64()) + ":" + juce::String (text.length());
+    // the selected section is not in the file but is undoable state: include it
+    return juce::String (text.hashCode64()) + ":" + juce::String (text.length()) + "@" + juce::String (e.getCurrentGlobalPatternSlot());
 }
 
 static void testEditController (const juce::File& file)
@@ -1574,6 +1575,196 @@ static void testEditControllerParams (const juce::File& file)
     }
 }
 
+// ---- S7c: DRAW and arrangement through the EditController ----
+static void testEditControllerDraw (const juce::File& file)
+{
+    std::cout << "\n== EditController (curves, section overrides, sections, song)\n";
+    auto demo = juce::File (__FILE__).getParentDirectory().getParentDirectory().getChildFile ("demos/Roots76.json");
+
+    // the target the UI would build for a row of voice v (or the delay lane, v == numVoices)
+    auto targetFor = [] (AudioEngine& e, int v, int paramId)
+    {
+        EditController::CurveTarget t;
+        auto& gp = e.globalPatterns[(size_t) e.getCurrentGlobalPatternSlot()];
+        t.pattern = v == numVoices ? &e.delayPattern : &e.stepsAt ((VoiceId) v, e.withBank ((VoiceId) v, [] (auto& b) { return b.getCurrentIndex(); }));
+        t.overrides = v == numVoices ? &gp.delayOverrides : &gp.overrides[(size_t) v];
+        t.paramId = paramId;
+        t.inOverride = AudioEngine::findOverride (*t.overrides, paramId) != nullptr;
+        return t;
+    };
+
+    // one point drag = one step; a drag that flattens the curve removes it, as one step
+    {
+        AudioEngine e;
+        expect ("demo loads", demo.existsAsFile() && ProjectIO::load (e, demo));
+        EditController c (e);
+        const auto start = projectHash (e, file);
+        auto t = targetFor (e, (int) VoiceId::Bass, (int) BassParamID::Cutoff);
+
+        c.createActiveCurve (t, 0.5f);
+        expect ("creating a curve is one step", c.getNumUndoSteps() == 1);
+        const int steps0 = c.getNumUndoSteps();
+        c.beginGesture ("drag");
+        const int idx = c.insertCurvePoint (t, 0.5f, 0.8f);
+        for (int i = 0; i < 20; ++i)
+        {
+            c.setCurvePointPosition (t, idx, 0.3f + 0.01f * (float) i);
+            c.setCurvePointValue (t, idx, 0.2f + 0.03f * (float) i);
+        }
+        c.endGesture();
+        expect ("a point drag (add + 40 moves) is one step", c.getNumUndoSteps() == steps0 + 1);
+        const auto drawn = projectHash (e, file);
+        c.undo();
+        c.undo();
+        expect ("undo drag and creation restores the start", projectHash (e, file) == start);
+        c.redo();
+        c.redo();
+        expect ("redo restores the drawn curve", projectHash (e, file) == drawn);
+
+        // flattening: pull the extra point back to the flat value
+        const auto before = c.getNumUndoSteps();
+        auto* curve = EditController::activeCurve (t);
+        const float flat = curve->getPointValue (0);
+        c.beginGesture ("flatten");
+        const bool removed = c.setCurvePointValue (t, 1, flat);
+        c.removeCurvePoint (t, 1);
+        c.endGesture();
+        (void) removed;
+        expect ("the flatten gesture is at most one step", c.getNumUndoSteps() <= before + 1);
+        while (c.undo()) {}
+        expect ("undo everything restores the start", projectHash (e, file) == start);
+    }
+
+    // section overrides: toggle, value, curve; their snapshots round-trip
+    {
+        AudioEngine e;
+        ProjectIO::load (e, demo);
+        EditController c (e);
+        const auto start = projectHash (e, file);
+        std::atomic<float> base { 0.4f };
+        auto t = targetFor (e, (int) VoiceId::Snare, (int) SnareParamID::Decay);
+        expect ("override turns on", c.toggleOverride (t, 0.4f));
+        t = targetFor (e, (int) VoiceId::Snare, (int) SnareParamID::Decay);
+        c.setRowValue (t, base, 0.9f);
+        expect ("override value written", AudioEngine::findOverride (*t.overrides, t.paramId)->value.load() == 0.9f && base.load() == 0.4f);
+        c.createActiveCurve (t, 0.5f);
+        expect ("override owns a curve", EditController::activeCurve (t) != nullptr);
+        expect ("three steps", c.getNumUndoSteps() == 3);
+        while (c.undo()) {}
+        expect ("undo of the override edits restores the start", projectHash (e, file) == start);
+    }
+
+    // sections and song
+    {
+        AudioEngine e;
+        ProjectIO::load (e, demo);
+        EditController c (e);
+        const auto start = projectHash (e, file);
+        c.addSongSection (0);
+        c.addSongSection (1);
+        c.setSongSectionLabel (0, "Intro");
+        c.setSongSectionRepeats (1, 7);
+        c.setSongSectionPattern (1, 3);
+        c.moveSongSectionUp (1);
+        c.removeSongSection (0);
+        expect ("seven song edits are seven steps", c.getNumUndoSteps() == 7);
+        const int slot = c.duplicateGlobalPattern();
+        expect ("duplicate selects a new section", slot >= 0 && e.getCurrentGlobalPatternSlot() == slot);
+        c.clearCurrentGlobalPattern();
+        c.recallGlobalPattern (0);
+        while (c.undo()) {}
+        expect ("undo of song and section edits restores the start", projectHash (e, file) == start);
+    }
+
+    // the property test: 500 random gestures over every category
+    {
+        AudioEngine e;
+        ProjectIO::load (e, demo);
+        e.prepare (44100.0, 512);
+        juce::AudioBuffer<float> buf (2, 512);
+        EditController c (e, 1000);
+        std::atomic<float>* knobs[] = { &e.bass.drive, e.snare.getParam (SnareParamID::Decay), &e.delay.wet, &e.mix[(size_t) VoiceId::Lead].level };
+        juce::Random rnd (20261219);
+        std::vector<juce::String> hashes { projectHash (e, file) };
+        const int ids[] = { 0, 1, 2, 3, 4, 5, 6, (int) voiceParamId (VoiceParamID::Send0) };
+
+        for (int g = 0; g < 500; ++g)
+        {
+            const int v = rnd.nextInt (numVoices + 1);                 // numVoices = delay lane
+            auto t = targetFor (e, v, ids[rnd.nextInt (8)]);
+            auto* curve = EditController::activeCurve (t);
+            switch (rnd.nextInt (16))
+            {
+                case 0: c.createActiveCurve (t, rnd.nextFloat()); break;
+                case 1: if (curve != nullptr) c.setCurvePointValue (t, rnd.nextInt (curve->getPointCount()), rnd.nextFloat()); break;
+                case 2: if (curve != nullptr) c.setCurvePointPosition (t, rnd.nextInt (curve->getPointCount()), rnd.nextFloat()); break;
+                case 3: c.insertCurvePoint (t, rnd.nextFloat(), rnd.nextFloat()); break;
+                case 4: if (curve != nullptr) c.removeCurvePoint (t, rnd.nextInt (curve->getPointCount())); break;
+                case 5: c.removeActiveCurve (t); break;
+                case 6: c.toggleOverride (t, rnd.nextFloat()); break;
+                case 7: c.setRowValue (t, *knobs[rnd.nextInt (4)], rnd.nextFloat()); break;
+                case 8: c.recallGlobalPattern (rnd.nextInt (AudioEngine::globalPatternBankSize)); break;
+                case 9: c.saveCurrentAsGlobalPattern (rnd.nextInt (AudioEngine::globalPatternBankSize)); break;
+                case 10: if (rnd.nextInt (3) == 0) c.duplicateGlobalPattern(); else c.clearCurrentGlobalPattern(); break;
+                case 11:
+                    switch (rnd.nextInt (3))
+                    {
+                        case 0: c.addSongSection (rnd.nextInt (AudioEngine::globalPatternBankSize)); break;
+                        case 1: if (e.getSongLength() > 0) c.removeSongSection (rnd.nextInt (e.getSongLength())); break;
+                        default: if (e.getSongLength() > 1) c.moveSongSectionUp (1 + rnd.nextInt (e.getSongLength() - 1)); break;
+                    } break;
+                case 12:
+                    if (e.getSongLength() > 0)
+                    {
+                        const int i = rnd.nextInt (e.getSongLength());
+                        switch (rnd.nextInt (3))
+                        {
+                            case 0: c.setSongSectionLabel (i, "S" + juce::String (rnd.nextInt (1000))); break;
+                            case 1: c.setSongSectionPattern (i, rnd.nextInt (AudioEngine::globalPatternBankSize)); break;
+                            default: c.setSongSectionRepeats (i, 1 + rnd.nextInt (8)); break;
+                        }
+                    } break;
+                case 13: c.toggleStep ((VoiceId) (v % numVoices), rnd.nextInt (StepPattern::maxLength)); break;
+                case 14: c.setValue (*knobs[rnd.nextInt (4)], rnd.nextFloat()); break;
+                default: c.setMuted ((VoiceId) (v % numVoices), rnd.nextBool()); e.renderNextBlock (buf, 512); break;
+            }
+            const int steps = c.getNumUndoSteps();
+            auto h = projectHash (e, file);
+            expect ("op " + juce::String (g) + ": at most one new step", steps - ((int) hashes.size() - 1) <= 1);
+            if (steps > (int) hashes.size() - 1)
+                hashes.push_back (h);
+            else if (h != hashes.back())
+                expect ("op " + juce::String (g) + " changed the project without an undo step", false);
+        }
+        const int total = c.getNumUndoSteps();
+        expect ("500 random operations produced many undo steps (" + juce::String (total) + ")", total > 250);
+        const auto endHash = hashes.back();
+        expect ("end state differs from start", endHash != hashes.front());
+
+        int bad = 0, n = 0;
+        while (c.canUndo())
+        {
+            c.undo();
+            ++n;
+            e.renderNextBlock (buf, 512);
+            if (projectHash (e, file) != hashes[(size_t) (total - n)])
+                ++bad;
+        }
+        expect ("undo all: " + juce::String (n) + " steps, every intermediate state and the start byte-identical", n == total && bad == 0);
+        int redone = 0, badRedo = 0;
+        while (c.canRedo())
+        {
+            c.redo();
+            ++redone;
+            e.renderNextBlock (buf, 512);
+            if (projectHash (e, file) != hashes[(size_t) redone])
+                ++badRedo;
+        }
+        expect ("redo all: " + juce::String (redone) + " steps, every state and the end byte-identical",
+                redone == total && badRedo == 0 && projectHash (e, file) == endHash);
+    }
+}
+
 int main()
 {
     juce::TemporaryFile temp (".json");
@@ -1595,6 +1786,7 @@ int main()
     testVoiceScopeSends (temp.getFile());
     testEditController (temp.getFile());
     testEditControllerParams (temp.getFile());
+    testEditControllerDraw (temp.getFile());
 
     std::cout << (failures == 0 ? "\nall tests passed\n" : "\n" + std::to_string (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;

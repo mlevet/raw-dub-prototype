@@ -3,6 +3,24 @@ Everything below is uncommitted work since the last commit
 (fa74f21, "64-step Bass phrases via a 4-page editor").
 =======================================================================
 
+S7c (2026-12-19) - EDIT PATH + UNDO FOR CURVES, SECTIONS AND SONG (D10)
+-----------------------------------------------------------------------
+EditController now owns every remaining user edit. DRAW: createActiveCurve,
+removeActiveCurve, set/insert/removeCurvePoint, setRowValue (slider: override
+value or base parameter, then removal of an active curve), toggleOverride -
+all addressed by a CurveTarget (the row's pattern, override map, param id and
+which scope is active), which replaces MainComponent's activeCurveOrCreate /
+removeActiveCurve. CurveLaneEditor gets onGestureBegin/End (one point drag =
+one step). Sections: recallGlobalPattern (also selects the section, undo
+reselects the old one), saveCurrentAsGlobalPattern, duplicateGlobalPattern,
+clearCurrentGlobalPattern. Song: add / remove / move / label / pattern /
+repeats. The history records, besides S7a/b state: the delay lane snapshot
+(curves + length), override maps per (section, voice or delay) and the whole
+song list. check.sh's edit-path guard now covers every category: no direct
+write to engine state remains in MainComponent.cpp except tempo, transport,
+sample loading and project New/Open (by decision). After undo the UI also
+refreshes the song rows.
+
 S7b (2026-12-18) - EDIT PATH + UNDO FOR PARAMETERS AND MIXING (D10)
 -----------------------------------------------------------------------
 EditController gains the parameter categories: setValue (any std::atomic

@@ -257,9 +257,8 @@ private:
     // begins from what you were already hearing), else flat at
     // seedNormalized (0-1, already normalized into the curve's own
     // space - same convention as PointCurve::resetToValue).
-    RawDub::PointCurve& activeCurveOrCreate (CurveableParamRow& row, float seedNormalized);
     bool activeCurveExists (const CurveableParamRow& row) const;
-    void removeActiveCurve (CurveableParamRow& row);
+    RawDub::EditController::CurveTarget curveTarget (CurveableParamRow& row);
     // Distinct from activeCurveExists (which is strictly in-scope: only
     // true if the override, when active, already has its OWN materialized
     // curve). This is true if curve material exists ANYWHERE relevant to
