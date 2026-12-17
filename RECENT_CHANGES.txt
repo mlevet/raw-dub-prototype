@@ -3,6 +3,27 @@ Everything below is uncommitted work since the last commit
 (fa74f21, "64-step Bass phrases via a 4-page editor").
 =======================================================================
 
+S7a (2026-12-17) - EDIT PATH + UNDO FOR STEP DATA AND PATTERN OPERATIONS (D10)
+-----------------------------------------------------------------------
+New Source/EditController.h (header-only): the single message-thread path
+for user edits, owning a juce::UndoManager (100 gestures). A gesture is one
+undo step: mouse-down to mouse-up on a step button (StepButton gets
+onGestureBegin/onGestureEnd), or one whole pattern operation. Gestures nest.
+Edits still write the engine directly through the same calls as before; the
+controller records each touched pattern slot / bank selection / global
+pattern reference before its first touch and after the last, and commits one
+undo step with both. A gesture that nets to no change leaves no step.
+Covered: toggle, level, pitch (incl. edge-scroll ticks), skank chord
+quality, pattern length, clear, paste, make-unique, pattern select (all seven
+voices). Copy only fills the scratch clipboard: no undo step. MainComponent
+routes every covered edit through `edit`, handles Cmd-Z / Shift-Cmd-Z and
+refreshes the UI after undo/redo; New and Open clear the history. Tools/
+check.sh gains an edit-path grep guard. AudioEngine::withBank(voice, f)
+gives generic code runtime access to a bank. RawDubTests links
+juce_data_structures (UndoManager). Not covered yet (S7b/S7c): parameters,
+presets, mixing, delay settings and the delay lane's length, curves,
+section overrides, sections and song.
+
 S6 (2026-12-17) - VOICE-SCOPE PARAMETERS: SENDS MOVED OUT OF THE ENGINE ENUMS (D5)
 -----------------------------------------------------------------------
 New enum VoiceParamID { Send0, Send1 } (ParamID.h) with its own metadata

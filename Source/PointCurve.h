@@ -174,6 +174,19 @@ public:
     // vectors of atomics can't be copy-assigned via a plain `=`, so an
     // explicit field-by-field copy is needed to fork one pattern's curve
     // into another.
+    // Same points (count, positions, values). Points past the count are
+    // stale storage and never compared.
+    bool contentEquals (const PointCurve& other) const
+    {
+        int n = count.load();
+        if (n != other.count.load())
+            return false;
+        for (size_t i = 0; i < (size_t) n; ++i)
+            if (pos[i].load() != other.pos[i].load() || val[i].load() != other.val[i].load())
+                return false;
+        return true;
+    }
+
     void copyFrom (const PointCurve& other)
     {
         int n = other.count.load();

@@ -137,6 +137,31 @@ public:
     template <VoiceId V> auto& bank() { return std::get<(size_t) V> (banks); }
     template <VoiceId V> const auto& bank() const { return std::get<(size_t) V> (banks); }
 
+    // Runs f on the bank of a runtime-chosen voice. f must return the same
+    // type for every bank (use a generic lambda). Lets generic code (the
+    // edit controller) reach any voice without a switch of its own.
+    template <typename F>
+    decltype (auto) withBank (VoiceId v, F&& f)
+    {
+        switch (v)
+        {
+            case VoiceId::Kick:  return f (bank<VoiceId::Kick>());
+            case VoiceId::Bass:  return f (bank<VoiceId::Bass>());
+            case VoiceId::Skank: return f (bank<VoiceId::Skank>());
+            case VoiceId::Snare: return f (bank<VoiceId::Snare>());
+            case VoiceId::HiHat: return f (bank<VoiceId::HiHat>());
+            case VoiceId::Perc:  return f (bank<VoiceId::Perc>());
+            case VoiceId::Lead:  return f (bank<VoiceId::Lead>());
+        }
+        return f (bank<VoiceId::Kick>());
+    }
+
+    // the StepPattern of a bank slot, by runtime voice
+    StepPattern& stepsAt (VoiceId v, int slot)
+    {
+        return withBank (v, [slot] (auto& b) -> StepPattern& { return stepsOf (b[(size_t) slot]); });
+    }
+
     // Runtime-VoiceId access to the selected pattern index.
     int getCurrentPatternIndex (VoiceId v) const
     {
