@@ -38,6 +38,8 @@ private:
     // shared between Kick and Bass: changing length resets the view to
     // page 1; resized() recomputes page-button visibility from the new
     // active length
+    void gestureOnDrag (juce::Slider& slider);
+    std::array<bool, 7> lastShownMute {};   // what the mute buttons currently show
     void setVoiceLength (RawDub::VoiceId voice, int newLength, int& viewPage);
     void layoutStepRow (juce::Rectangle<int> stepRow, std::array<RawDub::StepButton, RawDub::numSteps>& buttons,
                         int activeLength, int viewPage);

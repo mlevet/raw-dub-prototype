@@ -38,6 +38,7 @@ MainComponent::MainComponent()
         refreshSkankPitchViewport (true);
         for (auto* row : allCurveableRows)
             refreshCurveRow (*row);
+        refreshParamSlidersFromEngine();
         refreshStepColours();
         refreshPatternSharingIndicators();
         refreshGlobalPatternButtons();
@@ -294,9 +295,7 @@ MainComponent::MainComponent()
     kickMuteButton.onClick = [this]
     {
         bool newMuted = ! engine.mix[(size_t) RawDub::VoiceId::Kick].mute.load();
-        engine.setMuted (RawDub::VoiceId::Kick, newMuted);
-        kickMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
-        kickMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
+        edit.setMuted (RawDub::VoiceId::Kick, newMuted);   // the button colour follows the engine state (timerCallback)
     };
 
     for (int s = 0; s < RawDub::numSteps; ++s)
@@ -431,7 +430,7 @@ MainComponent::MainComponent()
             pageContent.addAndMakeVisible (*button);
             button->onClick = [this, &preset]
             {
-                RawDub::applyPreset (engine.kick, preset);
+                edit.applyPreset (engine.kick, preset);
                 for (auto& row : kickCurveRows)
                     refreshOverrideControls (row); // resyncs each slider to its (new) base value, or its override if one is active
             };
@@ -464,7 +463,8 @@ MainComponent::MainComponent()
 
             auto* param = plainSpecs[i].param;
             auto* slider = &row.slider;
-            row.slider.onValueChange = [param, slider] { param->store ((float) slider->getValue()); };
+            row.slider.onValueChange = [this, param, slider] { edit.setValue (*param, (float) slider->getValue()); };
+            gestureOnDrag (row.slider);
         }
     }
 
@@ -487,9 +487,7 @@ MainComponent::MainComponent()
     bassMuteButton.onClick = [this]
     {
         bool newMuted = ! engine.mix[(size_t) RawDub::VoiceId::Bass].mute.load();
-        engine.setMuted (RawDub::VoiceId::Bass, newMuted);
-        bassMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
-        bassMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
+        edit.setMuted (RawDub::VoiceId::Bass, newMuted);   // the button colour follows the engine state (timerCallback)
     };
 
     for (int s = 0; s < RawDub::numSteps; ++s)
@@ -658,7 +656,7 @@ MainComponent::MainComponent()
     bassHarmonicModeButton.onClick = [this]
     {
         bool nowAM = ! engine.bass.useAMMode.load();
-        engine.bass.useAMMode.store (nowAM);
+        edit.setValue (engine.bass.useAMMode, nowAM);
         bassHarmonicModeButton.setButtonText (nowAM ? "Harmonic: AM" : "Harmonic: Drive");
     };
 
@@ -678,7 +676,7 @@ MainComponent::MainComponent()
             b.setToggleState (i == 0, juce::dontSendNotification);
 
             float value = ratioValues[i];
-            b.onClick = [this, value] { engine.bass.amRatio.store (value); };
+            b.onClick = [this, value] { edit.setValue (engine.bass.amRatio, value); };
         }
     }
 
@@ -740,14 +738,14 @@ MainComponent::MainComponent()
             pageContent.addAndMakeVisible (btn);
             btn.onClick = [this, i]
             {
-                engine.bass.engine.store (i);
+                edit.setValue (engine.bass.engine, i);
                 refreshBassEngine();
             };
         }
         pageContent.addAndMakeVisible (bassLegatoButton);
         bassLegatoButton.onClick = [this]
         {
-            engine.bass.legato.store (! engine.bass.legato.load());
+            edit.setValue (engine.bass.legato, ! engine.bass.legato.load());
             refreshBassEngine();
         };
         pageContent.addAndMakeVisible (bassPresetLabel);
@@ -757,7 +755,7 @@ MainComponent::MainComponent()
             pageContent.addAndMakeVisible (*button);
             button->onClick = [this, &preset]
             {
-                RawDub::applyPreset (engine.bass, preset);
+                edit.applyPreset (engine.bass, preset);
                 for (auto& row : bassCurveRows)
                     refreshOverrideControls (row);
                 for (auto& row : bassEngineRows)
@@ -785,7 +783,8 @@ MainComponent::MainComponent()
             row.slider.setValue ((double) plainSpecs[i].param->load(), juce::dontSendNotification);
             auto* param = plainSpecs[i].param;
             auto* slider = &row.slider;
-            row.slider.onValueChange = [param, slider] { param->store ((float) slider->getValue()); };
+            row.slider.onValueChange = [this, param, slider] { edit.setValue (*param, (float) slider->getValue()); };
+            gestureOnDrag (row.slider);
         }
 
         pageContent.addAndMakeVisible (bassPitchTransientLabel);
@@ -815,9 +814,7 @@ MainComponent::MainComponent()
     skankMuteButton.onClick = [this]
     {
         bool newMuted = ! engine.mix[(size_t) RawDub::VoiceId::Skank].mute.load();
-        engine.setMuted (RawDub::VoiceId::Skank, newMuted);
-        skankMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
-        skankMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
+        edit.setMuted (RawDub::VoiceId::Skank, newMuted);   // the button colour follows the engine state (timerCallback)
     };
 
     for (int s = 0; s < RawDub::numSteps; ++s)
@@ -993,8 +990,8 @@ MainComponent::MainComponent()
     skankMajorButton.setRadioGroupId (6001);
     skankMinorButton.setRadioGroupId (6001);
     skankMajorButton.setToggleState (true, juce::dontSendNotification);
-    skankMajorButton.onClick = [this] { engine.skank.minorChord.store (false); };
-    skankMinorButton.onClick = [this] { engine.skank.minorChord.store (true); };
+    skankMajorButton.onClick = [this] { edit.setValue (engine.skank.minorChord, false); };
+    skankMinorButton.onClick = [this] { edit.setValue (engine.skank.minorChord, true); };
 
     {
         using RawDub::SkankParamID;
@@ -1021,14 +1018,14 @@ MainComponent::MainComponent()
             pageContent.addAndMakeVisible (btn);
             btn.onClick = [this, i]
             {
-                engine.skank.engine.store (i);
+                edit.setValue (engine.skank.engine, i);
                 refreshSkankEngine();
             };
         }
         pageContent.addAndMakeVisible (skankOpenButton);
         skankOpenButton.onClick = [this]
         {
-            engine.skank.openVoicing.store (! engine.skank.openVoicing.load());
+            edit.setValue (engine.skank.openVoicing, ! engine.skank.openVoicing.load());
             refreshSkankEngine();
         };
         pageContent.addAndMakeVisible (skankPresetLabel);
@@ -1038,7 +1035,7 @@ MainComponent::MainComponent()
             pageContent.addAndMakeVisible (*button);
             button->onClick = [this, &preset]
             {
-                RawDub::applyPreset (engine.skank, preset);
+                edit.applyPreset (engine.skank, preset);
                 for (auto& row : skankCurveRows)
                     refreshOverrideControls (row);
                 for (auto& row : skankEngineRows)
@@ -1070,7 +1067,8 @@ MainComponent::MainComponent()
 
             auto* param = plainSpecs[i].param;
             auto* slider = &row.slider;
-            row.slider.onValueChange = [param, slider] { param->store ((float) slider->getValue()); };
+            row.slider.onValueChange = [this, param, slider] { edit.setValue (*param, (float) slider->getValue()); };
+            gestureOnDrag (row.slider);
         }
     }
 
@@ -1089,9 +1087,7 @@ MainComponent::MainComponent()
     snareMuteButton.onClick = [this]
     {
         bool newMuted = ! engine.mix[(size_t) RawDub::VoiceId::Snare].mute.load();
-        engine.setMuted (RawDub::VoiceId::Snare, newMuted);
-        snareMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
-        snareMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
+        edit.setMuted (RawDub::VoiceId::Snare, newMuted);   // the button colour follows the engine state (timerCallback)
     };
 
     for (int s = 0; s < RawDub::numSteps; ++s)
@@ -1192,17 +1188,17 @@ MainComponent::MainComponent()
         // ranges must match resolveSnareVoicingOverrides
         setupCurveableParam (snareModalRows[0], "Ring",  engine.snare.ringMs, 5.0, 1500.0, 1.0,  (int) SnareParamID::Ring,  3, snarePattern, snareOverrides);
         setupCurveableParam (snareModalRows[1], "Crack", engine.snare.crack,  0.0, 1.0,    0.01, (int) SnareParamID::Crack, 3, snarePattern, snareOverrides);
-        setupChoiceRow (snareEngineRow, "Engine", { "Classic", "Modal" }, [this] (int i) { engine.snare.engine.store (i); refreshSnareEngine(); });
+        setupChoiceRow (snareEngineRow, "Engine", { "Classic", "Modal" }, [this] (int i) { edit.setValue (engine.snare.engine, i); refreshSnareEngine(); });
         juce::StringArray modeNames;
         for (const auto& set : RawDub::modeSets)
             modeNames.add (set.name);
-        setupChoiceRow (snareModeRow, "Modes", modeNames, [this] (int i) { engine.snare.modeSet.store (i); refreshSnareEngine(); });
+        setupChoiceRow (snareModeRow, "Modes", modeNames, [this] (int i) { edit.setValue (engine.snare.modeSet, i); refreshSnareEngine(); });
         juce::StringArray snarePresetNames;
         for (const auto& preset : RawDub::snarePresets())
             snarePresetNames.add (preset.name);
         setupChoiceRow (snarePresetRow, "Preset", snarePresetNames, [this] (int i)
         {
-            RawDub::applyPreset (engine.snare, RawDub::snarePresets()[(size_t) i]);
+            edit.applyPreset (engine.snare, RawDub::snarePresets()[(size_t) i]);
             for (auto& row : snareCurveRows)
                 refreshOverrideControls (row);
             for (auto& row : snareModalRows)
@@ -1235,7 +1231,8 @@ MainComponent::MainComponent()
 
             auto* param = plainSpecs[i].param;
             auto* slider = &row.slider;
-            row.slider.onValueChange = [param, slider] { param->store ((float) slider->getValue()); };
+            row.slider.onValueChange = [this, param, slider] { edit.setValue (*param, (float) slider->getValue()); };
+            gestureOnDrag (row.slider);
         }
     }
 
@@ -1254,9 +1251,7 @@ MainComponent::MainComponent()
     percMuteButton.onClick = [this]
     {
         bool newMuted = ! engine.mix[(size_t) RawDub::VoiceId::Perc].mute.load();
-        engine.setMuted (RawDub::VoiceId::Perc, newMuted);
-        percMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
-        percMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
+        edit.setMuted (RawDub::VoiceId::Perc, newMuted);   // the button colour follows the engine state (timerCallback)
     };
 
     for (int s = 0; s < RawDub::numSteps; ++s)
@@ -1368,13 +1363,13 @@ MainComponent::MainComponent()
         juce::StringArray modeNames;
         for (const auto& set : RawDub::modeSets)
             modeNames.add (set.name);
-        setupChoiceRow (percModeRow, "Modes", modeNames, [this] (int i) { engine.perc.modeSet.store (i); refreshPercModes(); });
+        setupChoiceRow (percModeRow, "Modes", modeNames, [this] (int i) { edit.setValue (engine.perc.modeSet, i); refreshPercModes(); });
         juce::StringArray percPresetNames;
         for (const auto& preset : RawDub::percPresets())
             percPresetNames.add (preset.name);
         setupChoiceRow (percPresetRow, "Preset", percPresetNames, [this] (int i)
         {
-            RawDub::applyPreset (engine.perc, RawDub::percPresets()[(size_t) i]);
+            edit.applyPreset (engine.perc, RawDub::percPresets()[(size_t) i]);
             for (auto& row : percCurveRows)
                 refreshOverrideControls (row);
             refreshPercModes();
@@ -1394,7 +1389,8 @@ MainComponent::MainComponent()
         row.slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 70, 22);
         row.slider.setRange (0.0, 1.0, 0.01);
         row.slider.setValue ((double) engine.mix[(size_t) RawDub::VoiceId::Perc].level.load(), juce::dontSendNotification);
-        row.slider.onValueChange = [this] { engine.mix[(size_t) RawDub::VoiceId::Perc].level.store ((float) percPlainRows[0].slider.getValue()); };
+        row.slider.onValueChange = [this] { edit.setValue (engine.mix[(size_t) RawDub::VoiceId::Perc].level, (float) percPlainRows[0].slider.getValue()); };
+        gestureOnDrag (row.slider);
     }
 
     // --- Lead (melody voice, Phase 7) ---
@@ -1412,9 +1408,7 @@ MainComponent::MainComponent()
     leadMuteButton.onClick = [this]
     {
         bool newMuted = ! engine.mix[(size_t) RawDub::VoiceId::Lead].mute.load();
-        engine.setMuted (RawDub::VoiceId::Lead, newMuted);
-        leadMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
-        leadMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
+        edit.setMuted (RawDub::VoiceId::Lead, newMuted);   // the button colour follows the engine state (timerCallback)
     };
 
     for (int s = 0; s < RawDub::numSteps; ++s)
@@ -1536,11 +1530,11 @@ MainComponent::MainComponent()
         setupCurveableParam (leadCurveRows[std::size (specs)], "Delay Send", engine.mix[(size_t) RawDub::VoiceId::Lead].sends[0], 0.0, 1.0, 0.01,
                              RawDub::voiceParamId (RawDub::VoiceParamID::Send0), 8, leadPattern, leadOverrides);
 
-        setupChoiceRow (leadEngineRow, "Engine", { "Analog", "FM", "Sampler" }, [this] (int i) { engine.lead.engine.store (i); refreshLeadEngine(); });
+        setupChoiceRow (leadEngineRow, "Engine", { "Analog", "FM", "Sampler" }, [this] (int i) { edit.setValue (engine.lead.engine, i); refreshLeadEngine(); });
         pageContent.addAndMakeVisible (leadLegatoButton);
         leadLegatoButton.onClick = [this]
         {
-            engine.lead.legato.store (! engine.lead.legato.load());
+            edit.setValue (engine.lead.legato, ! engine.lead.legato.load());
             refreshLeadEngine();
         };
         juce::StringArray leadPresetNames;
@@ -1548,7 +1542,7 @@ MainComponent::MainComponent()
             leadPresetNames.add (preset.name);
         setupChoiceRow (leadPresetRow, "Preset", leadPresetNames, [this] (int i)
         {
-            RawDub::applyPreset (engine.lead, RawDub::leadPresets()[(size_t) i]);
+            edit.applyPreset (engine.lead, RawDub::leadPresets()[(size_t) i]);
             for (auto& row : leadCurveRows)
                 refreshOverrideControls (row);
             refreshLeadEngine();
@@ -1564,7 +1558,8 @@ MainComponent::MainComponent()
         row.slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 70, 22);
         row.slider.setRange (0.0, 1.0, 0.01);
         row.slider.setValue ((double) engine.mix[(size_t) RawDub::VoiceId::Lead].level.load(), juce::dontSendNotification);
-        row.slider.onValueChange = [this] { engine.mix[(size_t) RawDub::VoiceId::Lead].level.store ((float) leadPlainRows[0].slider.getValue()); };
+        row.slider.onValueChange = [this] { edit.setValue (engine.mix[(size_t) RawDub::VoiceId::Lead].level, (float) leadPlainRows[0].slider.getValue()); };
+        gestureOnDrag (row.slider);
     }
 
     // --- Hi-Hat (closed) ---
@@ -1582,9 +1577,7 @@ MainComponent::MainComponent()
     hihatMuteButton.onClick = [this]
     {
         bool newMuted = ! engine.mix[(size_t) RawDub::VoiceId::HiHat].mute.load();
-        engine.setMuted (RawDub::VoiceId::HiHat, newMuted);
-        hihatMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
-        hihatMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
+        edit.setMuted (RawDub::VoiceId::HiHat, newMuted);   // the button colour follows the engine state (timerCallback)
     };
 
     for (int s = 0; s < RawDub::numSteps; ++s)
@@ -1706,7 +1699,8 @@ MainComponent::MainComponent()
 
             auto* param = plainSpecs[i].param;
             auto* slider = &row.slider;
-            row.slider.onValueChange = [param, slider] { param->store ((float) slider->getValue()); };
+            row.slider.onValueChange = [this, param, slider] { edit.setValue (*param, (float) slider->getValue()); };
+            gestureOnDrag (row.slider);
         }
     }
 
@@ -1727,7 +1721,7 @@ MainComponent::MainComponent()
         pageContent.addAndMakeVisible (btn);
         btn.onClick = [this, i]
         {
-            engine.delayPattern.setActiveLength (lengthOptions[i]);
+            edit.setDelayLength (lengthOptions[i]);
             refreshStepColours();
             for (auto& row : delayCurveRows)
                 refreshCurveRow (row);
@@ -1745,7 +1739,8 @@ MainComponent::MainComponent()
     delayTimeRow.slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 70, 22);
     delayTimeRow.slider.setRange (10.0, (double) RawDub::DubDelay::maxTimeMs, 5.0);
     delayTimeRow.slider.setValue ((double) engine.delay.timeMs.load(), juce::dontSendNotification);
-    delayTimeRow.slider.onValueChange = [this] { engine.delay.timeMs.store ((float) delayTimeRow.slider.getValue()); };
+    delayTimeRow.slider.onValueChange = [this] { edit.setValue (engine.delay.timeMs, (float) delayTimeRow.slider.getValue()); };
+    gestureOnDrag (delayTimeRow.slider);
 
     pageContent.addAndMakeVisible (delaySyncLabel);
     for (int i = 0; i < RawDub::DubDelay::numSyncDivisions; ++i)
@@ -1755,7 +1750,7 @@ MainComponent::MainComponent()
         pageContent.addAndMakeVisible (btn);
         btn.onClick = [this, i]
         {
-            engine.delay.syncDivision.store (i);
+            edit.setValue (engine.delay.syncDivision, i);
             refreshDelaySync();
         };
     }
@@ -1780,7 +1775,7 @@ MainComponent::MainComponent()
     delayBypassButton.onClick = [this]
     {
         bool newBypass = ! engine.delay.bypass.load();
-        engine.delay.bypass.store (newBypass);
+        edit.setValue (engine.delay.bypass, newBypass);
         delayBypassButton.setColour (juce::TextButton::buttonColourId, newBypass ? juce::Colours::black : juce::Colours::white);
         delayBypassButton.setColour (juce::TextButton::textColourOffId, newBypass ? juce::Colours::white : juce::Colours::black);
     };
@@ -2087,6 +2082,14 @@ MainComponent::~MainComponent()
     stopTimer();
     setLookAndFeel (nullptr);
     shutdownAudio();
+}
+
+// A slider drag is one edit gesture (one undo step): the edits made by
+// onValueChange between drag start and end are merged by the controller.
+void MainComponent::gestureOnDrag (juce::Slider& slider)
+{
+    slider.onDragStart = [this] { grabKeyboardFocus(); edit.beginGesture ("Drag"); };
+    slider.onDragEnd   = [this] { edit.endGesture(); };
 }
 
 bool MainComponent::keyPressed (const juce::KeyPress& key)
@@ -3098,6 +3101,25 @@ void MainComponent::timerCallback()
 {
     updatePlayButtonText();
 
+    // Mute lands in the engine at the next audio block (live-event queue),
+    // and undo/redo queue it too, so the buttons follow the engine state.
+    {
+        juce::TextButton* const muteButtons[] = { &kickMuteButton, &bassMuteButton, &skankMuteButton, &snareMuteButton,
+                                                  &hihatMuteButton, &percMuteButton, &leadMuteButton };
+        const RawDub::VoiceId ids[] = { RawDub::VoiceId::Kick, RawDub::VoiceId::Bass, RawDub::VoiceId::Skank, RawDub::VoiceId::Snare,
+                                        RawDub::VoiceId::HiHat, RawDub::VoiceId::Perc, RawDub::VoiceId::Lead };
+        for (size_t i = 0; i < 7; ++i)
+        {
+            const bool muted = engine.mix[(size_t) ids[i]].mute.load();
+            if (muted != lastShownMute[i])
+            {
+                lastShownMute[i] = muted;
+                muteButtons[i]->setColour (juce::TextButton::buttonColourId, muted ? juce::Colours::black : juce::Colours::white);
+                muteButtons[i]->setColour (juce::TextButton::textColourOffId, muted ? juce::Colours::white : juce::Colours::black);
+            }
+        }
+    }
+
     int kickStep = engine.isPlaying() ? engine.getCurrentKickStep() : -1;
     int bassStep = engine.isPlaying() ? engine.getCurrentBassStep() : -1;
     int skankStep = engine.isPlaying() ? engine.getCurrentSkankStep() : -1;
@@ -3895,6 +3917,7 @@ void MainComponent::setupCurveableParam (CurveableParamRow& row, const juce::Str
     // flattening it - a flattened curve is behaviourally identical to no
     // curve, so it doesn't linger as a hidden object once the slider has
     // been used (see MainComponent.h's comment on CurveableParamRow).
+    gestureOnDrag (row.slider);   // one drag of a knob = one undo step
     row.slider.onValueChange = [this, &row]
     {
         float v = (float) row.slider.getValue();
@@ -3904,11 +3927,11 @@ void MainComponent::setupCurveableParam (CurveableParamRow& row, const juce::Str
             if (ov.active.load())
                 ov.value.store (v);
             else
-                row.baseParam->store (v);
+                edit.setValue (*row.baseParam, v);
         }
         else
         {
-            row.baseParam->store (v);
+            edit.setValue (*row.baseParam, v);
         }
 
         if (activeCurveExists (row))

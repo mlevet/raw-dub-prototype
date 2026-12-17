@@ -3,6 +3,25 @@ Everything below is uncommitted work since the last commit
 (fa74f21, "64-step Bass phrases via a 4-page editor").
 =======================================================================
 
+S7b (2026-12-18) - EDIT PATH + UNDO FOR PARAMETERS AND MIXING (D10)
+-----------------------------------------------------------------------
+EditController gains the parameter categories: setValue (any std::atomic
+cell: knob, send, volume, engine/mode choice, toggle), setMuted (still
+through the live-event queue, so it lands at the next block, and undo queues
+the previous state the same way), setDelayLength, applyPreset (one gesture
+over every cell the preset writes). Cells are recorded by address with their
+value before the first touch and the last value written; a drag that ends
+where it started leaves no step. Every slider drag (MainComponent::
+gestureOnDrag, via Slider::onDragStart/End) is one gesture. InstrumentPreset
+applyPreset takes a setter (default: direct store) so the controller can
+record what a preset writes. The mute buttons now follow the engine state in
+timerCallback. After undo/redo the UI refreshes through
+refreshParamSlidersFromEngine. Tempo and transport stay un-undoable. Still
+direct until S7c: section overrides and curve edits (including a slider's
+removal of an active curve), song sections. Sample loading (not an atomic
+cell) is not covered. check.sh's edit-path guard now also fails on direct
+atomic stores, setMuted and applyPreset in MainComponent.cpp.
+
 S7a (2026-12-17) - EDIT PATH + UNDO FOR STEP DATA AND PATTERN OPERATIONS (D10)
 -----------------------------------------------------------------------
 New Source/EditController.h (header-only): the single message-thread path

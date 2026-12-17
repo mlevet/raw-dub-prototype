@@ -68,12 +68,21 @@ fi
 # D10 grep guard (S7a): the UI may not write step data or pattern operations
 # straight into the engine; those go through EditController. Categories are
 # added by S7b (parameters, mixing) and S7c (curves, sections, song).
-echo "== edit-path guard: MainComponent.cpp has no direct step/pattern writes"
+echo "== edit-path guard: MainComponent.cpp has no direct step/pattern/parameter/mixing writes"
 if grep -nE 'Pattern(Slot)?\(\)\.(toggle|setLevel|setSemitoneOffset|setChordIsMinor|setActiveLength|setOn|clearAll)|engine\.(setCurrent[A-Za-z]*PatternIndex|make[A-Za-z]*PatternUnique|pasteToCurrent[A-Za-z]*Pattern)|bank<[^>]*>\(\)\.(setCurrentIndex|pasteClipboardToCurrent|forkCurrentIntoFreeSlot)' Source/MainComponent.cpp >"$LOG"; then
     summary+=("FAIL  edit-path guard: direct engine writes in MainComponent.cpp (use EditController):"); fail=1
     while IFS= read -r l; do summary+=("        $l"); done <"$LOG"
 else
     summary+=("PASS  edit-path guard (step data and pattern operations)")
+fi
+# S7b: parameters and mixing. Any atomic store, mute or preset applied from
+# the UI must be an EditController call. Still direct until S7c, and so the
+# only lines allowed to match: section overrides (ov.*) and song sections.
+if grep -nE '\.store \(|->store \(|setMuted \(|applyPreset \(' Source/MainComponent.cpp | grep -vE 'edit\.|[^A-Za-z]ov(\.|->)|songSectionAt' >"$LOG"; then
+    summary+=("FAIL  edit-path guard: direct parameter/mixing writes in MainComponent.cpp (use EditController):"); fail=1
+    while IFS= read -r l; do summary+=("        $l"); done <"$LOG"
+else
+    summary+=("PASS  edit-path guard (parameters, presets, volume, mute, sends, delay)")
 fi
 
 step "golden renders ($GOLDEN)" "$B" check "$DEMOS" "$GOLDEN"
