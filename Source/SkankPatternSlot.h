@@ -30,12 +30,6 @@ struct SkankPatternSlot
     }
 
     StepPattern steps;
-    // SawMix's curve now lives in steps.curves (keyed by SkankParamID::
-    // SawMix) like every other curve-capable param. This field is kept
-    // ONLY so ProjectIO::load can migrate pre-existing saves that still
-    // have the old "sawMixCurve" JSON property into the new generic
-    // curves map - nothing else reads or writes it.
-    PointCurve sawMixCurve;
     std::vector<std::atomic<bool>> chordIsMinor;
 
     bool getChordIsMinor (int step) const { return chordIsMinor[(size_t) step].load (std::memory_order_relaxed); }

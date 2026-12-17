@@ -3,6 +3,25 @@ Everything below is uncommitted work since the last commit
 (fa74f21, "64-step Bass phrases via a 4-page editor").
 =======================================================================
 
+S9 (2026-12-21) - PROJECT FORMAT V2, LEGACY MIGRATIONS REMOVED (D7)
+-----------------------------------------------------------------------
+ProjectIO writes and reads "formatVersion": 2: tempo, delay (values + its
+pattern), a "voices" array (one generic serialiser for all seven: id, engine
+selector, params by ParamInfo name, settings for the non-curve switches, mix
+strip with both sends, sample reference, selected slot, the whole bank),
+"sections" (patterns per voice + overrides) and "song". Curves and section
+overrides are keyed by scope and name ("engine.Tune", "voice.Send0"), so the
+file no longer depends on enum numbering: the S6 old-id mapping is gone.
+load() checks the whole file BEFORE the first change; a file without
+formatVersion 2 (or damaged) is refused with a message (optional errorMessage
+out-parameter), the engine untouched. The app shows the message in an alert
+on Open and on the startup auto-load of the default project. A load now also
+clears the previous project's curves and steps (patternFromVar clearAll).
+Deleted: migrateLegacyKick, migrateLegacySawMixCurve, SkankPatternSlot::
+sawMixCurve, the legacy bass/delay/skank/snare/perc/lead "absent = default"
+paths and their tests. demos/*.json regenerated with RawDubDemo; goldens
+bit-identical. Old project files can no longer be opened.
+
 S8 (2026-12-20) - STEP-BOUNDARY PATTERN PUBLICATION, LATEST WINS (D11 class 2)
 -----------------------------------------------------------------------
 The pattern banks (and delayPattern) are now the message-thread MODEL; the
