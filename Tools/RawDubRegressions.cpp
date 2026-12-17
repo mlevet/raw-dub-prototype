@@ -617,6 +617,8 @@ void realtimeNoAllocation (const juce::File& dir)
         {
             // message-thread activity, outside the flagged region
             if (b % 9 == 0)  engine.requestTrigger ((VoiceId) ((b / 9) % numVoices), (b * 37) % block);
+            // S8: republish every voice's pattern so the audio thread swaps its copies (inside the flagged region)
+            if (b % 7 == 0)  engine.publishAllPatterns();
             if (b % 40 == 0) engine.setMuted ((VoiceId) ((b / 40) % numVoices), (b / 40) % 2 == 0, (b * 11) % block);
 
             const long before = audioThreadAllocations.load();
@@ -627,6 +629,8 @@ void realtimeNoAllocation (const juce::File& dir)
             if (audioThreadAllocations.load() != before)
                 ++blocksWithAllocation;
         }
+        expect (f.getFileName() + ": the audio thread swapped published patterns while rendering", engine.getPatternSwapCount() > 100,
+                juce::String (engine.getPatternSwapCount()) + " swaps");
         expect (f.getFileName() + ": zero allocations in " + juce::String (blocks) + " blocks",
                 audioThreadAllocations.load() == 0,
                 juce::String (audioThreadAllocations.load()) + " allocation(s) in " + juce::String (blocksWithAllocation) + " block(s)");

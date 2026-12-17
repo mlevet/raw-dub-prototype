@@ -221,6 +221,7 @@ AudioEngine::AudioEngine()
 {
     for (int v = 0; v < numVoices; ++v)
         mix[(size_t) v].setShippedDefaults ((VoiceId) v);
+    loadAllPlayingFromModel();   // single-threaded here: the audio thread starts with the model's patterns
 }
 
 void AudioEngine::prepare (double newSampleRate, int blockSizeHint)
@@ -303,6 +304,7 @@ void AudioEngine::resetToDefaults()
     // old audio energy must never linger into a freshly reset/loaded
     // project - see DubDelay::clearBuffer's comment
     delay.clearBuffer();
+    publishAllPatterns();   // the audio thread takes the reset patterns at its next step boundary
 }
 
 void AudioEngine::setTempoBpm (double bpm)
@@ -333,21 +335,35 @@ void AudioEngine::switchToSongSection (int index)
     int slot = songSectionAt (index).globalPatternSlot.load();
     setCurrentGlobalPatternSlot (slot);
     recallGlobalPattern (slot);
+    // the audio thread changed which patterns play: it re-syncs its copies
+    // from the model itself (no message-thread publication exists for this)
+    loadAllPlayingFromModel();
 }
 
 void AudioEngine::advanceStep()
 {
+    // D11 class 2: edits published since the last step become audible here,
+    // all at once
+    takePendingPatterns();
+
     // cycle length is whichever pattern is currently longer; all lengths
     // are always powers of two from {4,16,32,64}, so the shortest ones
     // divide the longest exactly and they stay in phase
-    int cycleLength = juce::jmax (kickPattern().getActiveLength(),
-                                  juce::jmax (bassPattern().getActiveLength(),
-                                  juce::jmax (skankPattern().getActiveLength(),
-                                  juce::jmax (snarePattern().getActiveLength(),
-                                  juce::jmax (hihatPattern().getActiveLength(),
-                                  juce::jmax (percPattern().getActiveLength(), leadPattern().getActiveLength()))))));
+    int cycleLength = juce::jmax (playingSteps<VoiceId::Kick>().getActiveLength(),
+                                  juce::jmax (playingSteps<VoiceId::Bass>().getActiveLength(),
+                                  juce::jmax (playingSteps<VoiceId::Skank>().getActiveLength(),
+                                  juce::jmax (playingSteps<VoiceId::Snare>().getActiveLength(),
+                                  juce::jmax (playingSteps<VoiceId::HiHat>().getActiveLength(),
+                                  juce::jmax (playingSteps<VoiceId::Perc>().getActiveLength(), playingSteps<VoiceId::Lead>().getActiveLength()))))));
     globalStep = (globalStep + 1) % cycleLength;
     globalStepAtomic.store (globalStep);
+
+    if (stepObserver != nullptr)
+        for (int v = 0; v < numVoices; ++v)
+        {
+            const auto& p = playingStepsOf ((VoiceId) v);
+            stepObserver (stepObserverContext, (VoiceId) v, p, globalStep % p.getActiveLength());
+        }
 
     // Song Mode advancement - quantized to a full-cycle boundary, never
     // mid-pattern, so a section change is always either seamless (lands
@@ -381,71 +397,71 @@ void AudioEngine::advanceStep()
 
     const auto& gp = globalPatterns[(size_t) currentGlobalPatternSlot.load()];
 
-    int kickLen = kickPattern().getActiveLength();
+    int kickLen = playingSteps<VoiceId::Kick>().getActiveLength();
     int kickStep = globalStep % kickLen;
-    if (kickPattern().isOn (kickStep))
+    if (playingSteps<VoiceId::Kick>().isOn (kickStep))
     {
         float kickFraction = kickLen > 1 ? (float) kickStep / (float) (kickLen - 1) : 0.0f;
-        auto kickOverrides = resolveKickVoicingOverrides (kickPattern(), gp, kickFraction);
-        kick.trigger (kickPattern().getSemitoneOffset (kickStep), stepLevelGain (kickPattern().getLevel (kickStep)), kickOverrides);
+        auto kickOverrides = resolveKickVoicingOverrides (playingSteps<VoiceId::Kick>(), gp, kickFraction);
+        kick.trigger (playingSteps<VoiceId::Kick>().getSemitoneOffset (kickStep), stepLevelGain (playingSteps<VoiceId::Kick>().getLevel (kickStep)), kickOverrides);
     }
 
-    int snareLen = snarePattern().getActiveLength();
+    int snareLen = playingSteps<VoiceId::Snare>().getActiveLength();
     int snareStep = globalStep % snareLen;
-    if (snarePattern().isOn (snareStep))
+    if (playingSteps<VoiceId::Snare>().isOn (snareStep))
     {
         float snareFraction = snareLen > 1 ? (float) snareStep / (float) (snareLen - 1) : 0.0f;
-        auto snareOverrides = resolveSnareVoicingOverrides (snarePattern(), gp, snareFraction);
-        snare.trigger (stepLevelGain (snarePattern().getLevel (snareStep)), snareOverrides);
+        auto snareOverrides = resolveSnareVoicingOverrides (playingSteps<VoiceId::Snare>(), gp, snareFraction);
+        snare.trigger (stepLevelGain (playingSteps<VoiceId::Snare>().getLevel (snareStep)), snareOverrides);
     }
 
-    int hihatLen = hihatPattern().getActiveLength();
+    int hihatLen = playingSteps<VoiceId::HiHat>().getActiveLength();
     int hihatStep = globalStep % hihatLen;
-    if (hihatPattern().isOn (hihatStep))
+    if (playingSteps<VoiceId::HiHat>().isOn (hihatStep))
     {
         float hihatFraction = hihatLen > 1 ? (float) hihatStep / (float) (hihatLen - 1) : 0.0f;
-        auto hihatOverrides = resolveHiHatVoicingOverrides (hihatPattern(), gp, hihatFraction);
-        hihat.trigger (stepLevelGain (hihatPattern().getLevel (hihatStep)), hihatOverrides);
+        auto hihatOverrides = resolveHiHatVoicingOverrides (playingSteps<VoiceId::HiHat>(), gp, hihatFraction);
+        hihat.trigger (stepLevelGain (playingSteps<VoiceId::HiHat>().getLevel (hihatStep)), hihatOverrides);
     }
 
-    int percLen = percPattern().getActiveLength();
+    int percLen = playingSteps<VoiceId::Perc>().getActiveLength();
     int percStep = globalStep % percLen;
-    if (percPattern().isOn (percStep))
+    if (playingSteps<VoiceId::Perc>().isOn (percStep))
     {
         float percFraction = percLen > 1 ? (float) percStep / (float) (percLen - 1) : 0.0f;
-        perc.trigger (stepLevelGain (percPattern().getLevel (percStep)), resolvePercVoicingOverrides (percPattern(), gp, percFraction));
+        perc.trigger (stepLevelGain (playingSteps<VoiceId::Perc>().getLevel (percStep)), resolvePercVoicingOverrides (playingSteps<VoiceId::Perc>(), gp, percFraction));
     }
 
-    int leadLen = leadPattern().getActiveLength();
+    int leadLen = playingSteps<VoiceId::Lead>().getActiveLength();
     int leadStep = globalStep % leadLen;
-    if (leadPattern().isOn (leadStep))
+    if (playingSteps<VoiceId::Lead>().isOn (leadStep))
     {
         float leadFraction = leadLen > 1 ? (float) leadStep / (float) (leadLen - 1) : 0.0f;
-        lead.trigger (leadPattern().getSemitoneOffset (leadStep), stepLevelGain (leadPattern().getLevel (leadStep)),
-                      resolveLeadVoicingOverrides (leadPattern(), gp, leadFraction));
+        lead.trigger (playingSteps<VoiceId::Lead>().getSemitoneOffset (leadStep), stepLevelGain (playingSteps<VoiceId::Lead>().getLevel (leadStep)),
+                      resolveLeadVoicingOverrides (playingSteps<VoiceId::Lead>(), gp, leadFraction));
     }
 
-    int bassLen = bassPattern().getActiveLength();
+    int bassLen = playingSteps<VoiceId::Bass>().getActiveLength();
     int bassStep = globalStep % bassLen;
-    if (bassPattern().isOn (bassStep))
+    if (playingSteps<VoiceId::Bass>().isOn (bassStep))
     {
         float bassFraction = bassLen > 1 ? (float) bassStep / (float) (bassLen - 1) : 0.0f;
-        auto overrides = resolveBassVoicingOverrides (bassPattern(), gp, bassFraction);
-        bass.trigger (bassPattern().getSemitoneOffset (bassStep), stepLevelGain (bassPattern().getLevel (bassStep)), overrides);
+        auto overrides = resolveBassVoicingOverrides (playingSteps<VoiceId::Bass>(), gp, bassFraction);
+        bass.trigger (playingSteps<VoiceId::Bass>().getSemitoneOffset (bassStep), stepLevelGain (playingSteps<VoiceId::Bass>().getLevel (bassStep)), overrides);
     }
 
-    int skankLen = skankPattern().getActiveLength();
+    int skankLen = playingSteps<VoiceId::Skank>().getActiveLength();
     int skankStep = globalStep % skankLen;
-    if (skankPattern().isOn (skankStep))
+    if (playingSteps<VoiceId::Skank>().isOn (skankStep))
     {
         float fraction = skankLen > 1 ? (float) skankStep / (float) (skankLen - 1) : 0.0f;
-        auto skankOverrides = resolveSkankVoicingOverrides (skankPattern(), gp, fraction);
+        auto skankOverrides = resolveSkankVoicingOverrides (playingSteps<VoiceId::Skank>(), gp, fraction);
         // per-step chord quality - always explicit for sequenced notes,
         // never falls back to the global knob (see SkankPatternSlot::chordIsMinor)
-        int minorOverride = skankPatternSlot().getChordIsMinor (skankStep) ? 1 : 0;
-        float sawMix = resolve (skankPattern(), SkankParamID::SawMix, fraction,
+        int minorOverride = playingSkank().getChordIsMinor (skankStep) ? 1 : 0;
+        float sawMix = resolve (playingSteps<VoiceId::Skank>(), SkankParamID::SawMix, fraction,
                                  AudioEngine::findOverride (gp.overrides[(size_t) VoiceId::Skank], (int) SkankParamID::SawMix));
-        skank.triggerChord (skankPattern().getSemitoneOffset (skankStep), stepLevelGain (skankPattern().getLevel (skankStep)),
+        skank.triggerChord (playingSteps<VoiceId::Skank>().getSemitoneOffset (skankStep), stepLevelGain (playingSteps<VoiceId::Skank>().getLevel (skankStep)),
                              sawMix, skankOverrides, minorOverride);
     }
 }
@@ -472,19 +488,19 @@ void AudioEngine::resolveDelaySends()
     // Send0 of every voice (Send1 feeds the inert return 1: stored, never resolved).
     const int send0 = voiceParamId (VoiceParamID::Send0);
     const auto& send0Info = info (VoiceParamID::Send0);
-    mix[(size_t) VoiceId::Kick].resolvedSends[0].store (resolveSend (kickPattern(), send0Info, send0, kickPattern().getActiveLength(),
+    mix[(size_t) VoiceId::Kick].resolvedSends[0].store (resolveSend (playingSteps<VoiceId::Kick>(), send0Info, send0, playingSteps<VoiceId::Kick>().getActiveLength(),
                                           findOverride (gp.overrides[(size_t) VoiceId::Kick], send0), mix[(size_t) VoiceId::Kick].sends[0].load()));
-    mix[(size_t) VoiceId::Bass].resolvedSends[0].store (resolveSend (bassPattern(), send0Info, send0, bassPattern().getActiveLength(),
+    mix[(size_t) VoiceId::Bass].resolvedSends[0].store (resolveSend (playingSteps<VoiceId::Bass>(), send0Info, send0, playingSteps<VoiceId::Bass>().getActiveLength(),
                                           findOverride (gp.overrides[(size_t) VoiceId::Bass], send0), mix[(size_t) VoiceId::Bass].sends[0].load()));
-    mix[(size_t) VoiceId::Skank].resolvedSends[0].store (resolveSend (skankPattern(), send0Info, send0, skankPattern().getActiveLength(),
+    mix[(size_t) VoiceId::Skank].resolvedSends[0].store (resolveSend (playingSteps<VoiceId::Skank>(), send0Info, send0, playingSteps<VoiceId::Skank>().getActiveLength(),
                                            findOverride (gp.overrides[(size_t) VoiceId::Skank], send0), mix[(size_t) VoiceId::Skank].sends[0].load()));
-    mix[(size_t) VoiceId::Snare].resolvedSends[0].store (resolveSend (snarePattern(), send0Info, send0, snarePattern().getActiveLength(),
+    mix[(size_t) VoiceId::Snare].resolvedSends[0].store (resolveSend (playingSteps<VoiceId::Snare>(), send0Info, send0, playingSteps<VoiceId::Snare>().getActiveLength(),
                                            findOverride (gp.overrides[(size_t) VoiceId::Snare], send0), mix[(size_t) VoiceId::Snare].sends[0].load()));
-    mix[(size_t) VoiceId::HiHat].resolvedSends[0].store (resolveSend (hihatPattern(), send0Info, send0, hihatPattern().getActiveLength(),
+    mix[(size_t) VoiceId::HiHat].resolvedSends[0].store (resolveSend (playingSteps<VoiceId::HiHat>(), send0Info, send0, playingSteps<VoiceId::HiHat>().getActiveLength(),
                                            findOverride (gp.overrides[(size_t) VoiceId::HiHat], send0), mix[(size_t) VoiceId::HiHat].sends[0].load()));
-    mix[(size_t) VoiceId::Perc].resolvedSends[0].store (resolveSend (percPattern(), send0Info, send0, percPattern().getActiveLength(),
+    mix[(size_t) VoiceId::Perc].resolvedSends[0].store (resolveSend (playingSteps<VoiceId::Perc>(), send0Info, send0, playingSteps<VoiceId::Perc>().getActiveLength(),
                                           findOverride (gp.overrides[(size_t) VoiceId::Perc], send0), mix[(size_t) VoiceId::Perc].sends[0].load()));
-    mix[(size_t) VoiceId::Lead].resolvedSends[0].store (resolveSend (leadPattern(), send0Info, send0, leadPattern().getActiveLength(),
+    mix[(size_t) VoiceId::Lead].resolvedSends[0].store (resolveSend (playingSteps<VoiceId::Lead>(), send0Info, send0, playingSteps<VoiceId::Lead>().getActiveLength(),
                                           findOverride (gp.overrides[(size_t) VoiceId::Lead], send0), mix[(size_t) VoiceId::Lead].sends[0].load()));
 }
 
@@ -496,13 +512,13 @@ void AudioEngine::resolveDelaySends()
 void AudioEngine::resolveDelayParams (float& feedbackOut, float& toneOut, float& driveOut, float& wetOut)
 {
     const auto& gp = globalPatterns[(size_t) currentGlobalPatternSlot.load()];
-    int len = delayPattern.getActiveLength();
+    int len = playingDelayLane().getActiveLength();
     int step = globalStepAtomic.load();
     float fraction = len > 1 ? (float) (step % len) / (float) (len - 1) : 0.0f;
 
     auto resolve1 = [&] (DelayParamID id, const ParamOverride* ov, float baseValue) -> float
     {
-        float v = resolveParam (delayPattern, (int) id, fraction, info (id).min, info (id).max, ov);
+        float v = resolveParam (playingDelayLane(), (int) id, fraction, info (id).min, info (id).max, ov);
         return v >= 0.0f ? v : baseValue;
     };
 
@@ -634,30 +650,30 @@ void AudioEngine::applyLiveEvent (const LiveEvent& e)
     switch (e.voice)
     {
         case VoiceId::Kick:
-            kick.trigger (0, stepLevelGain (StepLevel::Normal), resolveKickVoicingOverrides (kickPattern(), manualGp, 0.0f));
+            kick.trigger (0, stepLevelGain (StepLevel::Normal), resolveKickVoicingOverrides (playingSteps<VoiceId::Kick>(), manualGp, 0.0f));
             break;
         case VoiceId::Bass:
-            bass.trigger (0, stepLevelGain (StepLevel::Normal), resolveBassVoicingOverrides (bassPattern(), manualGp, 0.0f));
+            bass.trigger (0, stepLevelGain (StepLevel::Normal), resolveBassVoicingOverrides (playingSteps<VoiceId::Bass>(), manualGp, 0.0f));
             break;
         case VoiceId::Skank:
         {
-            auto skankOverrides = resolveSkankVoicingOverrides (skankPattern(), manualGp, 0.0f);
-            float sawMix = resolve (skankPattern(), SkankParamID::SawMix, 0.0f,
+            auto skankOverrides = resolveSkankVoicingOverrides (playingSteps<VoiceId::Skank>(), manualGp, 0.0f);
+            float sawMix = resolve (playingSteps<VoiceId::Skank>(), SkankParamID::SawMix, 0.0f,
                                      AudioEngine::findOverride (manualGp.overrides[(size_t) VoiceId::Skank], (int) SkankParamID::SawMix));
             skank.triggerChord (0, stepLevelGain (StepLevel::Normal), sawMix, skankOverrides);
             break;
         }
         case VoiceId::Snare:
-            snare.trigger (stepLevelGain (StepLevel::Normal), resolveSnareVoicingOverrides (snarePattern(), manualGp, 0.0f));
+            snare.trigger (stepLevelGain (StepLevel::Normal), resolveSnareVoicingOverrides (playingSteps<VoiceId::Snare>(), manualGp, 0.0f));
             break;
         case VoiceId::HiHat:
-            hihat.trigger (stepLevelGain (StepLevel::Normal), resolveHiHatVoicingOverrides (hihatPattern(), manualGp, 0.0f));
+            hihat.trigger (stepLevelGain (StepLevel::Normal), resolveHiHatVoicingOverrides (playingSteps<VoiceId::HiHat>(), manualGp, 0.0f));
             break;
         case VoiceId::Perc:
-            perc.trigger (stepLevelGain (StepLevel::Normal), resolvePercVoicingOverrides (percPattern(), manualGp, 0.0f));
+            perc.trigger (stepLevelGain (StepLevel::Normal), resolvePercVoicingOverrides (playingSteps<VoiceId::Perc>(), manualGp, 0.0f));
             break;
         case VoiceId::Lead:
-            lead.trigger (0, stepLevelGain (StepLevel::Normal), resolveLeadVoicingOverrides (leadPattern(), manualGp, 0.0f));
+            lead.trigger (0, stepLevelGain (StepLevel::Normal), resolveLeadVoicingOverrides (playingSteps<VoiceId::Lead>(), manualGp, 0.0f));
             break;
     }
 }
@@ -665,6 +681,14 @@ void AudioEngine::applyLiveEvent (const LiveEvent& e)
 void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamples)
 {
     buffer.clear();
+
+    // Transport start re-syncs the audio thread's pattern copies from the
+    // model (whatever was set up before Play is what plays); while stopped
+    // there are no step boundaries, so published edits are taken per block.
+    if (pendingCommand.load() == TransportCmd::Play || songPlayRequested.load())
+        loadAllPlayingFromModel();
+    else if (! playing.load())
+        takePendingPatterns();
 
     // always current, whether playing, stopped, or freshly launched -
     // see resolveDelaySends' own comment.

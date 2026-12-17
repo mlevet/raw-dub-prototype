@@ -80,6 +80,7 @@ public:
         Gesture g (*this, "Toggle step");
         touchCurrentSlot (v);
         current (v).toggle (step);
+        engine.publishPattern (v);
     }
 
     void setStepLevel (VoiceId v, int step, StepLevel level)
@@ -87,6 +88,7 @@ public:
         Gesture g (*this, "Step level");
         touchCurrentSlot (v);
         current (v).setLevel (step, level);
+        engine.publishPattern (v);
     }
 
     void setStepPitch (VoiceId v, int step, int semitones)
@@ -94,6 +96,7 @@ public:
         Gesture g (*this, "Step pitch");
         touchCurrentSlot (v);
         current (v).setSemitoneOffset (step, semitones);
+        engine.publishPattern (v);
     }
 
     void setSkankChordMinor (int step, bool minor)
@@ -101,6 +104,7 @@ public:
         Gesture g (*this, "Chord quality");
         touchCurrentSlot (VoiceId::Skank);
         engine.skankPatternSlot().setChordIsMinor (step, minor);
+        engine.publishPattern (VoiceId::Skank);
     }
 
     void setPatternLength (VoiceId v, int length)
@@ -108,6 +112,7 @@ public:
         Gesture g (*this, "Pattern length");
         touchCurrentSlot (v);
         current (v).setActiveLength (length);
+        engine.publishPattern (v);
     }
 
     // Empties the current pattern (steps, levels, pitches and curves).
@@ -116,6 +121,7 @@ public:
         Gesture g (*this, "Clear pattern");
         touchCurrentSlot (v);
         current (v).clearAll();
+        engine.publishPattern (v);
     }
 
     // ---- parameters and mixing (S7b) ----
@@ -151,6 +157,7 @@ public:
         touchCell (&engine.delayPattern, (double) engine.delayPattern.getActiveLength(),
                    [e] (double d) { e->delayPattern.setActiveLength ((int) d); });
         engine.delayPattern.setActiveLength (length);
+        engine.publishDelayLane();
         noteAfter (&engine.delayPattern, (double) length);
     }
 
@@ -203,7 +210,9 @@ public:
             }
             return ov.curve;
         }
-        return t.pattern->getOrCreateCurve (t.paramId, seedNormalized);
+        auto& created = t.pattern->getOrCreateCurve (t.paramId, seedNormalized);
+        publishPatternOf (*t.pattern);
+        return created;
     }
 
     void removeActiveCurve (const CurveTarget& t)
@@ -218,6 +227,7 @@ public:
         else
         {
             t.pattern->removeCurve (t.paramId);
+            publishPatternOf (*t.pattern);
         }
     }
 
@@ -231,6 +241,7 @@ public:
         Gesture g (*this, "Curve point");
         touchTarget (t);
         c->setPointValue (index, value);
+        publishPatternOf (*t.pattern);
         return removeIfFlat (t, *c);
     }
 
@@ -241,6 +252,7 @@ public:
             Gesture g (*this, "Curve point");
             touchTarget (t);
             c->setPointPosition (index, position);
+            publishPatternOf (*t.pattern);
         }
     }
 
@@ -251,7 +263,9 @@ public:
             return -1;
         Gesture g (*this, "Add curve point");
         touchTarget (t);
-        return c->insertPoint (position, value);
+        const int inserted = c->insertPoint (position, value);
+        publishPatternOf (*t.pattern);
+        return inserted;
     }
 
     bool removeCurvePoint (const CurveTarget& t, int index)
@@ -262,6 +276,7 @@ public:
         Gesture g (*this, "Remove curve point");
         touchTarget (t);
         c->removePoint (index);
+        publishPatternOf (*t.pattern);
         return removeIfFlat (t, *c);
     }
 
@@ -321,7 +336,9 @@ public:
         touchGlobal (slot);
         engine.setCurrentGlobalPatternSlot (slot);
         noteAfter (&engine.globalPatterns, (double) slot);
-        return engine.recallGlobalPattern (slot);
+        const bool used = engine.recallGlobalPattern (slot);
+        engine.publishAllPatterns();
+        return used;
     }
 
     void saveCurrentAsGlobalPattern (int slot)
@@ -418,6 +435,7 @@ public:
         Gesture g (*this, "Paste pattern");
         touchCurrentSlot (v);
         engine.withBank (v, [] (auto& b) { b.pasteClipboardToCurrent(); });
+        engine.publishPattern (v);
     }
 
     // Forks the current pattern into the first free slot and selects it.
@@ -431,17 +449,19 @@ public:
         touchSlot (v, freeSlot);
         touchIndex (v);
         touchGlobal();
+        int slot = -1;
         switch (v)
         {
-            case VoiceId::Kick:  return engine.makeKickPatternUnique();
-            case VoiceId::Bass:  return engine.makeBassPatternUnique();
-            case VoiceId::Skank: return engine.makeSkankPatternUnique();
-            case VoiceId::Snare: return engine.makeSnarePatternUnique();
-            case VoiceId::HiHat: return engine.makeHiHatPatternUnique();
-            case VoiceId::Perc:  return engine.makePercPatternUnique();
-            case VoiceId::Lead:  return engine.makeLeadPatternUnique();
+            case VoiceId::Kick:  slot = engine.makeKickPatternUnique(); break;
+            case VoiceId::Bass:  slot = engine.makeBassPatternUnique(); break;
+            case VoiceId::Skank: slot = engine.makeSkankPatternUnique(); break;
+            case VoiceId::Snare: slot = engine.makeSnarePatternUnique(); break;
+            case VoiceId::HiHat: slot = engine.makeHiHatPatternUnique(); break;
+            case VoiceId::Perc:  slot = engine.makePercPatternUnique(); break;
+            case VoiceId::Lead:  slot = engine.makeLeadPatternUnique(); break;
         }
-        return -1;
+        engine.publishPattern (v);
+        return slot;
     }
 
     void selectPattern (VoiceId v, int index)
@@ -449,6 +469,7 @@ public:
         Gesture g (*this, "Select pattern");
         touchIndex (v);
         engine.withBank (v, [index] (auto& b) { b.setCurrentIndex (index); });
+        engine.publishPattern (v);
     }
 
     // read access for the UI (e.g. the pitch drag reads the step it is moving)
@@ -744,6 +765,19 @@ private:
         if (t.overrides != nullptr)
             touchOverrideMap (*t.overrides);
     }
+    // After a change to a pattern object: if it is the one a voice is playing
+    // (or the delay lane), publish it. Edits to other bank slots are inaudible.
+    void publishPatternOf (const StepPattern& p)
+    {
+        if (&p == &engine.delayPattern)
+        {
+            engine.publishDelayLane();
+            return;
+        }
+        for (int v = 0; v < numVoices; ++v)
+            if (&current ((VoiceId) v) == &p)
+                engine.publishPattern ((VoiceId) v);
+    }
     bool removeIfFlat (const CurveTarget& t, PointCurve& c)
     {
         if (! c.isFlat())
@@ -841,6 +875,8 @@ private:
         if (depth > 0)
             return false;
         bool ok = isUndo ? undoManager.undo() : undoManager.redo();
+        if (ok)
+            engine.publishAllPatterns();   // restored state must reach the audio thread too
         if (ok && onModelChanged)
             onModelChanged();
         return ok;
