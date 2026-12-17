@@ -3,6 +3,19 @@ Everything below is uncommitted work since the last commit
 (fa74f21, "64-step Bass phrases via a 4-page editor").
 =======================================================================
 
+S2 (2026-12-17) - VOICEID AND PATTERNBANK, NO BEHAVIOUR CHANGE
+-----------------------------------------------------------------------
+New Source/PatternBank.h: enum VoiceId { Kick, Bass, Skank, Snare, HiHat,
+Perc, Lead } and PatternBank<Slot> (slots, atomic selected index,
+clipboard, find-empty, fork-into-free-slot, reset). AudioEngine holds one
+std::tuple of seven banks (bank<VoiceId::X>()) instead of seven vectors,
+seven current-index atomics and seven clipboards + flags. The named
+accessors (kickPattern(), makeKickPatternUnique(), copyCurrent...,
+findEmpty..., globalPatternsReferencing...) remain as one-line
+forwarders; Make Unique and "referencing" are single generic templates.
+MainComponent is untouched. ProjectIO, RawDubDemo and RawDubTests only
+change spelling: engine.kickBank -> engine.bank<VoiceId::Kick>().
+
 S1 (2026-12-16) - PARAMETER METADATA TABLES, NO BEHAVIOUR CHANGE
 -----------------------------------------------------------------------
 New Source/ParamInfo.h: one constexpr table per ParamID enum (105 rows)
