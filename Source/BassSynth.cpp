@@ -58,7 +58,6 @@ std::atomic<float>* BassSynth::getParam (BassParamID id)
         case BassParamID::FilterEnvAmount:      return &filterEnvAmount;
         case BassParamID::FilterEnvDecay:       return &filterEnvDecayMs;
         case BassParamID::DriveTransientAmount: return &driveTransientAmount;
-        case BassParamID::DelaySend:            return delaySendParam;
         case BassParamID::Warmth:               return &warmth;
         case BassParamID::Color:                return &color;
         case BassParamID::ColorEnv:             return &colorEnv;

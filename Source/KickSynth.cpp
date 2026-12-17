@@ -53,7 +53,6 @@ std::atomic<float>* KickSynth::getParam (KickParamID id)
         case KickParamID::Punch:      return &punchMs;
         case KickParamID::Decay:      return &decayMs;
         case KickParamID::Drive:      return &drive;
-        case KickParamID::DelaySend:  return delaySendParam;
         case KickParamID::Cutoff:     return &cutoffHz;
         case KickParamID::Resonance:  return &resonance;
         case KickParamID::Sweep:      return &sweepSemitones;

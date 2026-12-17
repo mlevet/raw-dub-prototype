@@ -41,7 +41,6 @@ std::atomic<float>* SkankSynth::getParam (SkankParamID id)
         case SkankParamID::Tune:      return &tuneHz;
         case SkankParamID::Decay:     return &decayMs;
         case SkankParamID::Drive:     return &drive;
-        case SkankParamID::DelaySend: return delaySendParam;
         case SkankParamID::SawMix:    return &sawMix;
         case SkankParamID::Cutoff:    return &cutoffHz;
         case SkankParamID::Resonance: return &resonance;

@@ -81,7 +81,6 @@ enum class BassParamID
     FilterEnvAmount,
     FilterEnvDecay,
     DriveTransientAmount,
-    DelaySend,
     // Bass engines + motion (SOUND_PLAN.txt Phase 4) - appended.
     Warmth,
     Color,
@@ -101,13 +100,10 @@ enum class KickParamID
     Punch,
     Decay,
     Drive,
-    DelaySend,
-    // Cutoff/Resonance appended AFTER DelaySend, not grouped alongside
-    // Drive further up - inserting them earlier would renumber DelaySend
-    // and silently corrupt any existing saved project's Kick DelaySend
-    // curve/override (stored keyed by this enum's raw int value - see
-    // ProjectIO.cpp). New params always go at the end, right before
-    // Count, for exactly this reason.
+    // Cutoff/Resonance were appended AFTER DelaySend (the send has since
+    // moved to VoiceParamID, see below). New params go at the end, right
+    // before Count; saved projects keep the old numbering, which ProjectIO
+    // translates (legacyDelaySendId).
     Cutoff,
     Resonance,
     // Layered-kick params (SOUND_PLAN.txt Phase 1) - appended, same rule.
@@ -135,7 +131,6 @@ enum class SkankParamID
     Tune,
     Decay,
     Drive,
-    DelaySend,
     SawMix,
     // Skank engines (SOUND_PLAN.txt Phase 5) - appended.
     Cutoff,
@@ -152,7 +147,6 @@ enum class SnareParamID
     Resonance,
     Decay,
     Drive,
-    DelaySend,
     // Sample layer + Machine stage (SOUND_PLAN.txt Phase 3) - appended.
     SampleLevel,
     SampleTune,
@@ -171,7 +165,6 @@ enum class HiHatParamID
     Resonance,
     Decay,
     Drive,
-    DelaySend,
     // Sample layer + Machine stage (SOUND_PLAN.txt Phase 3) - appended.
     SampleLevel,
     SampleTune,
@@ -180,6 +173,28 @@ enum class HiHatParamID
     Crush,
     Count,
 };
+
+// Voice-scope parameters (D5): they belong to the voice, not to the engine it
+// runs, so they survive an engine change. They have their own curve and
+// override storage beside the engine-scope arrays (StepPattern::voiceCurves,
+// AudioEngine::OverrideSlots::voice) and their own metadata table
+// (ParamInfo.h, scope = voice). Send0 feeds FX return 0 (the DubDelay);
+// Send1 feeds return 1, which is reserved and inert, so it is stored but
+// has no audible effect.
+enum class VoiceParamID
+{
+    Send0,
+    Send1,
+    Count,
+};
+constexpr int numVoiceParams = (int) VoiceParamID::Count;
+
+// Curve and override lookups address both scopes through one int id: engine
+// ids are the enums' raw values (< maxParamsPerInstrument), voice ids start
+// at voiceParamIdBase. The two live in separate arrays; the id only picks one.
+constexpr int voiceParamIdBase = maxParamsPerInstrument;
+constexpr int voiceParamId (VoiceParamID p) { return voiceParamIdBase + (int) p; }
+constexpr bool isVoiceParamId (int id) { return id >= voiceParamIdBase; }
 
 static_assert ((int) DelayParamID::Count <= maxParamsPerInstrument, "DelayParamID exceeds maxParamsPerInstrument - bump the cap in this file");
 static_assert ((int) BassParamID::Count  <= maxParamsPerInstrument, "BassParamID exceeds maxParamsPerInstrument - bump the cap in this file");
@@ -195,7 +210,6 @@ enum class PercParamID
     Decay,
     Drive,
     Cutoff,
-    DelaySend,
     SampleLevel,
     SampleTune,
     SynthLevel,
@@ -220,7 +234,6 @@ enum class LeadParamID
     VibratoDepth,
     VibratoRate,
     Drive,
-    DelaySend,
     Count,
 };
 

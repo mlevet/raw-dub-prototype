@@ -75,7 +75,7 @@ public:
     StepPattern (StepPattern&& other) noexcept
         : activeLength (other.activeLength.load (std::memory_order_relaxed)),
           on (std::move (other.on)), levels (std::move (other.levels)), offsets (std::move (other.offsets)),
-          curves (std::move (other.curves))
+          curves (std::move (other.curves)), voiceCurves (std::move (other.voiceCurves))
     {
     }
     StepPattern& operator= (StepPattern&& other) noexcept
@@ -85,6 +85,7 @@ public:
         levels = std::move (other.levels);
         offsets = std::move (other.offsets);
         curves = std::move (other.curves);
+        voiceCurves = std::move (other.voiceCurves);
         return *this;
     }
 
@@ -119,6 +120,8 @@ public:
         for (auto& o : offsets)
             o.store (0, std::memory_order_relaxed);
         for (auto& slot : curves)
+            slot.active.store (false);
+        for (auto& slot : voiceCurves)
             slot.active.store (false);
     }
 
@@ -189,27 +192,28 @@ public:
     // hand-edited project file) must be rejected by the CALLER before
     // reaching these, see ProjectIO.cpp's bounds checks; that's the
     // actual system boundary, not this class.
-    bool hasCurve (int paramId) const { return curves[(size_t) paramId].active.load(); }
+    bool hasCurve (int paramId) const { return slotFor (paramId).active.load(); }
 
     // For ProjectIO serialization - iterate every slot, skip inactive
     // ones (usually few or none are active at all).
     const std::array<CurveSlot, maxParamsPerInstrument>& getCurveSlots() const { return curves; }
+    const std::array<CurveSlot, numVoiceParams>& getVoiceCurveSlots() const { return voiceCurves; }
 
     PointCurve* findCurve (int paramId)
     {
-        auto& slot = curves[(size_t) paramId];
+        auto& slot = slotFor (paramId);
         return slot.active.load() ? &slot.curve : nullptr;
     }
 
     const PointCurve* findCurve (int paramId) const
     {
-        const auto& slot = curves[(size_t) paramId];
+        const auto& slot = slotFor (paramId);
         return slot.active.load() ? &slot.curve : nullptr;
     }
 
     PointCurve& getOrCreateCurve (int paramId, float initialNormalizedValue)
     {
-        auto& slot = curves[(size_t) paramId];
+        auto& slot = slotFor (paramId);
         if (! slot.active.load())
         {
             // content written BEFORE the flag that publishes it - so the
@@ -221,7 +225,7 @@ public:
         return slot.curve;
     }
 
-    void removeCurve (int paramId) { curves[(size_t) paramId].active.store (false); }
+    void removeCurve (int paramId) { slotFor (paramId).active.store (false); }
 
     // Vectors of atomics aren't copy-assignable via a plain `=` (same
     // reason PointCurve needs an explicit move constructor - see
@@ -242,6 +246,11 @@ public:
             curves[i].active.store (other.curves[i].active.load());
             curves[i].curve.copyFrom (other.curves[i].curve);
         }
+        for (size_t i = 0; i < voiceCurves.size(); ++i)
+        {
+            voiceCurves[i].active.store (other.voiceCurves[i].active.load());
+            voiceCurves[i].curve.copyFrom (other.voiceCurves[i].curve);
+        }
     }
 
 private:
@@ -249,6 +258,20 @@ private:
     std::vector<std::atomic<bool>> on;
     std::vector<std::atomic<int>> levels;
     std::vector<std::atomic<int>> offsets;
+    // Engine-scope curves, indexed by the instrument's own ParamID enum.
     std::array<CurveSlot, maxParamsPerInstrument> curves;
+    // Voice-scope curves (the sends), indexed by VoiceParamID. Separate
+    // storage so an engine change can reset `curves` and leave these alone.
+    // The int-id accessors above reach them through voiceParamId().
+    std::array<CurveSlot, numVoiceParams> voiceCurves;
+
+    CurveSlot& slotFor (int paramId)
+    {
+        return isVoiceParamId (paramId) ? voiceCurves[(size_t) (paramId - voiceParamIdBase)] : curves[(size_t) paramId];
+    }
+    const CurveSlot& slotFor (int paramId) const
+    {
+        return isVoiceParamId (paramId) ? voiceCurves[(size_t) (paramId - voiceParamIdBase)] : curves[(size_t) paramId];
+    }
 };
 }

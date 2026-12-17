@@ -3,6 +3,22 @@ Everything below is uncommitted work since the last commit
 (fa74f21, "64-step Bass phrases via a 4-page editor").
 =======================================================================
 
+S6 (2026-12-17) - VOICE-SCOPE PARAMETERS: SENDS MOVED OUT OF THE ENGINE ENUMS (D5)
+-----------------------------------------------------------------------
+New enum VoiceParamID { Send0, Send1 } (ParamID.h) with its own metadata
+table (ParamInfo.h, scope = voice). DelaySend is removed from all seven
+engine enums (later ids shift down by one). Voice-scope curves live in
+StepPattern::voiceCurves and voice-scope overrides in
+AudioEngine::OverrideSlots::voice, beside the engine-scope arrays; both are
+reached through the same int-id accessors (voice ids start at
+voiceParamIdBase), so the UI's curve rows work unchanged. resolveDelaySends
+resolves Send0 per step as before; Send1 is stored (curve, override, base
+value) but inert (return 1). The synths' getParam no longer answers
+DelaySend. ProjectIO keeps the OLD file numbering: the send's curve/
+override is written under the old DelaySend id, engine ids above it +1,
+Send1 under voiceParamIdBase + 1; kick/perc/lead write the send value as
+"delaySend" explicitly. Temporary until S9. Old projects load unchanged.
+
 S5 (2026-12-17) - LIVE-EVENT QUEUE (D11 CLASS 1), AUDIO-THREAD ALLOCATION CHECK
 -----------------------------------------------------------------------
 New Source/LiveEventQueue.h: fixed-capacity (256) single-producer /

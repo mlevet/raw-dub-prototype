@@ -14,12 +14,50 @@ juce::String legacyVoiceKey (int voice)
     return keys[voice];
 }
 
+// File numbering of curve and override ids (temporary until S9). Before S6 each
+// instrument's enum held DelaySend; it has since moved to VoiceParamID, so
+// every later engine id shifted down by one. Files keep the OLD numbering:
+// the send's curve/override is written under the old DelaySend id, and the
+// engine ids above it are written +1. The reserved Send1 is stored under
+// voiceParamIdBase + 1, an id no old file used.
+constexpr int legacyDelaySendId[numVoices] = { 4, 11, 3, 6, 4, 7, 14 };   // Kick, Bass, Skank, Snare, HiHat, Perc, Lead
+constexpr int noVoice = -1;   // the delay's own pattern/overrides: no send, ids unchanged
+
+int engineIdToFile (int voice, int id)
+{
+    return voice != noVoice && id >= legacyDelaySendId[voice] ? id + 1 : id;
+}
+
+int voiceIdToFile (int voice, int voiceParam)   // voiceParam: a VoiceParamID value
+{
+    return voiceParam == (int) VoiceParamID::Send0 ? legacyDelaySendId[voice] : voiceParamIdBase + voiceParam;
+}
+
+// File id -> in-memory id (engine or voice-scope), or -1 if it does not exist.
+// File ids are untrusted input, so every path is bounds-checked here.
+int fileIdToMemory (int voice, int fileId)
+{
+    if (fileId < 0)
+        return -1;
+    if (voice != noVoice && fileId >= voiceParamIdBase)
+        return fileId - voiceParamIdBase < numVoiceParams && fileId != voiceParamIdBase
+                   ? fileId : -1;                                  // Send1 (base + 1); base + 0 is never written
+    if (fileId >= maxParamsPerInstrument)
+        return -1;
+    if (voice == noVoice)
+        return fileId;
+    const int d = legacyDelaySendId[voice];
+    if (fileId == d)
+        return voiceParamId (VoiceParamID::Send0);
+    return fileId > d ? fileId - 1 : fileId;
+}
+
 juce::var curveToVar (const PointCurve& curve);
 void curveFromVar (const juce::var& v, PointCurve& curve);
-juce::var overrideMapToVar (const AudioEngine::OverrideSlots& slots);
-void overrideMapFromVar (const juce::var& v, AudioEngine::OverrideSlots& slots);
+juce::var overrideMapToVar (const AudioEngine::OverrideSlots& slots, int voice);
+void overrideMapFromVar (const juce::var& v, AudioEngine::OverrideSlots& slots, int voice);
 
-juce::var patternToVar (const StepPattern& pattern)
+juce::var patternToVar (const StepPattern& pattern, int voice)
 {
     juce::Array<juce::var> onArr, levelArr, offsetArr;
     for (int i = 0; i < StepPattern::maxLength; ++i)
@@ -43,8 +81,12 @@ juce::var patternToVar (const StepPattern& pattern)
     // active at all.
     {
         const auto& slots = pattern.getCurveSlots();
+        const auto& voiceSlots = pattern.getVoiceCurveSlots();
         bool anyActive = false;
         for (const auto& slot : slots)
+            if (slot.active.load())
+                { anyActive = true; break; }
+        for (const auto& slot : voiceSlots)
             if (slot.active.load())
                 { anyActive = true; break; }
 
@@ -53,7 +95,11 @@ juce::var patternToVar (const StepPattern& pattern)
             auto* curvesObj = new juce::DynamicObject();
             for (int id = 0; id < (int) slots.size(); ++id)
                 if (slots[(size_t) id].active.load())
-                    curvesObj->setProperty (juce::String (id), curveToVar (slots[(size_t) id].curve));
+                    curvesObj->setProperty (juce::String (engineIdToFile (voice, id)), curveToVar (slots[(size_t) id].curve));
+            if (voice != noVoice)
+                for (int id = 0; id < (int) voiceSlots.size(); ++id)
+                    if (voiceSlots[(size_t) id].active.load())
+                        curvesObj->setProperty (juce::String (voiceIdToFile (voice, id)), curveToVar (voiceSlots[(size_t) id].curve));
             obj->setProperty ("curves", juce::var (curvesObj));
         }
     }
@@ -61,7 +107,7 @@ juce::var patternToVar (const StepPattern& pattern)
     return juce::var (obj);
 }
 
-void patternFromVar (const juce::var& v, StepPattern& pattern)
+void patternFromVar (const juce::var& v, StepPattern& pattern, int voice)
 {
     if (! v.isObject())
         return;
@@ -98,7 +144,8 @@ void patternFromVar (const juce::var& v, StepPattern& pattern)
             // curves is now a fixed array, so an out-of-range id must be
             // rejected HERE, at the actual system boundary, rather than
             // trusted through to an out-of-bounds array access.
-            if (paramId < 0 || paramId >= maxParamsPerInstrument)
+            paramId = fileIdToMemory (voice, paramId);
+            if (paramId < 0)
                 continue;
             auto& curve = pattern.getOrCreateCurve (paramId, 0.5f);
             curveFromVar (prop.value, curve);
@@ -171,25 +218,29 @@ void migrateLegacySawMixCurve (const juce::var& slotVar, StepPattern& pattern)
 // zeroed fields per instrument. everTouched (not active) is
 // deliberately the sparseness check here - a toggled-off-but-configured
 // override must still round-trip (see ParamOverride's own comment).
-juce::var overrideMapToVar (const AudioEngine::OverrideSlots& slots)
+juce::var overrideMapToVar (const AudioEngine::OverrideSlots& slots, int voice)
 {
     auto* obj = new juce::DynamicObject();
-    for (int id = 0; id < (int) slots.size(); ++id)
+    auto write = [&] (const AudioEngine::ParamOverride& ov, int fileId)
     {
-        const auto& ov = slots[(size_t) id];
         if (! ov.everTouched.load())
-            continue;
+            return;
         auto* entry = new juce::DynamicObject();
         entry->setProperty ("active", ov.active.load());
         entry->setProperty ("value", (double) ov.value.load());
         entry->setProperty ("hasCurve", ov.hasCurve.load());
         entry->setProperty ("curve", curveToVar (ov.curve));
-        obj->setProperty (juce::String (id), juce::var (entry));
-    }
+        obj->setProperty (juce::String (fileId), juce::var (entry));
+    };
+    for (int id = 0; id < (int) slots.size(); ++id)
+        write (slots.engine[(size_t) id], engineIdToFile (voice, id));
+    if (voice != noVoice)
+        for (int id = 0; id < numVoiceParams; ++id)
+            write (slots.voice[(size_t) id], voiceIdToFile (voice, id));
     return juce::var (obj);
 }
 
-void overrideMapFromVar (const juce::var& v, AudioEngine::OverrideSlots& slots)
+void overrideMapFromVar (const juce::var& v, AudioEngine::OverrideSlots& slots, int voice)
 {
     // reset every slot first - a key absent from v (legacy save, or a
     // slot simply never touched) must end up fully default, same as an
@@ -202,12 +253,11 @@ void overrideMapFromVar (const juce::var& v, AudioEngine::OverrideSlots& slots)
 
     for (const auto& prop : obj->getProperties())
     {
-        int paramId = prop.name.toString().getIntValue();
-        // paramId comes from a JSON key, i.e. untrusted input - see
-        // patternFromVar's identical bounds check for why this must be
-        // rejected here rather than trusted through to an out-of-bounds
-        // array access.
-        if (paramId < 0 || paramId >= maxParamsPerInstrument)
+        // the id comes from a JSON key, i.e. untrusted input - fileIdToMemory
+        // rejects anything that is not a real slot rather than trusting it
+        // through to an out-of-bounds array access.
+        int paramId = fileIdToMemory (voice, prop.name.toString().getIntValue());
+        if (paramId < 0)
             continue;
         auto& ov = slots[(size_t) paramId];
         ov.everTouched.store (true);
@@ -228,7 +278,7 @@ const std::pair<const char*, KickParamID> kickParamKeys[] = {
     { "tune", KickParamID::Tune },             { "punch", KickParamID::Punch },
     { "decay", KickParamID::Decay },           { "drive", KickParamID::Drive },
     { "cutoff", KickParamID::Cutoff },         { "resonance", KickParamID::Resonance },
-    { "delaySend", KickParamID::DelaySend },   { "sweep", KickParamID::Sweep },
+    { "sweep", KickParamID::Sweep },
     { "attack", KickParamID::Attack },         { "hold", KickParamID::Hold },
     { "knockLevel", KickParamID::KnockLevel }, { "knockTune", KickParamID::KnockTune },
     { "knockDecay", KickParamID::KnockDecay }, { "click", KickParamID::Click },
@@ -362,7 +412,7 @@ juce::var kickBankToVar (AudioEngine& engine)
 {
     juce::Array<juce::var> arr;
     for (auto& p : engine.bank<VoiceId::Kick>())
-        arr.add (patternToVar (p));
+        arr.add (patternToVar (p, (int) VoiceId::Kick));
     return arr;
 }
 
@@ -370,7 +420,7 @@ juce::var bassBankToVar (AudioEngine& engine)
 {
     juce::Array<juce::var> arr;
     for (auto& p : engine.bank<VoiceId::Bass>())
-        arr.add (patternToVar (p));
+        arr.add (patternToVar (p, (int) VoiceId::Bass));
     return arr;
 }
 
@@ -378,7 +428,7 @@ juce::var snareBankToVar (AudioEngine& engine)
 {
     juce::Array<juce::var> arr;
     for (auto& p : engine.bank<VoiceId::Snare>())
-        arr.add (patternToVar (p));
+        arr.add (patternToVar (p, (int) VoiceId::Snare));
     return arr;
 }
 
@@ -386,7 +436,7 @@ juce::var hihatBankToVar (AudioEngine& engine)
 {
     juce::Array<juce::var> arr;
     for (auto& p : engine.bank<VoiceId::HiHat>())
-        arr.add (patternToVar (p));
+        arr.add (patternToVar (p, (int) VoiceId::HiHat));
     return arr;
 }
 
@@ -394,7 +444,7 @@ juce::var percBankToVar (AudioEngine& engine)
 {
     juce::Array<juce::var> arr;
     for (auto& p : engine.bank<VoiceId::Perc>())
-        arr.add (patternToVar (p));
+        arr.add (patternToVar (p, (int) VoiceId::Perc));
     return arr;
 }
 
@@ -403,14 +453,14 @@ juce::var percBankToVar (AudioEngine& engine)
 const std::pair<const char*, PercParamID> percParamKeys[] = {
     { "tune", PercParamID::Tune },   { "ring", PercParamID::Ring },         { "crack", PercParamID::Crack },
     { "noiseMix", PercParamID::NoiseMix }, { "decay", PercParamID::Decay }, { "drive", PercParamID::Drive },
-    { "cutoff", PercParamID::Cutoff }, { "delaySend", PercParamID::DelaySend },
+    { "cutoff", PercParamID::Cutoff },
 };
 
 juce::var leadBankToVar (AudioEngine& engine)
 {
     juce::Array<juce::var> arr;
     for (auto& p : engine.bank<VoiceId::Lead>())
-        arr.add (patternToVar (p));
+        arr.add (patternToVar (p, (int) VoiceId::Lead));
     return arr;
 }
 
@@ -419,7 +469,7 @@ const std::pair<const char*, LeadParamID> leadParamKeys[] = {
     { "ratio", LeadParamID::Ratio },         { "cutoff", LeadParamID::Cutoff },     { "resonance", LeadParamID::Resonance },
     { "filterEnv", LeadParamID::FilterEnv }, { "attack", LeadParamID::Attack },     { "length", LeadParamID::Length },
     { "release", LeadParamID::Release },     { "glide", LeadParamID::Glide },       { "vibratoDepth", LeadParamID::VibratoDepth },
-    { "vibratoRate", LeadParamID::VibratoRate }, { "drive", LeadParamID::Drive },   { "delaySend", LeadParamID::DelaySend },
+    { "vibratoRate", LeadParamID::VibratoRate }, { "drive", LeadParamID::Drive },
 };
 
 juce::var skankBankToVar (AudioEngine& engine)
@@ -433,7 +483,7 @@ juce::var skankBankToVar (AudioEngine& engine)
         // curve-capable param - no dedicated property needed any more.
         // Loading still reads the old "sawMixCurve" property for
         // pre-existing saves (see skankBankFromVar's migration).
-        obj->setProperty ("pattern", patternToVar (slot.steps));
+        obj->setProperty ("pattern", patternToVar (slot.steps, (int) VoiceId::Skank));
 
         juce::Array<juce::var> chordArr;
         for (int i = 0; i < StepPattern::maxLength; ++i)
@@ -475,11 +525,12 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     // reuses the exact same StepPattern serialization every instrument
     // pattern already gets, its unused step on/off/level/pitch data
     // just rides along for free).
-    root->setProperty ("delayPattern", patternToVar (engine.delayPattern));
+    root->setProperty ("delayPattern", patternToVar (engine.delayPattern, noVoice));
 
     auto* kickParams = new juce::DynamicObject();
     for (const auto& [key, id] : kickParamKeys)
         kickParams->setProperty (key, (double) engine.kick.getParam (id)->load());
+    kickParams->setProperty ("delaySend", (double) engine.mix[(size_t) RawDub::VoiceId::Kick].sends[0].load());
     kickParams->setProperty ("volume", (double) engine.mix[(size_t) RawDub::VoiceId::Kick].level.load());
     kickParams->setProperty ("muted", engine.mix[(size_t) RawDub::VoiceId::Kick].mute.load());
 
@@ -583,6 +634,7 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     for (const auto& [key, id] : percParamKeys)
         percParams->setProperty (key, (double) engine.perc.getParam (id)->load());
     percParams->setProperty ("modeSet", engine.perc.modeSet.load());
+    percParams->setProperty ("delaySend", (double) engine.mix[(size_t) RawDub::VoiceId::Perc].sends[0].load());
     percParams->setProperty ("volume", (double) engine.mix[(size_t) RawDub::VoiceId::Perc].level.load());
     percParams->setProperty ("muted", engine.mix[(size_t) RawDub::VoiceId::Perc].mute.load());
     auto* percObj = new juce::DynamicObject();
@@ -597,6 +649,7 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
         leadParams->setProperty (key, (double) engine.lead.getParam (id)->load());
     leadParams->setProperty ("engine", engine.lead.engine.load());
     leadParams->setProperty ("legato", engine.lead.legato.load());
+    leadParams->setProperty ("delaySend", (double) engine.mix[(size_t) RawDub::VoiceId::Lead].sends[0].load());
     leadParams->setProperty ("volume", (double) engine.mix[(size_t) RawDub::VoiceId::Lead].level.load());
     leadParams->setProperty ("muted", engine.mix[(size_t) RawDub::VoiceId::Lead].mute.load());
     auto* leadObj = new juce::DynamicObject();
@@ -629,8 +682,8 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
                 obj->setProperty (legacyVoiceKey (v), gp.patternIndex[(size_t) v]);
         }
         for (int v = 0; v < numVoices; ++v)
-            obj->setProperty (legacyVoiceKey (v) + "Overrides", overrideMapToVar (gp.overrides[(size_t) v]));
-        obj->setProperty ("delayOverrides", overrideMapToVar (gp.delayOverrides));
+            obj->setProperty (legacyVoiceKey (v) + "Overrides", overrideMapToVar (gp.overrides[(size_t) v], v));
+        obj->setProperty ("delayOverrides", overrideMapToVar (gp.delayOverrides, noVoice));
         globalPatternsArr.add (juce::var (obj));
     }
     root->setProperty ("globalPatterns", globalPatternsArr);
@@ -691,7 +744,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
     engine.delay.clearBuffer();
     // absent entirely = legacy save from before Delay curves existed -
     // patternFromVar leaves activeLength/curves at their defaults
-    patternFromVar (rootVar.getProperty ("delayPattern", juce::var()), engine.delayPattern);
+    patternFromVar (rootVar.getProperty ("delayPattern", juce::var()), engine.delayPattern, noVoice);
 
     auto kickVar = rootVar.getProperty ("kick", juce::var());
     if (kickVar.isObject())
@@ -702,6 +755,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
             auto* param = engine.kick.getParam (id);
             param->store ((float) (double) p.getProperty (key, (double) param->load()));
         }
+        engine.mix[(size_t) RawDub::VoiceId::Kick].sends[0].store ((float) (double) p.getProperty ("delaySend", (double) engine.mix[(size_t) RawDub::VoiceId::Kick].sends[0].load()));
         engine.mix[(size_t) RawDub::VoiceId::Kick].level.store  ((float) (double) p.getProperty ("volume", (double) engine.mix[(size_t) RawDub::VoiceId::Kick].level.load()));
         engine.mix[(size_t) RawDub::VoiceId::Kick].mute.store  ((bool) p.getProperty ("muted", engine.mix[(size_t) RawDub::VoiceId::Kick].mute.load()));
         legacyKick = (int) kickVar.getProperty ("version", 1) < kickFormatVersion;
@@ -711,13 +765,13 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         if (bankArr != nullptr)
         {
             for (int i = 0; i < AudioEngine::bankSize && i < bankArr->size(); ++i)
-                patternFromVar ((*bankArr)[i], engine.bank<VoiceId::Kick>()[(size_t) i]);
+                patternFromVar ((*bankArr)[i], engine.bank<VoiceId::Kick>()[(size_t) i], (int) VoiceId::Kick);
             engine.setCurrentKickPatternIndex ((int) kickVar.getProperty ("currentPatternIndex", 0));
         }
         else
         {
             // legacy single-pattern save, from before pattern banks existed
-            patternFromVar (kickVar.getProperty ("pattern", juce::var()), engine.bank<VoiceId::Kick>()[0]);
+            patternFromVar (kickVar.getProperty ("pattern", juce::var()), engine.bank<VoiceId::Kick>()[0], (int) VoiceId::Kick);
             engine.setCurrentKickPatternIndex (0);
         }
     }
@@ -754,12 +808,12 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         if (bankArr != nullptr)
         {
             for (int i = 0; i < AudioEngine::bankSize && i < bankArr->size(); ++i)
-                patternFromVar ((*bankArr)[i], engine.bank<VoiceId::Bass>()[(size_t) i]);
+                patternFromVar ((*bankArr)[i], engine.bank<VoiceId::Bass>()[(size_t) i], (int) VoiceId::Bass);
             engine.setCurrentBassPatternIndex ((int) bassVar.getProperty ("currentPatternIndex", 0));
         }
         else
         {
-            patternFromVar (bassVar.getProperty ("pattern", juce::var()), engine.bank<VoiceId::Bass>()[0]);
+            patternFromVar (bassVar.getProperty ("pattern", juce::var()), engine.bank<VoiceId::Bass>()[0], (int) VoiceId::Bass);
             engine.setCurrentBassPatternIndex (0);
         }
     }
@@ -794,7 +848,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
             for (int i = 0; i < AudioEngine::bankSize && i < bankArr->size(); ++i)
             {
                 auto slotVar = (*bankArr)[i];
-                patternFromVar (slotVar.getProperty ("pattern", juce::var()), engine.bank<VoiceId::Skank>()[(size_t) i].steps);
+                patternFromVar (slotVar.getProperty ("pattern", juce::var()), engine.bank<VoiceId::Skank>()[(size_t) i].steps, (int) VoiceId::Skank);
                 migrateLegacySawMixCurve (slotVar, engine.bank<VoiceId::Skank>()[(size_t) i].steps);
 
                 // absent entirely = legacy save from before per-step chord
@@ -810,7 +864,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         else
         {
             // legacy single-pattern save
-            patternFromVar (skankVar.getProperty ("pattern", juce::var()), engine.bank<VoiceId::Skank>()[0].steps);
+            patternFromVar (skankVar.getProperty ("pattern", juce::var()), engine.bank<VoiceId::Skank>()[0].steps, (int) VoiceId::Skank);
             migrateLegacySawMixCurve (skankVar, engine.bank<VoiceId::Skank>()[0].steps);
             engine.setCurrentSkankPatternIndex (0);
         }
@@ -840,7 +894,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         if (bankArr != nullptr)
         {
             for (int i = 0; i < AudioEngine::bankSize && i < bankArr->size(); ++i)
-                patternFromVar ((*bankArr)[i], engine.bank<VoiceId::Snare>()[(size_t) i]);
+                patternFromVar ((*bankArr)[i], engine.bank<VoiceId::Snare>()[(size_t) i], (int) VoiceId::Snare);
             engine.setCurrentSnarePatternIndex ((int) snareVar.getProperty ("currentPatternIndex", 0));
         }
     }
@@ -862,7 +916,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         if (bankArr != nullptr)
         {
             for (int i = 0; i < AudioEngine::bankSize && i < bankArr->size(); ++i)
-                patternFromVar ((*bankArr)[i], engine.bank<VoiceId::HiHat>()[(size_t) i]);
+                patternFromVar ((*bankArr)[i], engine.bank<VoiceId::HiHat>()[(size_t) i], (int) VoiceId::HiHat);
             engine.setCurrentHiHatPatternIndex ((int) hihatVar.getProperty ("currentPatternIndex", 0));
         }
     }
@@ -887,6 +941,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
             param->store ((float) (double) p.getProperty (key, (double) param->load()));
         }
         engine.perc.modeSet.store (juce::jlimit (0, numModeSets - 1, (int) p.getProperty ("modeSet", engine.perc.modeSet.load())));
+        engine.mix[(size_t) RawDub::VoiceId::Perc].sends[0].store ((float) (double) p.getProperty ("delaySend", (double) engine.mix[(size_t) RawDub::VoiceId::Perc].sends[0].load()));
         engine.mix[(size_t) RawDub::VoiceId::Perc].level.store ((float) (double) p.getProperty ("volume", (double) engine.mix[(size_t) RawDub::VoiceId::Perc].level.load()));
         engine.mix[(size_t) RawDub::VoiceId::Perc].mute.store ((bool) p.getProperty ("muted", false));
         loadLayers (p, percVar, engine.perc.layers, engine.samples, file, true);
@@ -894,7 +949,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         if (auto* bankArr = percVar.getProperty ("patternBank", juce::var()).getArray())
         {
             for (int i = 0; i < AudioEngine::bankSize && i < bankArr->size(); ++i)
-                patternFromVar ((*bankArr)[i], engine.bank<VoiceId::Perc>()[(size_t) i]);
+                patternFromVar ((*bankArr)[i], engine.bank<VoiceId::Perc>()[(size_t) i], (int) VoiceId::Perc);
             engine.setCurrentPercPatternIndex ((int) percVar.getProperty ("currentPatternIndex", 0));
         }
     }
@@ -919,6 +974,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         }
         engine.lead.engine.store (juce::jlimit (0, (int) LeadEngine::Count - 1, (int) p.getProperty ("engine", 0)));
         engine.lead.legato.store ((bool) p.getProperty ("legato", true));
+        engine.mix[(size_t) RawDub::VoiceId::Lead].sends[0].store ((float) (double) p.getProperty ("delaySend", (double) engine.mix[(size_t) RawDub::VoiceId::Lead].sends[0].load()));
         engine.mix[(size_t) RawDub::VoiceId::Lead].level.store ((float) (double) p.getProperty ("volume", (double) engine.mix[(size_t) RawDub::VoiceId::Lead].level.load()));
         engine.mix[(size_t) RawDub::VoiceId::Lead].mute.store ((bool) p.getProperty ("muted", false));
         if (auto sampleFile = sampleRefFile (leadVar, file); sampleFile != juce::File())
@@ -927,7 +983,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         if (auto* bankArr = leadVar.getProperty ("patternBank", juce::var()).getArray())
         {
             for (int i = 0; i < AudioEngine::bankSize && i < bankArr->size(); ++i)
-                patternFromVar ((*bankArr)[i], engine.bank<VoiceId::Lead>()[(size_t) i]);
+                patternFromVar ((*bankArr)[i], engine.bank<VoiceId::Lead>()[(size_t) i], (int) VoiceId::Lead);
             engine.setCurrentLeadPatternIndex ((int) leadVar.getProperty ("currentPatternIndex", 0));
         }
     }
@@ -946,8 +1002,8 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
             // (or before they covered this instrument) - empty map is
             // already correct (no overrides configured)
             for (int v = 0; v < numVoices; ++v)
-                overrideMapFromVar (slotVar.getProperty (legacyVoiceKey (v) + "Overrides", juce::var()), gp.overrides[(size_t) v]);
-            overrideMapFromVar (slotVar.getProperty ("delayOverrides", juce::var()), gp.delayOverrides);
+                overrideMapFromVar (slotVar.getProperty (legacyVoiceKey (v) + "Overrides", juce::var()), gp.overrides[(size_t) v], v);
+            overrideMapFromVar (slotVar.getProperty ("delayOverrides", juce::var()), gp.delayOverrides, noVoice);
         }
     }
     // absent entirely = legacy save from before Global Patterns existed - leave all slots unused, nothing to migrate

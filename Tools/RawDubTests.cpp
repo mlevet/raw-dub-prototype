@@ -501,7 +501,7 @@ struct OldRange { int id; float lo, hi; };
 
 template <size_t N>
 void checkParamTable (const char* tableName, const std::array<ParamInfo, N>& table, int count,
-                      std::initializer_list<OldRange> old)
+                      std::initializer_list<OldRange> old, ParamScope scope = ParamScope::engine)
 {
     expect (juce::String (tableName) + " size == Count", (int) N == count);
     expect (juce::String (tableName) + " has an old range for every id", (int) old.size() == count);
@@ -514,7 +514,7 @@ void checkParamTable (const char* tableName, const std::array<ParamInfo, N>& tab
         expect (w + " max", r.max == o.hi);
         expect (w + " curveCapable", r.curveCapable);
         expect (w + " rate", r.rate == ParamRate::trigger);
-        expect (w + " scope", r.scope == ParamScope::engine);
+        expect (w + " scope", r.scope == scope);
         expect (w + " name non-empty", r.name != nullptr && r.name[0] != 0);
         expect (w + " name unique", ! names.contains (r.name));
         names.add (r.name);
@@ -525,6 +525,11 @@ void testParamInfo()
 {
     std::cout << "\n== ParamInfo tables\n";
     expect ("delayMaxFeedback == DubDelay::maxFeedback", delayMaxFeedback == DubDelay::maxFeedback);
+    // S6: sends are voice-scope, with their own table
+    checkParamTable ("kVoiceParams", kVoiceParams, (int) VoiceParamID::Count, {
+    { (int) VoiceParamID::Send0, 0.0f, 1.0f },
+    { (int) VoiceParamID::Send1, 0.0f, 1.0f },
+    }, ParamScope::voice);
     checkParamTable ("kDelayParams", kDelayParams, (int) DelayParamID::Count, {
     { (int) DelayParamID::Drive, 0.0f, 1.0f },
     { (int) DelayParamID::Feedback, 0.0f, 0.95f },
@@ -537,7 +542,6 @@ void testParamInfo()
     { (int) BassParamID::ColorDecay, 5.0f, 1000.0f },
     { (int) BassParamID::ColorEnv, 0.0f, 1.0f },
     { (int) BassParamID::Cutoff, 100.0f, 4000.0f },
-    { (int) BassParamID::DelaySend, 0.0f, 1.0f },
     { (int) BassParamID::Drift, 0.0f, 50.0f },
     { (int) BassParamID::Drive, 0.0f, 1.0f },
     { (int) BassParamID::DriveTransientAmount, 0.0f, 1.0f },
@@ -562,7 +566,6 @@ void testParamInfo()
     { (int) KickParamID::Crush, 2000.0f, 48000.0f },
     { (int) KickParamID::Cutoff, 40.0f, 10000.0f },
     { (int) KickParamID::Decay, 10.0f, 800.0f },
-    { (int) KickParamID::DelaySend, 0.0f, 1.0f },
     { (int) KickParamID::Drive, 0.0f, 1.0f },
     { (int) KickParamID::Hold, 0.0f, 300.0f },
     { (int) KickParamID::KnockDecay, 5.0f, 100.0f },
@@ -580,7 +583,6 @@ void testParamInfo()
     { (int) SkankParamID::Color, 0.0f, 1.0f },
     { (int) SkankParamID::Cutoff, 200.0f, 20000.0f },
     { (int) SkankParamID::Decay, 30.0f, 500.0f },
-    { (int) SkankParamID::DelaySend, 0.0f, 1.0f },
     { (int) SkankParamID::Drive, 0.0f, 1.0f },
     { (int) SkankParamID::Resonance, 0.0f, 0.95f },
     { (int) SkankParamID::SawMix, 0.0f, 1.0f },
@@ -592,7 +594,6 @@ void testParamInfo()
     { (int) SnareParamID::Crush, 2000.0f, 48000.0f },
     { (int) SnareParamID::Cutoff, 200.0f, 8000.0f },
     { (int) SnareParamID::Decay, 30.0f, 500.0f },
-    { (int) SnareParamID::DelaySend, 0.0f, 1.0f },
     { (int) SnareParamID::Drive, 0.0f, 1.0f },
     { (int) SnareParamID::NoiseMix, 0.0f, 1.0f },
     { (int) SnareParamID::Resonance, 0.0f, 0.95f },
@@ -607,7 +608,6 @@ void testParamInfo()
     { (int) HiHatParamID::Crush, 2000.0f, 48000.0f },
     { (int) HiHatParamID::Cutoff, 2000.0f, 14000.0f },
     { (int) HiHatParamID::Decay, 20.0f, 400.0f },
-    { (int) HiHatParamID::DelaySend, 0.0f, 1.0f },
     { (int) HiHatParamID::Drive, 0.0f, 1.0f },
     { (int) HiHatParamID::Resonance, 0.0f, 0.95f },
     { (int) HiHatParamID::SampleLevel, 0.0f, 1.0f },
@@ -620,7 +620,6 @@ void testParamInfo()
     { (int) PercParamID::Crush, 2000.0f, 48000.0f },
     { (int) PercParamID::Cutoff, 200.0f, 20000.0f },
     { (int) PercParamID::Decay, 5.0f, 500.0f },
-    { (int) PercParamID::DelaySend, 0.0f, 1.0f },
     { (int) PercParamID::Drive, 0.0f, 1.0f },
     { (int) PercParamID::NoiseMix, 0.0f, 1.0f },
     { (int) PercParamID::Ring, 3.0f, 1500.0f },
@@ -634,7 +633,6 @@ void testParamInfo()
     { (int) LeadParamID::Color, 0.0f, 1.0f },
     { (int) LeadParamID::ColorEnv, 0.0f, 1.0f },
     { (int) LeadParamID::Cutoff, 100.0f, 20000.0f },
-    { (int) LeadParamID::DelaySend, 0.0f, 1.0f },
     { (int) LeadParamID::Drive, 0.0f, 1.0f },
     { (int) LeadParamID::FilterEnv, 0.0f, 8000.0f },
     { (int) LeadParamID::Glide, 0.0f, 300.0f },
@@ -810,7 +808,6 @@ void testMixStrips()
         expectNear ("snare level default", e.mix[(size_t) VoiceId::Snare].level.load(), 0.8);
         expectNear ("lead send default", e.mix[(size_t) VoiceId::Lead].sends[0].load(), 0.25);
         expectNear ("kick send default", e.mix[(size_t) VoiceId::Kick].sends[0].load(), 0.0);
-        expect ("getParam(DelaySend) is the strip's send", e.kick.getParam (KickParamID::DelaySend) == &e.mix[(size_t) VoiceId::Kick].sends[0]);
     }
 
     // reference: everything audible, delay on
@@ -974,6 +971,200 @@ void testLiveEvents()
     }
 }
 
+// S6: voice-scope sends. Curves/overrides live beside the engine-scope ones,
+// the project file keeps the pre-S6 numbering (the send stays under the old
+// DelaySend id, engine ids above it are +1).
+void testVoiceScopeSends (const juce::File& file)
+{
+    std::cout << "\n== voice-scope sends (VoiceParamID)\n";
+
+    // frozen pre-S6 file ids of every instrument's DelaySend, and of the
+    // engine param right after it (which moved down by one in memory)
+    struct Legacy { VoiceId v; int sendFileId; int nextEngineMemoryId; int nextEngineFileId; };
+    const Legacy legacy[] = {
+        { VoiceId::Kick, 4, (int) KickParamID::Cutoff, 5 },    { VoiceId::Bass, 11, (int) BassParamID::Warmth, 12 },
+        { VoiceId::Skank, 3, (int) SkankParamID::SawMix, 4 },  { VoiceId::Snare, 6, (int) SnareParamID::SampleLevel, 7 },
+        { VoiceId::HiHat, 4, (int) HiHatParamID::SampleLevel, 5 }, { VoiceId::Perc, 7, (int) PercParamID::SampleLevel, 8 },
+        { VoiceId::Lead, 14, 14 /* nothing follows Lead's send */, 15 },
+    };
+    expect ("renumbered ids: Kick Cutoff 4, Bass Warmth 11, Skank SawMix 3, Snare SampleLevel 6",
+            (int) KickParamID::Cutoff == 4 && (int) BassParamID::Warmth == 11 && (int) SkankParamID::SawMix == 3 && (int) SnareParamID::SampleLevel == 6);
+    expect ("voice ids sit above every engine id", voiceParamId (VoiceParamID::Send0) == maxParamsPerInstrument && isVoiceParamId (voiceParamId (VoiceParamID::Send1)));
+
+    AudioEngine a;
+    auto stepsOf = [&] (VoiceId v) -> StepPattern&
+    {
+        switch (v)
+        {
+            case VoiceId::Kick:  return a.bank<VoiceId::Kick>()[0];
+            case VoiceId::Bass:  return a.bank<VoiceId::Bass>()[0];
+            case VoiceId::Skank: return a.bank<VoiceId::Skank>()[0].steps;
+            case VoiceId::Snare: return a.bank<VoiceId::Snare>()[0];
+            case VoiceId::HiHat: return a.bank<VoiceId::HiHat>()[0];
+            case VoiceId::Perc:  return a.bank<VoiceId::Perc>()[0];
+            case VoiceId::Lead:  return a.bank<VoiceId::Lead>()[0];
+        }
+        return a.bank<VoiceId::Kick>()[0];
+    };
+
+    auto& gp = a.globalPatterns[1];
+    gp.used = true;
+    for (int v = 0; v < numVoices; ++v)
+    {
+        auto& pat = stepsOf ((VoiceId) v);
+        pat.getOrCreateCurve (voiceParamId (VoiceParamID::Send0), 0.25f + 0.05f * (float) v);
+        pat.getOrCreateCurve (voiceParamId (VoiceParamID::Send1), 0.9f);
+        // an engine curve right after the send, to catch an off-by-one in the mapping
+        if (v != (int) VoiceId::Lead)
+            pat.getOrCreateCurve (legacy[v].nextEngineMemoryId, 0.6f);
+
+        auto& o0 = AudioEngine::getOrCreateOverride (gp.overrides[(size_t) v], voiceParamId (VoiceParamID::Send0));
+        o0.active.store (true);
+        o0.value.store (0.1f * (float) (v + 1));
+        auto& o1 = AudioEngine::getOrCreateOverride (gp.overrides[(size_t) v], voiceParamId (VoiceParamID::Send1));
+        o1.active.store (true);
+        o1.value.store (0.77f);
+        a.mix[(size_t) v].sends[0].store (0.05f * (float) (v + 1));
+        a.mix[(size_t) v].sends[1].store (0.33f);
+
+        // separate storage: the send curve does not occupy any engine slot
+        bool engineSlotsUntouched = true;
+        for (int id = 0; id < maxParamsPerInstrument; ++id)
+            if (pat.hasCurve (id) && id != legacy[v].nextEngineMemoryId)
+                engineSlotsUntouched = false;
+        expect ("voice " + juce::String (v) + ": send curves do not alias engine slots", engineSlotsUntouched);
+    }
+
+    ProjectIO::save (a, file);
+    auto text = file.loadFileAsString();
+    // the send curve is written under the pre-S6 DelaySend id, the next engine param +1
+    auto parsed = juce::JSON::parse (text);
+    auto firstBank = [&] (const char* key, bool skank) -> juce::var
+    {
+        auto bank = parsed.getProperty (key, juce::var()).getProperty ("patternBank", juce::var());
+        auto first = (*bank.getArray())[0];
+        return skank ? first.getProperty ("pattern", juce::var()) : first;
+    };
+    const char* keys[] = { "kick", "bass", "skank", "snare", "hihat", "perc", "lead" };
+    for (int v = 0; v < numVoices; ++v)
+    {
+        auto curves = firstBank (keys[v], v == (int) VoiceId::Skank).getProperty ("curves", juce::var());
+        auto* obj = curves.getDynamicObject();
+        expect (juce::String (keys[v]) + " file: curves written", obj != nullptr);
+        if (obj == nullptr)
+            continue;
+        expect (juce::String (keys[v]) + " file: Send0 curve under the old DelaySend id " + juce::String (legacy[v].sendFileId),
+                obj->hasProperty (juce::String (legacy[v].sendFileId)));
+        if (v != (int) VoiceId::Lead)
+            expect (juce::String (keys[v]) + " file: next engine curve under old id " + juce::String (legacy[v].nextEngineFileId),
+                    obj->hasProperty (juce::String (legacy[v].nextEngineFileId)));
+        expect (juce::String (keys[v]) + " file: Send1 under voiceParamIdBase + 1", obj->hasProperty (juce::String (voiceParamIdBase + 1)));
+    }
+
+    AudioEngine b;
+    ProjectIO::load (b, file);
+    for (int v = 0; v < numVoices; ++v)
+    {
+        StepPattern* pat = nullptr;
+        switch ((VoiceId) v)
+        {
+            case VoiceId::Kick:  pat = &b.bank<VoiceId::Kick>()[0]; break;
+            case VoiceId::Bass:  pat = &b.bank<VoiceId::Bass>()[0]; break;
+            case VoiceId::Skank: pat = &b.bank<VoiceId::Skank>()[0].steps; break;
+            case VoiceId::Snare: pat = &b.bank<VoiceId::Snare>()[0]; break;
+            case VoiceId::HiHat: pat = &b.bank<VoiceId::HiHat>()[0]; break;
+            case VoiceId::Perc:  pat = &b.bank<VoiceId::Perc>()[0]; break;
+            case VoiceId::Lead:  pat = &b.bank<VoiceId::Lead>()[0]; break;
+        }
+        juce::String w = "voice " + juce::String (v) + ": ";
+        auto* c0 = pat->findCurve (voiceParamId (VoiceParamID::Send0));
+        auto* c1 = pat->findCurve (voiceParamId (VoiceParamID::Send1));
+        expect (w + "Send0 curve survives save/load", c0 != nullptr && std::abs (c0->sample (0.5f) - (0.25f + 0.05f * (float) v)) < 1e-4f);
+        expect (w + "Send1 curve survives save/load", c1 != nullptr && std::abs (c1->sample (0.5f) - 0.9f) < 1e-4f);
+        if (v != (int) VoiceId::Lead)
+        {
+            auto* e = pat->findCurve (legacy[v].nextEngineMemoryId);
+            expect (w + "engine curve after the send survives (id mapping)", e != nullptr && std::abs (e->sample (0.5f) - 0.6f) < 1e-4f);
+        }
+        const auto& gp2 = b.globalPatterns[1];
+        auto* ov0 = AudioEngine::findOverride (gp2.overrides[(size_t) v], voiceParamId (VoiceParamID::Send0));
+        auto* ov1 = AudioEngine::findOverride (gp2.overrides[(size_t) v], voiceParamId (VoiceParamID::Send1));
+        expect (w + "Send0 override survives", ov0 != nullptr && std::abs (ov0->value.load() - 0.1f * (float) (v + 1)) < 1e-4f);
+        expect (w + "Send1 override survives", ov1 != nullptr && std::abs (ov1->value.load() - 0.77f) < 1e-4f);
+        expectNear (w + "Send0 base value survives", b.mix[(size_t) v].sends[0].load(), 0.05 * (v + 1), 1e-4);
+    }
+
+    // delay overrides and the delay's own pattern keep their ids (no send there)
+    {
+        AudioEngine d;
+        d.delayPattern.getOrCreateCurve ((int) DelayParamID::Wet, 0.3f);
+        AudioEngine::getOrCreateOverride (d.globalPatterns[0].delayOverrides, (int) DelayParamID::Tone).active.store (true);
+        ProjectIO::save (d, file);
+        AudioEngine r;
+        ProjectIO::load (r, file);
+        auto* wet = r.delayPattern.findCurve ((int) DelayParamID::Wet);
+        expect ("delay curve keeps its id", wet != nullptr && std::abs (wet->sample (0.5f) - 0.3f) < 1e-4f);
+        expect ("delay override keeps its id", AudioEngine::findOverride (r.globalPatterns[0].delayOverrides, (int) DelayParamID::Tone) != nullptr);
+    }
+
+    // Send1 is stored but inert: a render is bit-identical with and without
+    // Send1 content (curve, override, base value), and Send0 still acts.
+    {
+        auto render = [] (bool withSend1, float send0)
+        {
+            AudioEngine e;
+            e.prepare (44100.0, 512);
+            e.delay.wet.store (1.0f);
+            e.delay.syncDivision.store (0);  // Free
+            e.delay.timeMs.store (50.0f);   // echoes arrive inside the render
+            for (auto& m : e.mix)
+                m.sends[0].store (send0);
+            if (withSend1)
+            {
+                e.globalPatterns[0].used = true;
+                for (int v = 0; v < numVoices; ++v)
+                {
+                    e.mix[(size_t) v].sends[1].store (1.0f);
+                    auto& ov = AudioEngine::getOrCreateOverride (e.globalPatterns[0].overrides[(size_t) v], voiceParamId (VoiceParamID::Send1));
+                    ov.active.store (true);
+                    ov.value.store (1.0f);
+                }
+                e.bank<VoiceId::Kick>()[0].getOrCreateCurve (voiceParamId (VoiceParamID::Send1), 1.0f);
+            }
+            juce::AudioBuffer<float> buf (2, 512);
+            std::vector<float> out;
+            for (int v = 0; v < numVoices; ++v)
+                e.requestTrigger ((VoiceId) v);
+            for (int blk = 0; blk < 16; ++blk)
+            {
+                e.renderNextBlock (buf, 512);
+                out.insert (out.end(), buf.getReadPointer (0), buf.getReadPointer (0) + 512);
+            }
+            return out;
+        };
+        expect ("Send1 content does not change the render (inert)", render (false, 0.8f) == render (true, 0.8f));
+        expect ("Send0 does change the render (control)", render (false, 0.8f) != render (false, 0.0f));
+    }
+
+    // a curve on Send0 drives the resolved send, an override beats it
+    {
+        AudioEngine e;
+        e.prepare (44100.0, 512);
+        e.mix[(size_t) VoiceId::Snare].sends[0].store (0.2f);
+        juce::AudioBuffer<float> buf (2, 512);
+        e.renderNextBlock (buf, 512);
+        expectNear ("no curve: resolved send = base", e.mix[(size_t) VoiceId::Snare].resolvedSends[0].load(), 0.2, 1e-6);
+        e.bank<VoiceId::Snare>()[0].getOrCreateCurve (voiceParamId (VoiceParamID::Send0), 0.6f);
+        e.renderNextBlock (buf, 512);
+        expectNear ("curve: resolved send follows the curve", e.mix[(size_t) VoiceId::Snare].resolvedSends[0].load(), 0.6, 1e-5);
+        auto& ov = AudioEngine::getOrCreateOverride (e.globalPatterns[0].overrides[(size_t) VoiceId::Snare], voiceParamId (VoiceParamID::Send0));
+        ov.active.store (true);
+        ov.value.store (0.9f);
+        e.renderNextBlock (buf, 512);
+        expectNear ("section override beats the curve", e.mix[(size_t) VoiceId::Snare].resolvedSends[0].load(), 0.9, 1e-5);
+    }
+}
+
 int main()
 {
     juce::TemporaryFile temp (".json");
@@ -992,6 +1183,7 @@ int main()
     testSectionsRoundTrip (temp.getFile());
     testMixStrips();
     testLiveEvents();
+    testVoiceScopeSends (temp.getFile());
 
     std::cout << (failures == 0 ? "\nall tests passed\n" : "\n" + std::to_string (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;

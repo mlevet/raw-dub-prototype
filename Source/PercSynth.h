@@ -52,11 +52,8 @@ public:
     std::atomic<float> drive    { 0.1f };
     std::atomic<float> cutoffHz { 20000.0f }; // 20000 = no filter
     std::atomic<int> modeSet { 3 };           // Block
-    // Fader level, mute and the delay send live in AudioEngine's MixStrip
-    // (MixStrip.h); renderAdd takes the gain. delaySendParam is only the
-    // engine-wired pointer to that strip's send-0 value, so getParam
-    // (DelaySend) keeps working for presets, project IO and the UI rows.
-    std::atomic<float>* delaySendParam = nullptr;
+    // Fader level, mute and the sends live in AudioEngine's MixStrip (MixStrip.h);
+    // renderAdd takes the gain.
     DrumLayers layers;
 
 private:

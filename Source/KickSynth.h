@@ -105,11 +105,8 @@ public:
     // over both. Its knobs are layers.sampleLevel / sampleTune /
     // synthLevel / bits / crushHz (see getParam).
     DrumLayers layers;       // 0 = odd harmonics only (old Drive), 1 = strongly even/tape-like
-    // Fader level, mute and the delay send live in AudioEngine's MixStrip
-    // (MixStrip.h); renderAdd takes the gain. delaySendParam is only the
-    // engine-wired pointer to that strip's send-0 value, so getParam
-    // (DelaySend) keeps working for presets, project IO and the UI rows.
-    std::atomic<float>* delaySendParam = nullptr;
+    // Fader level, mute and the sends live in AudioEngine's MixStrip (MixStrip.h);
+    // renderAdd takes the gain.
 
 private:
     void renderSynth (double* out, int numSamples); // the synthesized kick only, overwriting out

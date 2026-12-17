@@ -374,12 +374,14 @@ MainComponent::MainComponent()
             { "Asym",       KickParamID::Asym,       0.0,   1.0,     0.01 },
             { "Cutoff",     KickParamID::Cutoff,     40.0,  10000.0, 10.0 },
             { "Resonance",  KickParamID::Resonance,  0.0,   0.95,    0.01 },
-            { "Delay Send", KickParamID::DelaySend,  0.0,   1.0,     0.01 },
         };
-        static_assert (std::size (specs) == std::tuple_size<decltype (kickCurveRows)>::value);
-        for (size_t i = 0; i < kickCurveRows.size(); ++i)
+        // the last row (Delay Send) is voice-scope, set up below; specs holds the engine-scope rows
+        static_assert (std::size (specs) + 1 == std::tuple_size<decltype (kickCurveRows)>::value);
+        for (size_t i = 0; i < std::size (specs); ++i)
             setupCurveableParam (kickCurveRows[i], specs[i].name, *engine.kick.getParam (specs[i].id),
                                  specs[i].minV, specs[i].maxV, specs[i].step, (int) specs[i].id, 0, kickPattern, kickOverrides);
+        setupCurveableParam (kickCurveRows[std::size (specs)], "Delay Send", engine.mix[(size_t) RawDub::VoiceId::Kick].sends[0], 0.0, 1.0, 0.01,
+                             RawDub::voiceParamId (RawDub::VoiceParamID::Send0), 0, kickPattern, kickOverrides);
 
         const char* sectionNames[] = { "Body", "Sweep", "Knock", "Click", "Character" };
         for (size_t i = 0; i < kickSectionLabels.size(); ++i)
@@ -669,7 +671,7 @@ MainComponent::MainComponent()
         setupCurveableParam (bassCurveRows[8], "Amount", engine.bass.filterEnvAmount,  0.0, 3000.0, 10.0, (int) BassParamID::FilterEnvAmount, 1, bassPattern, bassOverrides);
         setupCurveableParam (bassCurveRows[9], "Decay",  engine.bass.filterEnvDecayMs, 10.0, 300.0, 5.0,  (int) BassParamID::FilterEnvDecay, 1, bassPattern, bassOverrides);
         setupCurveableParam (bassCurveRows[10], "Amount", engine.bass.driveTransientAmount, 0.0, 1.0, 0.01, (int) BassParamID::DriveTransientAmount, 1, bassPattern, bassOverrides);
-        setupCurveableParam (bassCurveRows[11], "Delay Send", engine.mix[(size_t) RawDub::VoiceId::Bass].sends[0], 0.0, 1.0, 0.01, (int) BassParamID::DelaySend, 1, bassPattern, bassOverrides);
+        setupCurveableParam (bassCurveRows[11], "Delay Send", engine.mix[(size_t) RawDub::VoiceId::Bass].sends[0], 0.0, 1.0, 0.01, RawDub::voiceParamId (RawDub::VoiceParamID::Send0), 1, bassPattern, bassOverrides);
 
         // engine + motion rows - ranges must match resolveBassVoicingOverrides
         struct EngineRowSpec { const char* name; BassParamID id; double minV, maxV, step; };
@@ -966,7 +968,7 @@ MainComponent::MainComponent()
         setupCurveableParam (skankCurveRows[0], "Tune",  engine.skank.tuneHz,  200.0, 800.0, 1.0,  (int) SkankParamID::Tune,  2, skankPattern, skankOverrides);
         setupCurveableParam (skankCurveRows[1], "Decay", engine.skank.decayMs, 30.0, 500.0, 1.0,  (int) SkankParamID::Decay, 2, skankPattern, skankOverrides);
         setupCurveableParam (skankCurveRows[2], "Drive", engine.skank.drive,   0.0,  1.0,   0.01, (int) SkankParamID::Drive, 2, skankPattern, skankOverrides);
-        setupCurveableParam (skankCurveRows[3], "Delay Send", engine.mix[(size_t) RawDub::VoiceId::Skank].sends[0], 0.0, 1.0, 0.01, (int) SkankParamID::DelaySend, 2, skankPattern, skankOverrides);
+        setupCurveableParam (skankCurveRows[3], "Delay Send", engine.mix[(size_t) RawDub::VoiceId::Skank].sends[0], 0.0, 1.0, 0.01, RawDub::voiceParamId (RawDub::VoiceParamID::Send0), 2, skankPattern, skankOverrides);
         setupCurveableParam (skankCurveRows[4], "SawMix", engine.skank.sawMix, 0.0, 1.0, 0.01, (int) SkankParamID::SawMix, 2, skankPattern, skankOverrides);
         // ranges must match resolveSkankVoicingOverrides
         setupCurveableParam (skankEngineRows[0], "Cutoff",    engine.skank.cutoffHz,  200.0, 20000.0, 10.0, (int) SkankParamID::Cutoff,    2, skankPattern, skankOverrides);
@@ -1147,7 +1149,7 @@ MainComponent::MainComponent()
         setupCurveableParam (snareCurveRows[3], "Resonance", engine.snare.resonance, 0.0,   0.95,   0.01, (int) SnareParamID::Resonance, 3, snarePattern, snareOverrides);
         setupCurveableParam (snareCurveRows[4], "Decay",     engine.snare.decayMs,   30.0,  500.0,  1.0,  (int) SnareParamID::Decay,     3, snarePattern, snareOverrides);
         setupCurveableParam (snareCurveRows[5], "Drive",     engine.snare.drive,     0.0,   1.0,    0.01, (int) SnareParamID::Drive,     3, snarePattern, snareOverrides);
-        setupCurveableParam (snareCurveRows[6], "Delay Send", engine.mix[(size_t) RawDub::VoiceId::Snare].sends[0], 0.0,  1.0,    0.01, (int) SnareParamID::DelaySend, 3, snarePattern, snareOverrides);
+        setupCurveableParam (snareCurveRows[6], "Delay Send", engine.mix[(size_t) RawDub::VoiceId::Snare].sends[0], 0.0,  1.0,    0.01, RawDub::voiceParamId (RawDub::VoiceParamID::Send0), 3, snarePattern, snareOverrides);
         // ranges must match resolveSnareVoicingOverrides
         setupCurveableParam (snareModalRows[0], "Ring",  engine.snare.ringMs, 5.0, 1500.0, 1.0,  (int) SnareParamID::Ring,  3, snarePattern, snareOverrides);
         setupCurveableParam (snareModalRows[1], "Crack", engine.snare.crack,  0.0, 1.0,    0.01, (int) SnareParamID::Crack, 3, snarePattern, snareOverrides);
@@ -1313,12 +1315,14 @@ MainComponent::MainComponent()
             { "Decay",      PercParamID::Decay,     5.0,   500.0,   1.0 },
             { "Drive",      PercParamID::Drive,     0.0,   1.0,     0.01 },
             { "Cutoff",     PercParamID::Cutoff,    200.0, 20000.0, 10.0 },
-            { "Delay Send", PercParamID::DelaySend, 0.0,   1.0,     0.01 },
         };
-        static_assert (std::size (specs) == std::tuple_size<decltype (percCurveRows)>::value);
-        for (size_t i = 0; i < percCurveRows.size(); ++i)
+        // the last row (Delay Send) is voice-scope, set up below; specs holds the engine-scope rows
+        static_assert (std::size (specs) + 1 == std::tuple_size<decltype (percCurveRows)>::value);
+        for (size_t i = 0; i < std::size (specs); ++i)
             setupCurveableParam (percCurveRows[i], specs[i].name, *engine.perc.getParam (specs[i].id),
                                  specs[i].minV, specs[i].maxV, specs[i].step, (int) specs[i].id, 7, percPattern, percOverrides);
+        setupCurveableParam (percCurveRows[std::size (specs)], "Delay Send", engine.mix[(size_t) RawDub::VoiceId::Perc].sends[0], 0.0, 1.0, 0.01,
+                             RawDub::voiceParamId (RawDub::VoiceParamID::Send0), 7, percPattern, percOverrides);
 
         juce::StringArray modeNames;
         for (const auto& set : RawDub::modeSets)
@@ -1480,12 +1484,14 @@ MainComponent::MainComponent()
             { "Vibrato",    LeadParamID::VibratoDepth, 0.0,   100.0,   0.5 },
             { "Vib Rate",   LeadParamID::VibratoRate,  0.5,   10.0,    0.1 },
             { "Drive",      LeadParamID::Drive,        0.0,   1.0,     0.01 },
-            { "Delay Send", LeadParamID::DelaySend,    0.0,   1.0,     0.01 },
         };
-        static_assert (std::size (specs) == std::tuple_size<decltype (leadCurveRows)>::value);
-        for (size_t i = 0; i < leadCurveRows.size(); ++i)
+        // the last row (Delay Send) is voice-scope, set up below; specs holds the engine-scope rows
+        static_assert (std::size (specs) + 1 == std::tuple_size<decltype (leadCurveRows)>::value);
+        for (size_t i = 0; i < std::size (specs); ++i)
             setupCurveableParam (leadCurveRows[i], specs[i].name, *engine.lead.getParam (specs[i].id),
                                  specs[i].minV, specs[i].maxV, specs[i].step, (int) specs[i].id, 8, leadPattern, leadOverrides);
+        setupCurveableParam (leadCurveRows[std::size (specs)], "Delay Send", engine.mix[(size_t) RawDub::VoiceId::Lead].sends[0], 0.0, 1.0, 0.01,
+                             RawDub::voiceParamId (RawDub::VoiceParamID::Send0), 8, leadPattern, leadOverrides);
 
         setupChoiceRow (leadEngineRow, "Engine", { "Analog", "FM", "Sampler" }, [this] (int i) { engine.lead.engine.store (i); refreshLeadEngine(); });
         pageContent.addAndMakeVisible (leadLegatoButton);
@@ -1628,7 +1634,7 @@ MainComponent::MainComponent()
         setupCurveableParam (hihatCurveRows[1], "Resonance", engine.hihat.resonance, 0.0,    0.95,    0.01, (int) HiHatParamID::Resonance, 4, hihatPattern, hihatOverrides);
         setupCurveableParam (hihatCurveRows[2], "Decay",     engine.hihat.decayMs,   20.0,   400.0,   1.0,  (int) HiHatParamID::Decay,     4, hihatPattern, hihatOverrides);
         setupCurveableParam (hihatCurveRows[3], "Drive",     engine.hihat.drive,     0.0,    1.0,     0.01, (int) HiHatParamID::Drive,     4, hihatPattern, hihatOverrides);
-        setupCurveableParam (hihatCurveRows[4], "Delay Send", engine.mix[(size_t) RawDub::VoiceId::HiHat].sends[0], 0.0,   1.0,     0.01, (int) HiHatParamID::DelaySend, 4, hihatPattern, hihatOverrides);
+        setupCurveableParam (hihatCurveRows[4], "Delay Send", engine.mix[(size_t) RawDub::VoiceId::HiHat].sends[0], 0.0,   1.0,     0.01, RawDub::voiceParamId (RawDub::VoiceParamID::Send0), 4, hihatPattern, hihatOverrides);
         setupLayerPanel (hihatLayerPanel, engine.hihat.layers,
                          { (int) HiHatParamID::SampleLevel, (int) HiHatParamID::SampleTune, (int) HiHatParamID::SynthLevel,
                            (int) HiHatParamID::Bits, (int) HiHatParamID::Crush },

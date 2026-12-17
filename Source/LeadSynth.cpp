@@ -61,7 +61,6 @@ std::atomic<float>* LeadSynth::getParam (LeadParamID id)
         case LeadParamID::VibratoDepth: return &vibratoCents;
         case LeadParamID::VibratoRate:  return &vibratoHz;
         case LeadParamID::Drive:        return &drive;
-        case LeadParamID::DelaySend:    return delaySendParam;
         case LeadParamID::Count:        break;
     }
     return nullptr;

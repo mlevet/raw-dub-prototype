@@ -27,7 +27,6 @@ std::atomic<float>* HiHatSynth::getParam (HiHatParamID id)
         case HiHatParamID::Resonance: return &resonance;
         case HiHatParamID::Decay: return &decayMs;
         case HiHatParamID::Drive: return &drive;
-        case HiHatParamID::DelaySend: return delaySendParam;
         case HiHatParamID::SampleLevel: return &layers.sampleLevel;
         case HiHatParamID::SampleTune:  return &layers.sampleTune;
         case HiHatParamID::SynthLevel:  return &layers.synthLevel;

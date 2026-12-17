@@ -221,15 +221,6 @@ AudioEngine::AudioEngine()
 {
     for (int v = 0; v < numVoices; ++v)
         mix[(size_t) v].setShippedDefaults ((VoiceId) v);
-
-    // getParam (DelaySend) on each synth answers with its strip's send 0
-    kick.delaySendParam  = &mix[(size_t) VoiceId::Kick].sends[0];
-    bass.delaySendParam  = &mix[(size_t) VoiceId::Bass].sends[0];
-    skank.delaySendParam = &mix[(size_t) VoiceId::Skank].sends[0];
-    snare.delaySendParam = &mix[(size_t) VoiceId::Snare].sends[0];
-    hihat.delaySendParam = &mix[(size_t) VoiceId::HiHat].sends[0];
-    perc.delaySendParam  = &mix[(size_t) VoiceId::Perc].sends[0];
-    lead.delaySendParam  = &mix[(size_t) VoiceId::Lead].sends[0];
 }
 
 void AudioEngine::prepare (double newSampleRate, int blockSizeHint)
@@ -478,20 +469,23 @@ void AudioEngine::resolveDelaySends()
         return send >= 0.0f ? send : baseValue;
     };
 
-    mix[(size_t) VoiceId::Kick].resolvedSends[0].store (resolveSend (kickPattern(), info (KickParamID::DelaySend), (int) KickParamID::DelaySend, kickPattern().getActiveLength(),
-                                          findOverride (gp.overrides[(size_t) VoiceId::Kick], (int) KickParamID::DelaySend), mix[(size_t) RawDub::VoiceId::Kick].sends[0].load()));
-    mix[(size_t) VoiceId::Bass].resolvedSends[0].store (resolveSend (bassPattern(), info (BassParamID::DelaySend), (int) BassParamID::DelaySend, bassPattern().getActiveLength(),
-                                          findOverride (gp.overrides[(size_t) VoiceId::Bass], (int) BassParamID::DelaySend), mix[(size_t) RawDub::VoiceId::Bass].sends[0].load()));
-    mix[(size_t) VoiceId::Skank].resolvedSends[0].store (resolveSend (skankPattern(), info (SkankParamID::DelaySend), (int) SkankParamID::DelaySend, skankPattern().getActiveLength(),
-                                           findOverride (gp.overrides[(size_t) VoiceId::Skank], (int) SkankParamID::DelaySend), mix[(size_t) RawDub::VoiceId::Skank].sends[0].load()));
-    mix[(size_t) VoiceId::Snare].resolvedSends[0].store (resolveSend (snarePattern(), info (SnareParamID::DelaySend), (int) SnareParamID::DelaySend, snarePattern().getActiveLength(),
-                                           findOverride (gp.overrides[(size_t) VoiceId::Snare], (int) SnareParamID::DelaySend), mix[(size_t) RawDub::VoiceId::Snare].sends[0].load()));
-    mix[(size_t) VoiceId::HiHat].resolvedSends[0].store (resolveSend (hihatPattern(), info (HiHatParamID::DelaySend), (int) HiHatParamID::DelaySend, hihatPattern().getActiveLength(),
-                                           findOverride (gp.overrides[(size_t) VoiceId::HiHat], (int) HiHatParamID::DelaySend), mix[(size_t) RawDub::VoiceId::HiHat].sends[0].load()));
-    mix[(size_t) VoiceId::Perc].resolvedSends[0].store (resolveSend (percPattern(), info (PercParamID::DelaySend), (int) PercParamID::DelaySend, percPattern().getActiveLength(),
-                                          findOverride (gp.overrides[(size_t) VoiceId::Perc], (int) PercParamID::DelaySend), mix[(size_t) RawDub::VoiceId::Perc].sends[0].load()));
-    mix[(size_t) VoiceId::Lead].resolvedSends[0].store (resolveSend (leadPattern(), info (LeadParamID::DelaySend), (int) LeadParamID::DelaySend, leadPattern().getActiveLength(),
-                                          findOverride (gp.overrides[(size_t) VoiceId::Lead], (int) LeadParamID::DelaySend), mix[(size_t) RawDub::VoiceId::Lead].sends[0].load()));
+    // Send0 of every voice (Send1 feeds the inert return 1: stored, never resolved).
+    const int send0 = voiceParamId (VoiceParamID::Send0);
+    const auto& send0Info = info (VoiceParamID::Send0);
+    mix[(size_t) VoiceId::Kick].resolvedSends[0].store (resolveSend (kickPattern(), send0Info, send0, kickPattern().getActiveLength(),
+                                          findOverride (gp.overrides[(size_t) VoiceId::Kick], send0), mix[(size_t) VoiceId::Kick].sends[0].load()));
+    mix[(size_t) VoiceId::Bass].resolvedSends[0].store (resolveSend (bassPattern(), send0Info, send0, bassPattern().getActiveLength(),
+                                          findOverride (gp.overrides[(size_t) VoiceId::Bass], send0), mix[(size_t) VoiceId::Bass].sends[0].load()));
+    mix[(size_t) VoiceId::Skank].resolvedSends[0].store (resolveSend (skankPattern(), send0Info, send0, skankPattern().getActiveLength(),
+                                           findOverride (gp.overrides[(size_t) VoiceId::Skank], send0), mix[(size_t) VoiceId::Skank].sends[0].load()));
+    mix[(size_t) VoiceId::Snare].resolvedSends[0].store (resolveSend (snarePattern(), send0Info, send0, snarePattern().getActiveLength(),
+                                           findOverride (gp.overrides[(size_t) VoiceId::Snare], send0), mix[(size_t) VoiceId::Snare].sends[0].load()));
+    mix[(size_t) VoiceId::HiHat].resolvedSends[0].store (resolveSend (hihatPattern(), send0Info, send0, hihatPattern().getActiveLength(),
+                                           findOverride (gp.overrides[(size_t) VoiceId::HiHat], send0), mix[(size_t) VoiceId::HiHat].sends[0].load()));
+    mix[(size_t) VoiceId::Perc].resolvedSends[0].store (resolveSend (percPattern(), send0Info, send0, percPattern().getActiveLength(),
+                                          findOverride (gp.overrides[(size_t) VoiceId::Perc], send0), mix[(size_t) VoiceId::Perc].sends[0].load()));
+    mix[(size_t) VoiceId::Lead].resolvedSends[0].store (resolveSend (leadPattern(), send0Info, send0, leadPattern().getActiveLength(),
+                                          findOverride (gp.overrides[(size_t) VoiceId::Lead], send0), mix[(size_t) VoiceId::Lead].sends[0].load()));
 }
 
 // Feedback/Tone/Drive/Wet, resolved fresh every render block against
