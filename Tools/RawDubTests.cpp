@@ -2009,6 +2009,119 @@ void testProjectFormatV2 (const juce::File& file)
     }
 }
 
+// S10: explicit section length, independent voice cycles (D4).
+namespace
+{
+struct StepSeq { std::array<std::vector<int>, numVoices> steps; };
+void recordSteps (void* ctx, VoiceId v, const StepPattern&, int step) { static_cast<StepSeq*> (ctx)->steps[(size_t) v].push_back (step); }
+}
+
+static void testSectionLength (const juce::File& file)
+{
+    std::cout << "\n== explicit section length, independent voice cycles (D4)\n";
+    constexpr int block = 64;
+    juce::AudioBuffer<float> buf (2, block);
+    auto runSteps = [&] (AudioEngine& e, StepSeq& seq, size_t count)
+    {
+        int guard = 0;
+        while (seq.steps[(size_t) VoiceId::Kick].size() < count && guard++ < 400000)
+            e.renderNextBlock (buf, block);
+    };
+
+    // voices of 5, 7 and 16 steps in a 64-step section stay in phase and all reset at its boundary
+    {
+        AudioEngine e;
+        e.prepare (44100.0, block);
+        e.setTempoBpm (240.0);
+        e.bank<VoiceId::Kick>()[0].setActiveLength (5);
+        e.bank<VoiceId::Bass>()[0].setActiveLength (7);
+        e.bank<VoiceId::Snare>()[0].setActiveLength (16);
+        e.setSectionLength (0, 64);
+        e.publishAllPatterns();
+        StepSeq seq;
+        e.setStepObserver (recordSteps, &seq);
+        e.play();
+        runSteps (e, seq, 200);
+        bool ok = true;
+        for (size_t g = 0; g < 200; ++g)
+        {
+            const int pos = (int) (g % 64);
+            ok = ok && seq.steps[(size_t) VoiceId::Kick][g] == pos % 5 && seq.steps[(size_t) VoiceId::Bass][g] == pos % 7
+                    && seq.steps[(size_t) VoiceId::Snare][g] == pos % 16;
+        }
+        expect ("5-, 7- and 16-step voices follow their own cycle from the section start, 200 steps", ok);
+        expect ("every voice is back at step 0 on the section's first step (g = 64, 128, 192)",
+                seq.steps[(size_t) VoiceId::Kick][64] == 0 && seq.steps[(size_t) VoiceId::Bass][64] == 0 && seq.steps[(size_t) VoiceId::Snare][128] == 0
+                && seq.steps[(size_t) VoiceId::Kick][192] == 0 && seq.steps[(size_t) VoiceId::Bass][192] == 0);
+        expect ("the 5-step voice was cut at the boundary (step 64 % 5 = 4 did not continue to 0)", seq.steps[(size_t) VoiceId::Kick][63] == 3);
+    }
+
+    // length 0 = the longest pattern: today's behaviour
+    {
+        AudioEngine e;
+        e.prepare (44100.0, block);
+        e.setTempoBpm (240.0);
+        e.bank<VoiceId::Kick>()[0].setActiveLength (16);
+        e.bank<VoiceId::HiHat>()[0].setActiveLength (32);
+        e.publishAllPatterns();
+        StepSeq seq;
+        e.setStepObserver (recordSteps, &seq);
+        e.play();
+        runSteps (e, seq, 100);
+        bool ok = true;
+        for (size_t g = 0; g < 100; ++g)
+            ok = ok && seq.steps[(size_t) VoiceId::Kick][g] == (int) (g % 16) && seq.steps[(size_t) VoiceId::HiHat][g] == (int) (g % 32);
+        expect ("default section length = longest pattern (16 in 32)", ok && e.getSectionLength (0) == 0);
+    }
+
+    // a song of two sections with different lengths: each lasts its own length, then the next begins at step 0
+    {
+        AudioEngine e;
+        e.prepare (44100.0, block);
+        e.setTempoBpm (240.0);
+        e.bank<VoiceId::Kick>()[0].setActiveLength (5);
+        e.publishAllPatterns();
+        e.globalPatterns[0].used = true;
+        e.globalPatterns[1].used = true;
+        e.setSectionLength (0, 32);
+        e.setSectionLength (1, 48);
+        e.setSongLength (2);
+        e.songSectionAt (0).globalPatternSlot.store (0);
+        e.songSectionAt (1).globalPatternSlot.store (1);
+        StepSeq seq;
+        e.setStepObserver (recordSteps, &seq);
+        e.requestPlaySong();
+        e.play();
+        runSteps (e, seq, 3 * 80 + 1);
+        bool ok = true;
+        for (size_t g = 0; g < 3 * 80; ++g)
+        {
+            const int inPeriod = (int) (g % 80);
+            const int expected = (inPeriod < 32 ? inPeriod : inPeriod - 32) % 5;
+            ok = ok && seq.steps[(size_t) VoiceId::Kick][g] == expected;
+        }
+        expect ("song: 32-step then 48-step section, kick restarts at each section start, 3 periods", ok);
+        expect ("song: section index follows", e.getCurrentSongSectionIndex() == 0 || e.getCurrentSongSectionIndex() == 1);
+    }
+
+    // length persists and undoes
+    {
+        AudioEngine e;
+        EditController c (e);
+        c.setSectionLength (4, 40);
+        expect ("edit sets the length", e.getSectionLength (4) == 40);
+        c.undo();
+        expect ("undo restores it", e.getSectionLength (4) == 0);
+        c.redo();
+        ProjectIO::save (e, file);
+        AudioEngine r;
+        ProjectIO::load (r, file);
+        expect ("length round-trips through the project file", r.getSectionLength (4) == 40 && r.getSectionLength (3) == 0);
+        c.undo();
+        c.undo();
+    }
+}
+
 int main()
 {
     juce::TemporaryFile temp (".json");
@@ -2032,6 +2145,7 @@ int main()
     testEditControllerDraw (temp.getFile());
     testPatternPublication (temp.getFile());
     testProjectFormatV2 (temp.getFile());
+    testSectionLength (temp.getFile());
 
     std::cout << (failures == 0 ? "\nall tests passed\n" : "\n" + std::to_string (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;

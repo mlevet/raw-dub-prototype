@@ -518,6 +518,7 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
         const auto& gp = engine.globalPatterns[(size_t) i];
         auto* obj = new juce::DynamicObject();
         obj->setProperty ("used", engine.isGlobalPatternUsed (i));
+        obj->setProperty ("length", gp.sectionLength.load());
         auto* patterns = new juce::DynamicObject();
         auto* overrides = new juce::DynamicObject();
         for (int v = 0; v < numVoices; ++v)
@@ -588,6 +589,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file, juce::String*
         auto& gp = engine.globalPatterns[(size_t) i];
         auto slotVar = i < sections->size() ? (*sections)[i] : juce::var();
         gp.used = (bool) slotVar.getProperty ("used", false);
+        engine.setSectionLength (i, (int) slotVar.getProperty ("length", 0));
         auto patterns = slotVar.getProperty ("patterns", juce::var());
         auto overrides = slotVar.getProperty ("overrides", juce::var());
         for (int v = 0; v < numVoices; ++v)

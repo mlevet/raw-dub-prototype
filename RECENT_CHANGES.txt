@@ -3,6 +3,21 @@ Everything below is uncommitted work since the last commit
 (fa74f21, "64-step Bass phrases via a 4-page editor").
 =======================================================================
 
+S10 (2026-12-22) - EXPLICIT SECTION LENGTH, INDEPENDENT VOICE CYCLES (D4)
+-----------------------------------------------------------------------
+GlobalPattern::sectionLength (atomic, 0 = the longest playing pattern, which
+is what a section always was; max 256). advanceStep wraps globalStep at it, so
+every voice loops its own length from the section start (globalStep % own
+length) and all restart at the section boundary; a song section counts one
+repeat per section length. AudioEngine::get/setSectionLength,
+EditController::setSectionLength (undoable, part of GlobalRecord), project
+file "length" per section (still formatVersion 2; absent = 0). Demos
+regenerated (adds the key only). A song switch INTO a section with an explicit
+length restarts it at step 0; a section with length 0 keeps the old carry-over
+(globalStep continues modulo the new cycle) because Roots76's golden depends
+on it: switching to the restart for every section changes that demo's render.
+No UI yet to set the length.
+
 S9 (2026-12-21) - PROJECT FORMAT V2, LEGACY MIGRATIONS REMOVED (D7)
 -----------------------------------------------------------------------
 ProjectIO writes and reads "formatVersion": 2: tempo, delay (values + its
