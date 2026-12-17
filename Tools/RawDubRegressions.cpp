@@ -1,6 +1,7 @@
 // RawDubRegressions - DSP regression checks from docs/DESIGN_REVIEW.md (Phase 0).
 //
 //   build/RawDubRegressions_artefacts/RawDubRegressions [contract|known-failures|all]
+//   build/RawDubRegressions_artefacts/RawDubRegressions realtime <demo-dir>
 //
 // Two groups, run separately so RawDubTests stays green:
 //
@@ -11,6 +12,13 @@
 //   known-failures  reproduce the defects found in the review. Each one is
 //                   EXPECTED TO FAIL until its Phase 1 fix lands; a fix
 //                   moves the case into the contract group.
+//
+//   realtime        (needs a directory of demo .json files) renders each demo
+//                   through AudioEngine::renderNextBlock, with live triggers
+//                   and mutes pushed during playback, and requires ZERO heap
+//                   allocations on the audio thread. See the operator new
+//                   replacement below: it counts only while a thread-local
+//                   "in audio callback" flag is set.
 //
 // Exit code 0 = every check in the chosen group passed.
 //
@@ -23,6 +31,7 @@
 
 #include <JuceHeader.h>
 #include "../Source/AudioEngine.h"
+#include "../Source/ProjectIO.h"
 #include "../Source/KickSynth.h"
 #include "../Source/BassSynth.h"
 #include "../Source/SkankSynth.h"
@@ -33,13 +42,62 @@
 #include "../Source/DubDelay.h"
 #include "../Source/Resonator.h"
 
+#include <atomic>
 #include <cmath>
+#include <cstdlib>
+#include <new>
 #include <functional>
 #include <iostream>
 #include <limits>
 #include <vector>
 
 using namespace RawDub;
+
+// ---- audio-thread allocation counter (test-only) ---------------------------
+// Replaces the global operator new/delete of THIS executable. Every call
+// counts while the calling thread has inAudioCallback set; other threads and
+// code outside the flagged region are not counted. Aligned and nothrow forms
+// are replaced as well so nothing slips past.
+namespace
+{
+thread_local bool inAudioCallback = false;
+std::atomic<long> audioThreadAllocations { 0 };
+
+void* countedAlloc (std::size_t n)
+{
+    if (inAudioCallback)
+        audioThreadAllocations.fetch_add (1, std::memory_order_relaxed);
+    void* p = std::malloc (n != 0 ? n : 1);
+    if (p == nullptr)
+        throw std::bad_alloc();
+    return p;
+}
+
+void* countedAlignedAlloc (std::size_t n, std::size_t align)
+{
+    if (inAudioCallback)
+        audioThreadAllocations.fetch_add (1, std::memory_order_relaxed);
+    void* p = nullptr;
+    if (posix_memalign (&p, align < sizeof (void*) ? sizeof (void*) : align, n != 0 ? n : 1) != 0)
+        throw std::bad_alloc();
+    return p;
+}
+}
+
+void* operator new (std::size_t n) { return countedAlloc (n); }
+void* operator new[] (std::size_t n) { return countedAlloc (n); }
+void* operator new (std::size_t n, const std::nothrow_t&) noexcept { try { return countedAlloc (n); } catch (...) { return nullptr; } }
+void* operator new[] (std::size_t n, const std::nothrow_t&) noexcept { try { return countedAlloc (n); } catch (...) { return nullptr; } }
+void* operator new (std::size_t n, std::align_val_t a) { return countedAlignedAlloc (n, (std::size_t) a); }
+void* operator new[] (std::size_t n, std::align_val_t a) { return countedAlignedAlloc (n, (std::size_t) a); }
+void operator delete (void* p) noexcept { std::free (p); }
+void operator delete[] (void* p) noexcept { std::free (p); }
+void operator delete (void* p, std::size_t) noexcept { std::free (p); }
+void operator delete[] (void* p, std::size_t) noexcept { std::free (p); }
+void operator delete (void* p, std::align_val_t) noexcept { std::free (p); }
+void operator delete[] (void* p, std::align_val_t) noexcept { std::free (p); }
+void operator delete (void* p, std::size_t, std::align_val_t) noexcept { std::free (p); }
+void operator delete[] (void* p, std::size_t, std::align_val_t) noexcept { std::free (p); }
 
 namespace
 {
@@ -508,13 +566,92 @@ void knownStaleModes()
 }
 }
 
+// Renders every demo for `seconds`, calling renderNextBlock exactly as the
+// audio device would (flag set around it), while a message-thread stand-in
+// pushes live triggers and mutes between blocks. Allocation inside the
+// flagged region must be zero.
+void realtimeNoAllocation (const juce::File& dir)
+{
+    std::cout << "audio thread performs no heap allocation (demos in " << dir.getFullPathName() << ")\n";
+    auto demos = dir.findChildFiles (juce::File::findFiles, false, "*.json");
+    demos.sort();
+    expect ("demos found", demos.size() >= 3, juce::String (demos.size()) + " file(s)");
+
+    // Guard self-check: the counter must see an allocation made inside the
+    // flagged region, and ignore one outside it (same idea as
+    // contractSilenceIsRejected: a broken instrument can't pass by counting nothing).
+    {
+        audioThreadAllocations.store (0);
+        void* outside = ::operator new (16);
+        const long outsideCount = audioThreadAllocations.load();
+        inAudioCallback = true;
+        void* inside = ::operator new (16);
+        inAudioCallback = false;
+        const long insideCount = audioThreadAllocations.load();
+        ::operator delete (outside);
+        ::operator delete (inside);
+        expect ("counter ignores allocations outside the audio callback", outsideCount == 0, juce::String (outsideCount));
+        expect ("counter sees an allocation inside the audio callback", insideCount == 1, juce::String (insideCount));
+    }
+
+    constexpr double sr = 48000.0;
+    constexpr int block = 512;
+    constexpr double seconds = 20.0;
+    for (const auto& f : demos)
+    {
+        AudioEngine engine;
+        if (! ProjectIO::load (engine, f))
+        {
+            expect (f.getFileName() + " loads", false, "load failed");
+            continue;
+        }
+        engine.prepare (sr, block);
+        engine.requestPlaySong();
+        engine.play();
+
+        juce::AudioBuffer<float> buffer (2, block);
+        const int blocks = (int) (seconds * sr / block);
+        audioThreadAllocations.store (0);
+        long blocksWithAllocation = 0;
+        for (int b = 0; b < blocks; ++b)
+        {
+            // message-thread activity, outside the flagged region
+            if (b % 9 == 0)  engine.requestTrigger ((VoiceId) ((b / 9) % numVoices), (b * 37) % block);
+            if (b % 40 == 0) engine.setMuted ((VoiceId) ((b / 40) % numVoices), (b / 40) % 2 == 0, (b * 11) % block);
+
+            const long before = audioThreadAllocations.load();
+            buffer.clear();
+            inAudioCallback = true;
+            engine.renderNextBlock (buffer, block);
+            inAudioCallback = false;
+            if (audioThreadAllocations.load() != before)
+                ++blocksWithAllocation;
+        }
+        expect (f.getFileName() + ": zero allocations in " + juce::String (blocks) + " blocks",
+                audioThreadAllocations.load() == 0,
+                juce::String (audioThreadAllocations.load()) + " allocation(s) in " + juce::String (blocksWithAllocation) + " block(s)");
+    }
+}
+
 int main (int argc, char** argv)
 {
     juce::String group = argc > 1 ? juce::String (argv[1]) : "contract";
-    if (group != "contract" && group != "known-failures" && group != "all")
+    if (group != "contract" && group != "known-failures" && group != "all" && group != "realtime")
     {
-        std::cerr << "usage: RawDubRegressions [contract|known-failures|all]\n";
+        std::cerr << "usage: RawDubRegressions [contract|known-failures|all] | realtime <demo-dir>\n";
         return 2;
+    }
+    if (group == "realtime")
+    {
+        if (argc < 3)
+        {
+            std::cerr << "usage: RawDubRegressions realtime <demo-dir>\n";
+            return 2;
+        }
+        std::cout << "== realtime (must pass)\n";
+        realtimeNoAllocation (juce::File (argv[2]));
+        std::cout << "\n" << (checks - failures) << " of " << checks << " checks passed\n";
+        return failures == 0 ? 0 : 1;
     }
 
     if (group == "contract" || group == "all")

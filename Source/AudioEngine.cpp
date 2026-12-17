@@ -625,6 +625,49 @@ float AudioEngine::resolveDelayTimeMs() const
     return (float) (DubDelay::syncDivisionSteps[division] * sixteenthMs);
 }
 
+// Manual Trigger buttons should sound like the sequenced note would - same
+// curve/override resolution as advanceStep, sampled at fraction 0.0 (start
+// of the curve) since a manual trigger has no real step position.
+void AudioEngine::applyLiveEvent (const LiveEvent& e)
+{
+    if (e.type == LiveEventType::Mute)
+    {
+        mix[(size_t) e.voice].mute.store (e.value != 0.0f);
+        return;
+    }
+
+    const auto& manualGp = globalPatterns[(size_t) currentGlobalPatternSlot.load()];
+    switch (e.voice)
+    {
+        case VoiceId::Kick:
+            kick.trigger (0, stepLevelGain (StepLevel::Normal), resolveKickVoicingOverrides (kickPattern(), manualGp, 0.0f));
+            break;
+        case VoiceId::Bass:
+            bass.trigger (0, stepLevelGain (StepLevel::Normal), resolveBassVoicingOverrides (bassPattern(), manualGp, 0.0f));
+            break;
+        case VoiceId::Skank:
+        {
+            auto skankOverrides = resolveSkankVoicingOverrides (skankPattern(), manualGp, 0.0f);
+            float sawMix = resolve (skankPattern(), SkankParamID::SawMix, 0.0f,
+                                     AudioEngine::findOverride (manualGp.overrides[(size_t) VoiceId::Skank], (int) SkankParamID::SawMix));
+            skank.triggerChord (0, stepLevelGain (StepLevel::Normal), sawMix, skankOverrides);
+            break;
+        }
+        case VoiceId::Snare:
+            snare.trigger (stepLevelGain (StepLevel::Normal), resolveSnareVoicingOverrides (snarePattern(), manualGp, 0.0f));
+            break;
+        case VoiceId::HiHat:
+            hihat.trigger (stepLevelGain (StepLevel::Normal), resolveHiHatVoicingOverrides (hihatPattern(), manualGp, 0.0f));
+            break;
+        case VoiceId::Perc:
+            perc.trigger (stepLevelGain (StepLevel::Normal), resolvePercVoicingOverrides (percPattern(), manualGp, 0.0f));
+            break;
+        case VoiceId::Lead:
+            lead.trigger (0, stepLevelGain (StepLevel::Normal), resolveLeadVoicingOverrides (leadPattern(), manualGp, 0.0f));
+            break;
+    }
+}
+
 void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamples)
 {
     buffer.clear();
@@ -666,49 +709,33 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
         samplePositionInStep = 0.0;
     }
 
-    // manual Trigger buttons should sound like the sequenced note would -
-    // same curve/override resolution as advanceStep, sampled at fraction
-    // 0.0 (start of the curve) since a manual trigger has no real step
-    // position.
-    const auto& manualGp = globalPatterns[(size_t) currentGlobalPatternSlot.load()];
-
-    if (manualKickTriggerRequested.exchange (false))
+    // Live events (manual triggers, mute): drain the queue into the batch,
+    // oldest first, then order by sample offset (stable insertion sort: no
+    // allocation). Offsets are clamped to this block.
+    int liveCount = 0;
     {
-        auto kickOverrides = resolveKickVoicingOverrides (kickPattern(), manualGp, 0.0f);
-        kick.trigger (0, stepLevelGain (StepLevel::Normal), kickOverrides);
+        LiveEvent e;
+        while (liveCount < (int) liveBatch.size() && liveEvents.pop (e))
+        {
+            e.sampleOffset = juce::jlimit (0, juce::jmax (0, numSamples - 1), e.sampleOffset);
+            int j = liveCount++;
+            while (j > 0 && liveBatch[(size_t) j - 1].sampleOffset > e.sampleOffset)
+            {
+                liveBatch[(size_t) j] = liveBatch[(size_t) j - 1];
+                --j;
+            }
+            liveBatch[(size_t) j] = e;
+        }
     }
-
-    if (manualBassTriggerRequested.exchange (false))
+    int liveNext = 0;
+    // applies every event due at or before `pos`; returns samples until the
+    // next pending one (or `remaining` if none falls inside it)
+    auto applyDueEvents = [&] (int pos, int remaining)
     {
-        auto overrides = resolveBassVoicingOverrides (bassPattern(), manualGp, 0.0f);
-        bass.trigger (0, stepLevelGain (StepLevel::Normal), overrides);
-    }
-
-    if (manualSkankTriggerRequested.exchange (false))
-    {
-        auto skankOverrides = resolveSkankVoicingOverrides (skankPattern(), manualGp, 0.0f);
-        float sawMix = resolve (skankPattern(), SkankParamID::SawMix, 0.0f,
-                                 AudioEngine::findOverride (manualGp.overrides[(size_t) VoiceId::Skank], (int) SkankParamID::SawMix));
-        skank.triggerChord (0, stepLevelGain (StepLevel::Normal), sawMix, skankOverrides);
-    }
-
-    if (manualSnareTriggerRequested.exchange (false))
-    {
-        auto snareOverrides = resolveSnareVoicingOverrides (snarePattern(), manualGp, 0.0f);
-        snare.trigger (stepLevelGain (StepLevel::Normal), snareOverrides);
-    }
-
-    if (manualHiHatTriggerRequested.exchange (false))
-    {
-        auto hihatOverrides = resolveHiHatVoicingOverrides (hihatPattern(), manualGp, 0.0f);
-        hihat.trigger (stepLevelGain (StepLevel::Normal), hihatOverrides);
-    }
-
-    if (manualPercTriggerRequested.exchange (false))
-        perc.trigger (stepLevelGain (StepLevel::Normal), resolvePercVoicingOverrides (percPattern(), manualGp, 0.0f));
-
-    if (manualLeadTriggerRequested.exchange (false))
-        lead.trigger (0, stepLevelGain (StepLevel::Normal), resolveLeadVoicingOverrides (leadPattern(), manualGp, 0.0f));
+        while (liveNext < liveCount && liveBatch[(size_t) liveNext].sampleOffset <= pos)
+            applyLiveEvent (liveBatch[(size_t) liveNext++]);
+        return liveNext < liveCount ? juce::jmin (remaining, liveBatch[(size_t) liveNext].sampleOffset - pos) : remaining;
+    };
 
     auto* outL = buffer.getWritePointer (0);
     if ((int) dummyRight.size() < numSamples)
@@ -726,7 +753,7 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
         while (remaining > 0)
         {
             int samplesUntilNextStep = juce::jmax (1, (int) std::ceil (spStep - samplePositionInStep));
-            int chunk = juce::jmin (remaining, samplesUntilNextStep);
+            int chunk = juce::jmin (applyDueEvents (offset, remaining), samplesUntilNextStep);
 
             renderInstrumentsAndDelay (outL + offset, outR + offset, chunk);
 
@@ -746,7 +773,12 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
     else
     {
         // let a manually-triggered hit ring out even while the transport is stopped
-        renderInstrumentsAndDelay (outL, outR, numSamples);
+        for (int pos = 0; pos < numSamples;)
+        {
+            int chunk = applyDueEvents (pos, numSamples - pos);
+            renderInstrumentsAndDelay (outL + pos, outR + pos, chunk);
+            pos += chunk;
+        }
     }
 
     // master limiter, per channel

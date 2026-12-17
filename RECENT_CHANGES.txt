@@ -3,6 +3,23 @@ Everything below is uncommitted work since the last commit
 (fa74f21, "64-step Bass phrases via a 4-page editor").
 =======================================================================
 
+S5 (2026-12-17) - LIVE-EVENT QUEUE (D11 CLASS 1), AUDIO-THREAD ALLOCATION CHECK
+-----------------------------------------------------------------------
+New Source/LiveEventQueue.h: fixed-capacity (256) single-producer /
+single-consumer queue of { sampleOffset, voice, type (Trigger, Mute), value }.
+The seven manual*TriggerRequested atomics are gone: requestManual*Trigger()
+(unchanged API) and the new requestTrigger / setMuted push events; the UI's
+seven mute buttons call setMuted. renderNextBlock drains the queue at block
+start and applies each event at its sample offset (the block is split at
+event offsets; with all offsets 0 nothing changes). A refused push (queue
+full) increments getLiveEventOverflowCount(); queued events are never
+corrupted. Volume and send-level knobs stay plain atomics (latest wins).
+Transport commands (pendingCommand) and pattern edits are untouched.
+RawDubRegressions: test-only global operator new that counts only while a
+thread-local "in audio callback" flag is set, and a new `realtime <demo-dir>`
+group that renders each demo (with live triggers/mutes pushed during
+playback) and requires zero allocations; wired into Tools/check.sh.
+
 S4 (2026-12-17) - MIX STRIPS, STEREO BUS, FX RETURNS (D9), SOUND UNCHANGED
 -----------------------------------------------------------------------
 New Source/MixStrip.h (+ Source/VoiceId.h split out of PatternBank.h):
