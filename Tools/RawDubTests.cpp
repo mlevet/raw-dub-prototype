@@ -58,7 +58,7 @@ void writeLegacyProject (const juce::File& file)
     auto& decayCurve = engine.bank<VoiceId::Kick>()[0].getOrCreateCurve (decayId, 0.0f);  // 50 ms
     decayCurve.setPointValue (decayCurve.getPointCount() - 1, 1.0f);         // 800 ms
 
-    auto& tuneOverride = AudioEngine::getOrCreateOverride (engine.globalPatterns[0].kickOverrides, tuneId);
+    auto& tuneOverride = AudioEngine::getOrCreateOverride (engine.globalPatterns[0].overrides[(size_t) VoiceId::Kick], tuneId);
     tuneOverride.active.store (true);
     tuneOverride.value.store (90.0f);    // old Hz
 
@@ -103,7 +103,7 @@ void testLegacyKickMigration (const juce::File& file)
     expectNear ("Tune curve 150 Hz start -> 75 Hz body", tuneCurve->getPointValue (tuneCurve->getPointCount() - 1), (75.0 - 15.0) / 105.0);
     expectNear ("Decay curve 50 ms kept", decayCurve->getPointValue (0), (50.0 - 10.0) / 790.0);
     expectNear ("Decay curve 800 ms kept", decayCurve->getPointValue (decayCurve->getPointCount() - 1), 1.0);
-    expectNear ("Tune section override 90 Hz start -> 45 Hz body", engine.globalPatterns[0].kickOverrides[(size_t) tuneId].value.load(), 45.0);
+    expectNear ("Tune section override 90 Hz start -> 45 Hz body", engine.globalPatterns[0].overrides[(size_t) VoiceId::Kick][(size_t) tuneId].value.load(), 45.0);
 }
 
 void testCurrentKickRoundTrip (const juce::File& file)
@@ -711,6 +711,61 @@ void testVoiceBanks()
     expect ("reset: skank slot 1 cleared", e.bank<VoiceId::Skank>()[1].isEmpty());
 }
 
+// S3: Global Patterns hold a pattern index and an override map per voice
+// (arrays indexed by VoiceId). The saved JSON keeps the pre-S3 per-voice
+// names, so a save -> load must restore every voice's slot and overrides,
+// and the file must still use "kick"/"kickOverrides" etc.
+void testSectionsRoundTrip (const juce::File& file)
+{
+    std::cout << "\n== sections and overrides indexed by voice\n";
+    AudioEngine a;
+    auto& gp = a.globalPatterns[2];
+    gp.used = true;
+    for (int v = 0; v < numVoices; ++v)
+    {
+        gp.patternIndex[(size_t) v] = v + 3;
+        auto& ov = AudioEngine::getOrCreateOverride (gp.overrides[(size_t) v], 0);
+        ov.active.store (true);
+        ov.value.store (10.0f + (float) v);
+    }
+    auto& dov = AudioEngine::getOrCreateOverride (gp.delayOverrides, 1);
+    dov.active.store (true);
+    dov.value.store (3333.0f);
+    a.saveCurrentAsGlobalPattern (5);   // current selection (all slot 0) -> slot 5
+    expect ("save-current stores every voice's index", [&] { for (int v = 0; v < numVoices; ++v) if (a.globalPatterns[5].patternIndex[(size_t) v] != 0) return false; return true; }());
+
+    ProjectIO::save (a, file);
+    auto text = file.loadFileAsString();
+    for (auto* k : { "\"kick\"", "\"bass\"", "\"skank\"", "\"snare\"", "\"hihat\"", "\"perc\"", "\"lead\"",
+                     "\"kickOverrides\"", "\"bassOverrides\"", "\"skankOverrides\"", "\"snareOverrides\"",
+                     "\"hihatOverrides\"", "\"percOverrides\"", "\"leadOverrides\"", "\"delayOverrides\"" })
+        expect (juce::String ("saved JSON still has key ") + k, text.contains (k));
+
+    AudioEngine b;
+    ProjectIO::load (b, file);
+    auto& g2 = b.globalPatterns[2];
+    expect ("slot 2 used", g2.used);
+    for (int v = 0; v < numVoices; ++v)
+    {
+        expect ("voice " + juce::String (v) + " pattern index", g2.patternIndex[(size_t) v] == v + 3);
+        auto& ov = g2.overrides[(size_t) v][0];
+        expect ("voice " + juce::String (v) + " override active", ov.active.load());
+        expectNear ("voice " + juce::String (v) + " override value", ov.value.load(), 10.0 + v);
+    }
+    expectNear ("delay override value", g2.delayOverrides[1].value.load(), 3333.0);
+    expect ("voice 0 override of another voice not leaked", ! g2.overrides[1][1].active.load());
+
+    // recall + copy-section-overrides through the generic loops
+    b.recallGlobalPattern (2);
+    expect ("recall sets Kick index", b.getCurrentKickPatternIndex() == 3);
+    expect ("recall sets Skank index", b.getCurrentSkankPatternIndex() == 5);
+    expect ("recall sets Lead index", b.getCurrentLeadPatternIndex() == 9);
+    b.copySectionVoicingOverrides (2, 7);
+    expectNear ("copied Lead override", b.globalPatterns[7].overrides[(size_t) VoiceId::Lead][0].value.load(), 16.0);
+    expectNear ("copied delay override", b.globalPatterns[7].delayOverrides[1].value.load(), 3333.0);
+    expect ("referencing: slot 3 is Kick-referenced by global pattern 3", b.globalPatternsReferencing (VoiceId::Kick, 3) == std::vector<int> { 3 });
+}
+
 int main()
 {
     juce::TemporaryFile temp (".json");
@@ -726,6 +781,7 @@ int main()
     testSampleInProject (temp.getFile());
     testParamInfo();
     testVoiceBanks();
+    testSectionsRoundTrip (temp.getFile());
 
     std::cout << (failures == 0 ? "\nall tests passed\n" : "\n" + std::to_string (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;

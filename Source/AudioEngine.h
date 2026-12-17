@@ -121,6 +121,35 @@ public:
     template <VoiceId V> auto& bank() { return std::get<(size_t) V> (banks); }
     template <VoiceId V> const auto& bank() const { return std::get<(size_t) V> (banks); }
 
+    // Runtime-VoiceId access to the selected pattern index.
+    int getCurrentPatternIndex (VoiceId v) const
+    {
+        switch (v)
+        {
+            case VoiceId::Kick:  return bank<VoiceId::Kick>().getCurrentIndex();
+            case VoiceId::Bass:  return bank<VoiceId::Bass>().getCurrentIndex();
+            case VoiceId::Skank: return bank<VoiceId::Skank>().getCurrentIndex();
+            case VoiceId::Snare: return bank<VoiceId::Snare>().getCurrentIndex();
+            case VoiceId::HiHat: return bank<VoiceId::HiHat>().getCurrentIndex();
+            case VoiceId::Perc:  return bank<VoiceId::Perc>().getCurrentIndex();
+            case VoiceId::Lead:  return bank<VoiceId::Lead>().getCurrentIndex();
+        }
+        return 0;
+    }
+    void setCurrentPatternIndex (VoiceId v, int index)
+    {
+        switch (v)
+        {
+            case VoiceId::Kick:  bank<VoiceId::Kick>().setCurrentIndex (index); break;
+            case VoiceId::Bass:  bank<VoiceId::Bass>().setCurrentIndex (index); break;
+            case VoiceId::Skank: bank<VoiceId::Skank>().setCurrentIndex (index); break;
+            case VoiceId::Snare: bank<VoiceId::Snare>().setCurrentIndex (index); break;
+            case VoiceId::HiHat: bank<VoiceId::HiHat>().setCurrentIndex (index); break;
+            case VoiceId::Perc:  bank<VoiceId::Perc>().setCurrentIndex (index); break;
+            case VoiceId::Lead:  bank<VoiceId::Lead>().setCurrentIndex (index); break;
+        }
+    }
+
     int getCurrentKickPatternIndex() const { return bank<VoiceId::Kick>().getCurrentIndex(); }
     int getCurrentBassPatternIndex() const { return bank<VoiceId::Bass>().getCurrentIndex(); }
     int getCurrentSkankPatternIndex() const { return bank<VoiceId::Skank>().getCurrentIndex(); }
@@ -285,20 +314,10 @@ public:
     struct GlobalPattern
     {
         bool used = false;
-        int kickIndex = 0;
-        int bassIndex = 0;
-        int skankIndex = 0;
-        int snareIndex = 0;
-        int hihatIndex = 0;
-        int percIndex = 0;
-        int leadIndex = 0;
-        OverrideSlots bassOverrides;
-        OverrideSlots kickOverrides;
-        OverrideSlots skankOverrides;
-        OverrideSlots snareOverrides;
-        OverrideSlots hihatOverrides;
-        OverrideSlots percOverrides;
-        OverrideSlots leadOverrides;
+        // Indexed by VoiceId: which pattern-bank slot each voice plays,
+        // and each voice's section-voicing overrides.
+        std::array<int, numVoices> patternIndex {};
+        std::array<OverrideSlots, numVoices> overrides;
         // Delay has no per-Global-Pattern index (its curve isn't
         // "recalled" like an instrument pattern is - see delayPattern's
         // comment), but its section OVERRIDE still varies per Global
@@ -306,33 +325,12 @@ public:
         // breakdown section wants Feedback pinned higher."
         OverrideSlots delayOverrides;
 
-        // The pattern index this Global Pattern holds for a voice.
-        int indexFor (VoiceId v) const
-        {
-            switch (v)
-            {
-                case VoiceId::Kick:  return kickIndex;
-                case VoiceId::Bass:  return bassIndex;
-                case VoiceId::Skank: return skankIndex;
-                case VoiceId::Snare: return snareIndex;
-                case VoiceId::HiHat: return hihatIndex;
-                case VoiceId::Perc:  return percIndex;
-                case VoiceId::Lead:  return leadIndex;
-            }
-            return 0;
-        }
-
         void reset()
         {
             used = false;
-            kickIndex = bassIndex = skankIndex = snareIndex = hihatIndex = percIndex = leadIndex = 0;
-            clearOverrides (bassOverrides);
-            clearOverrides (kickOverrides);
-            clearOverrides (skankOverrides);
-            clearOverrides (snareOverrides);
-            clearOverrides (hihatOverrides);
-            clearOverrides (percOverrides);
-            clearOverrides (leadOverrides);
+            patternIndex.fill (0);
+            for (auto& o : overrides)
+                clearOverrides (o);
             clearOverrides (delayOverrides);
         }
     };
@@ -356,13 +354,13 @@ public:
     {
         auto& gp = globalPatterns[(size_t) slot];
         gp.used = true;
-        gp.kickIndex = getCurrentKickPatternIndex();
-        gp.bassIndex = getCurrentBassPatternIndex();
-        gp.skankIndex = getCurrentSkankPatternIndex();
-        gp.snareIndex = getCurrentSnarePatternIndex();
-        gp.hihatIndex = getCurrentHiHatPatternIndex();
-        gp.percIndex = getCurrentPercPatternIndex();
-        gp.leadIndex = getCurrentLeadPatternIndex();
+        gp.patternIndex[(size_t) VoiceId::Kick] = getCurrentKickPatternIndex();
+        gp.patternIndex[(size_t) VoiceId::Bass] = getCurrentBassPatternIndex();
+        gp.patternIndex[(size_t) VoiceId::Skank] = getCurrentSkankPatternIndex();
+        gp.patternIndex[(size_t) VoiceId::Snare] = getCurrentSnarePatternIndex();
+        gp.patternIndex[(size_t) VoiceId::HiHat] = getCurrentHiHatPatternIndex();
+        gp.patternIndex[(size_t) VoiceId::Perc] = getCurrentPercPatternIndex();
+        gp.patternIndex[(size_t) VoiceId::Lead] = getCurrentLeadPatternIndex();
     }
 
     // Erases this slot's saved combination and overrides (back to an
@@ -383,13 +381,8 @@ public:
     {
         auto& src = globalPatterns[(size_t) fromSlot];
         auto& dst = globalPatterns[(size_t) toSlot];
-        copyOverrideMap (dst.bassOverrides, src.bassOverrides);
-        copyOverrideMap (dst.kickOverrides, src.kickOverrides);
-        copyOverrideMap (dst.skankOverrides, src.skankOverrides);
-        copyOverrideMap (dst.snareOverrides, src.snareOverrides);
-        copyOverrideMap (dst.hihatOverrides, src.hihatOverrides);
-        copyOverrideMap (dst.percOverrides, src.percOverrides);
-        copyOverrideMap (dst.leadOverrides, src.leadOverrides);
+        for (int v = 0; v < numVoices; ++v)
+            copyOverrideMap (dst.overrides[(size_t) v], src.overrides[(size_t) v]);
         copyOverrideMap (dst.delayOverrides, src.delayOverrides);
     }
 
@@ -415,13 +408,8 @@ public:
         if (! gp.used)
             return false;
 
-        setCurrentKickPatternIndex (gp.kickIndex);
-        setCurrentBassPatternIndex (gp.bassIndex);
-        setCurrentSkankPatternIndex (gp.skankIndex);
-        setCurrentSnarePatternIndex (gp.snareIndex);
-        setCurrentHiHatPatternIndex (gp.hihatIndex);
-        setCurrentPercPatternIndex (gp.percIndex);
-        setCurrentLeadPatternIndex (gp.leadIndex);
+        for (int v = 0; v < numVoices; ++v)
+            setCurrentPatternIndex ((VoiceId) v, gp.patternIndex[(size_t) v]);
         return true;
     }
 
@@ -442,7 +430,7 @@ public:
     {
         std::vector<int> result;
         for (int i = 0; i < globalPatternBankSize; ++i)
-            if (globalPatterns[(size_t) i].used && globalPatterns[(size_t) i].indexFor (v) == index)
+            if (globalPatterns[(size_t) i].used && globalPatterns[(size_t) i].patternIndex[(size_t) v] == index)
                 result.push_back (i + 1);
         return result;
     }

@@ -354,7 +354,7 @@ MainComponent::MainComponent()
     {
         using RawDub::KickParamID;
         auto kickPattern = [this]() -> RawDub::StepPattern& { return engine.kickPattern(); };
-        auto kickOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].kickOverrides; };
+        auto kickOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].overrides[(size_t) RawDub::VoiceId::Kick]; };
 
         // currentInstrumentTab 0 = Kick, see switchInstrumentTab.
         // Ranges must match resolveKickVoicingOverrides in AudioEngine.cpp.
@@ -652,7 +652,7 @@ MainComponent::MainComponent()
         // getPattern/getOverrideSlots are the same for all eleven rows, so
         // defined once here rather than repeated per call.
         auto bassPattern = [this]() -> RawDub::StepPattern& { return engine.bassPattern(); };
-        auto bassOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].bassOverrides; };
+        auto bassOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].overrides[(size_t) RawDub::VoiceId::Bass]; };
 
         // ordered to match the signal chain: oscillator (Tune) -> Drive
         // (saturation) -> filter (Cutoff/Resonance) -> envelope (Length),
@@ -960,7 +960,7 @@ MainComponent::MainComponent()
     {
         using RawDub::SkankParamID;
         auto skankPattern = [this]() -> RawDub::StepPattern& { return engine.skankPattern(); };
-        auto skankOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].skankOverrides; };
+        auto skankOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].overrides[(size_t) RawDub::VoiceId::Skank]; };
 
         // currentInstrumentTab 2 = Skank, see switchInstrumentTab.
         setupCurveableParam (skankCurveRows[0], "Tune",  engine.skank.tuneHz,  200.0, 800.0, 1.0,  (int) SkankParamID::Tune,  2, skankPattern, skankOverrides);
@@ -1138,7 +1138,7 @@ MainComponent::MainComponent()
     {
         using RawDub::SnareParamID;
         auto snarePattern = [this]() -> RawDub::StepPattern& { return engine.snarePattern(); };
-        auto snareOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].snareOverrides; };
+        auto snareOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].overrides[(size_t) RawDub::VoiceId::Snare]; };
 
         // currentInstrumentTab 3 = Snare, see switchInstrumentTab.
         setupCurveableParam (snareCurveRows[0], "Tune",      engine.snare.tuneHz,    50.0,  500.0,  1.0,  (int) SnareParamID::Tune,      3, snarePattern, snareOverrides);
@@ -1301,7 +1301,7 @@ MainComponent::MainComponent()
     {
         using RawDub::PercParamID;
         auto percPattern = [this]() -> RawDub::StepPattern& { return engine.percPattern(); };
-        auto percOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].percOverrides; };
+        auto percOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].overrides[(size_t) RawDub::VoiceId::Perc]; };
 
         // currentInstrumentTab 7 = Perc. Ranges must match resolvePercVoicingOverrides.
         struct PercRowSpec { const char* name; PercParamID id; double minV, maxV, step; };
@@ -1461,7 +1461,7 @@ MainComponent::MainComponent()
     {
         using RawDub::LeadParamID;
         auto leadPattern = [this]() -> RawDub::StepPattern& { return engine.leadPattern(); };
-        auto leadOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].leadOverrides; };
+        auto leadOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].overrides[(size_t) RawDub::VoiceId::Lead]; };
 
         // currentInstrumentTab 8 = Lead. Ranges must match resolveLeadVoicingOverrides.
         struct LeadRowSpec { const char* name; LeadParamID id; double minV, maxV, step; };
@@ -1621,7 +1621,7 @@ MainComponent::MainComponent()
     {
         using RawDub::HiHatParamID;
         auto hihatPattern = [this]() -> RawDub::StepPattern& { return engine.hihatPattern(); };
-        auto hihatOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].hihatOverrides; };
+        auto hihatOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].overrides[(size_t) RawDub::VoiceId::HiHat]; };
 
         // currentInstrumentTab 4 = Hi-Hat, see switchInstrumentTab.
         setupCurveableParam (hihatCurveRows[0], "Cutoff",    engine.hihat.cutoffHz,  2000.0, 14000.0, 10.0, (int) HiHatParamID::Cutoff,    4, hihatPattern, hihatOverrides);

@@ -3,6 +3,18 @@ Everything below is uncommitted work since the last commit
 (fa74f21, "64-step Bass phrases via a 4-page editor").
 =======================================================================
 
+S3 (2026-12-17) - SECTIONS AND OVERRIDES INDEXED BY VOICE, NO BEHAVIOUR CHANGE
+-----------------------------------------------------------------------
+GlobalPattern now holds std::array<int, numVoices> patternIndex and
+std::array<OverrideSlots, numVoices> overrides (plus delayOverrides)
+instead of seven named fields each. saveCurrentAsGlobalPattern, recall,
+copySectionVoicingOverrides, reset and globalPatternsReferencing (one
+generic function; the seven named ones remain as forwarders) are loops.
+ProjectIO maps the old JSON keys ("kick", "kickOverrides", ...) to and
+from the arrays; the file format is unchanged (temporary until S9).
+MainComponent: only the seven override-lambda accessors changed
+(.kickOverrides -> .overrides[VoiceId::Kick]), no UI logic.
+
 S2 (2026-12-17) - VOICEID AND PATTERNBANK, NO BEHAVIOUR CHANGE
 -----------------------------------------------------------------------
 New Source/PatternBank.h: enum VoiceId { Kick, Bass, Skank, Snare, HiHat,
