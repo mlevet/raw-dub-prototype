@@ -58,10 +58,14 @@ Metal index only at its top (3.0), Weight never. VPS is non-monotonic near neutr
 Accents: intensity and duration are controllable by amplitude and decay of an envelope on Fold, VPS, Grit (no new accent control is needed),
 but duration grows with intensity because of the nonlinear maps. [tested]
 
-**E7/E8 oversampling (1-5 kHz alias error vs a 16x reference, C2).** 4x: G3 peak -54, G4 -58, G6 -67, VPS 0.6 + Fold 0.2 -29 dB.
-8x: -64, -68, -77, -39. 1x is about 14 dB worse. A pre-shaper lowpass did not reduce the alias and changed the timbre by -3 to -24 dB
-per band, so it was dropped (the alias comes from the fold acting on the phase-mapped carrier). Adaptive ADAA is not available for the whole shaper:
-the sine fold alone has an antiderivative [derived: -cos(Gx)/G]; `tanh(k(m sin(Gx) + (1-m)x + b))` does not. 8x is the cost path. [tested]
+**E7/E8 oversampling: CORRECTED in P1 (2026-12-18).** The first alias tables (4x: G3 -54, G4 -58, G6 -67, VPS 0.6 + Fold 0.2 -29 dB in 1-5 kHz; "1x is about 14 dB worse")
+were **dominated by a measurement artefact**: `e6_lib.render` accumulated the phase with an inclusive cumulative sum, so renders at different oversampling factors differed by
+1/os of a base sample in time, which shows up as a "difference" growing with frequency and shrinking with each doubling. It was fixed (exclusive sum) and the suites re-run.
+Corrected error vs a 16x reference (20-1k / 1-5k / 5-16 kHz, dB re the reference, C2): G3 peak 1x -82/-86/-200, 4x -108/-112/-200, 8x -122/-126/-200; G4 peak 1x -86/-83/-78, 8x -124/-121/-116;
+G6 hint 1x -92/-88/-85, 8x -131/-126/-124; VPS 0.6 + Fold 0.2 1x -81/-70/-77, 4x -107/-95/-103, 8x -121/-109/-117. At moderate settings aliasing is therefore at or below -68 dB even at 1x.
+The cases that still alias at 8x are the extremes: C7 1x -26/-20/-15, 4x -48/-43/-38, 8x -73/-67/-63; "everything high" 8x -47/-41/-36; C6 8x -89/-84/-82; fold 1 at Grit 1 is clean from 4x up (1x/2x -32..-24).
+So the case for 8x rests on C7 and the extremes, not on VPS + Fold at moderate settings (O4 was heard as problematic by ear; its cause is not the oversampling factor at these settings and is **not explained**).
+A pre-shaper lowpass did not change the alias and altered the timbre (dropped). Adaptive ADAA is not available for the whole shaper (the sine fold alone has an antiderivative [derived: -cos(Gx)/G]). The Instability noise is now identical for every oversampling factor. [tested]
 
 **E9/E9b (musical context).** Fixed bass gain 0.209 (= -6.6 dB re the 0.5/A voice gain; G6 line at -15.3 dBFS rms). E9 mix peaks before the master
 reach +0.6 dBFS with G3 accents (after `tanh(0.9x)`: -2.5); E9b peaks stay <= -1.8 before the master. G6 as a permanent timbre with G3/G4 accents
@@ -84,8 +88,8 @@ Recommendation: add nothing. Salvation was not available (WAV not on the machine
 1. **Infrasonic energy.** Inharmonic Metal: energy between 2 Hz and 0.6 f0 re the fundamental, corr lock, 96-case Metal grid:
    worst -12 dB (B0), -9 dB (E1), -5 dB (C2); median -34/-31/-27 dB; 0, 2 and 4 cases exceed -10 dB at B0, E1, C2; adversarial automation -30 to -33 dB below 20 Hz. Not resolved. [tested]
 2. **Gain staging** until E9 is judged by ear and measured against the whole demo set.
-3. **Aliasing** at the extremes (C7 and "everything high": -42 / -36 / -32 dB per band at 8x). Treated as roughness unless the user says otherwise.
-4. **CPU.** Only an unoptimised sketch exists (full voice 0.72% of a core at 4x, 2.15% at 8x, 44.1 kHz). A representative optimised C++ benchmark is required before committing.
+3. **Aliasing** at the extremes only (corrected numbers above: C7 8x -73/-67/-63, everything -47/-41/-36). Treated as roughness unless the user says otherwise.
+4. **CPU.** Resolved by P1: see `BASS_V2_P1_BENCHMARK.md` (full voice 0.16 to 0.32% of one core at 8x, 44.1 kHz, Apple M5 Pro).
 5. **Not measured:** Salvation; any variable-window lock under glide in fixed-point sample timing (the offline model uses the exact window length per sample); sample rates other than 44.1 kHz.
 6. **Measurement limits to remember:** one-cycle excursion of the fundamental exceeds 3 dB in 55 of 96 Metal cases per pitch although the long-window level is exact
    (sideband beating); descriptors are not perceptual coordinates (PSY-GROUP-001); the bright metric floors at -91 dB for clean settings.

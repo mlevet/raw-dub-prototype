@@ -190,7 +190,7 @@ def render(P, A, lock='none', comp=True, focus='none', os_=OS, seed=1, nquad=Non
     P['_raw'] = raw
     up = lambda a: np.interp(np.arange(n * os_) / os_, np.arange(n), a)
     f0o = up(P['f0'])
-    phi_u = np.cumsum(f0o / (SR * os_))
+    phi_u = np.cumsum(f0o / (SR * os_)) - f0o / (SR * os_)      # exclusive sum: the phase at base sample i is OS-independent (P1 correction; the inclusive sum shifted renders by 1/os_ of a sample)
     phi_w = phi_u % 1.0
     v = np.full(n * os_, 0.5)
     v_sr = np.full(n, 0.5)
