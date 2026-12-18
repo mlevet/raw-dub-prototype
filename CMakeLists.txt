@@ -19,6 +19,9 @@ target_sources(RawDubPrototype PRIVATE
     Source/Main.cpp
     Source/MainComponent.h
     Source/MainComponent.cpp
+    Source/MainComponentDrums.cpp
+    Source/DrumBoard.h
+    Source/DrumBoard.cpp
     Source/AudioEngine.h
     Source/AudioEngine.cpp
     Source/KickSynth.h

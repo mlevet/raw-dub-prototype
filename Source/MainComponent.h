@@ -9,6 +9,7 @@
 #include "ClickableLabel.h"
 #include "ValueBoxSlider.h"
 #include "ProjectIO.h"
+#include "DrumBoard.h"
 #include "InstrumentPreset.h"
 #include <array>
 #include <vector>
@@ -280,6 +281,43 @@ private:
     // hand-written loop per instrument.
     std::vector<CurveableParamRow*> allCurveableRows;
 
+    // ---- DRUMS page (Phase C) ----
+    // The editor below the board is the four per-engine panels (kick/snare/hihat/perc rows), re-pointed at the
+    // focused drum voice; currentInstrumentTab stays the legacy index of the focused voice's engine (0 Kick, 3
+    // Snare, 4 Hi-Hat, 7 Perc), which is what the panels' own visibility rules key on.
+    RawDub::VoiceId focusedDrum = RawDub::VoiceId::Kick;
+    RawDub::DrumVoice& fdv() { return engine.drumSlot (focusedDrum); }
+    RawDub::StepPattern& focusedPattern() { return engine.stepsAt (focusedDrum, engine.getCurrentPatternIndex (focusedDrum)); }
+
+    RawDub::DrumBoard drumBoard { engine };
+    std::array<juce::TextButton, maxPages> drumPageButtons;
+    juce::Label drumTitleLabel;
+    std::array<juce::TextButton, 4> drumEngineButtons;            // Kick / Snare / Hi-Hat / Perc
+    juce::Label drumChokeLabel { {}, "Choke" };
+    std::array<juce::TextButton, 3> drumChokeButtons;             // none / A / B
+    juce::TextButton drumRemoveButton { "Remove voice" };
+    juce::Label drumLengthLabel { {}, "Length" };
+    juce::TextButton drumLengthDownButton { "-" }, drumLengthUpButton { "+" };
+    juce::Label drumLengthValue;
+    juce::Label drumBankLabel { {}, "Pattern" };
+    std::array<juce::TextButton, RawDub::AudioEngine::bankSize> drumBankButtons;
+    juce::Label drumSharedLabel;
+    juce::TextButton drumUniqueButton { "Make Unique" }, drumCopyButton { "Copy" }, drumPasteButton { "Paste" }, drumClearButton { "Clear" };
+    std::vector<juce::Component*> drumsComponents;                // shown on every drum tab
+
+    static int engineTabOf (RawDub::DrumEngine e);
+    static bool isDrumTab (int tab) { return tab == 0 || tab == 3 || tab == 4 || tab == 7; }
+    void setupDrumsPage();
+    void hideLegacyDrumChrome();
+    void layoutDrumsHead (juce::Rectangle<int>& area, ParamRow& volumeRow, CurveableParamRow& sendRow);
+    void focusDrum (RawDub::VoiceId v);
+    void bindDrumRows();
+    void refreshDrumsPage();
+    void validateDrumFocus();
+    juce::String drumKeyLabel (int slot) const;
+    std::uint64_t drumBoardSignature() const;
+    std::uint64_t lastDrumBoardSignature = 0;
+
     // Only one instrument's section is shown at a time - the others are
     // hidden entirely, never stacked. Each instrument's full set of
     // components is collected into one of these vectors (populated once,
@@ -290,7 +328,7 @@ private:
     // reuse (show/hide, scrolling, layout-returns-height) even though it
     // isn't an instrument - it's a project-level concept, same tier as
     // Global Patterns, just reachable the same way.
-    void switchInstrumentTab (int tab);
+    void switchInstrumentTab (int tab, bool keepScroll = false);
     // Each returns the total height it laid out its components into
     // (area.getY() after every removeFromTop call) - resized() uses this
     // to size pageContent so pageViewport's scrollbar knows exactly how

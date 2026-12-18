@@ -270,13 +270,23 @@ MainComponent::MainComponent()
     // --- Instrument tabs: only one instrument's section is shown at a
     // time, not all three stacked/scrolled ---
     {
-        const char* names[9] = { "Kick", "Bass", "Skank", "Snare", "Hi-Hat", "Delay", "Song", "Perc", "Lead" };
+        // tab 0 is the DRUMS page; Snare / Hi-Hat / Perc (3, 4, 7) are no tabs any more: they are the
+        // editor panels of whichever engine the focused drum voice has (see MainComponentDrums.cpp)
+        const char* names[9] = { "Drums", "Bass", "Skank", "Snare", "Hi-Hat", "Delay", "Song", "Perc", "Lead" };
         for (int i = 0; i < 9; ++i)
         {
             auto& btn = instrumentTabButtons[(size_t) i];
             btn.setButtonText (names[i]);
             addAndMakeVisible (btn);
-            btn.onClick = [this, i] { switchInstrumentTab (i); };
+            btn.onClick = [this, i]
+            {
+                if (i == 0)
+                    switchInstrumentTab (isDrumTab (currentInstrumentTab) ? currentInstrumentTab : engineTabOf (engine.getDrumEngine (focusedDrum)));
+                else
+                    switchInstrumentTab (i);
+            };
+            if (i == 3 || i == 4 || i == 7)
+                btn.setVisible (false);
         }
     }
 
@@ -392,8 +402,8 @@ MainComponent::MainComponent()
 
     {
         using RawDub::KickParamID;
-        auto kickPattern = [this]() -> RawDub::StepPattern& { return engine.kickPattern(); };
-        auto kickOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].overrides[(size_t) RawDub::VoiceId::Kick]; };
+        auto kickPattern = [this]() -> RawDub::StepPattern& { return focusedPattern(); };
+        auto kickOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].overrides[(size_t) focusedDrum]; };
 
         // currentInstrumentTab 0 = Kick, see switchInstrumentTab.
         // Ranges must match resolveKickVoicingOverrides in AudioEngine.cpp.
@@ -437,7 +447,7 @@ MainComponent::MainComponent()
             pageContent.addAndMakeVisible (*button);
             button->onClick = [this, &preset]
             {
-                edit.applyPreset (engine.kick, preset);
+                edit.applyPreset (fdv().kick, preset);
                 for (auto& row : kickCurveRows)
                     refreshOverrideControls (row); // resyncs each slider to its (new) base value, or its override if one is active
             };
@@ -470,7 +480,8 @@ MainComponent::MainComponent()
 
             auto* param = plainSpecs[i].param;
             auto* slider = &row.slider;
-            row.slider.onValueChange = [this, param, slider] { edit.setValue (*param, (float) slider->getValue()); };
+            (void) param;
+            row.slider.onValueChange = [this, slider] { edit.setValue (engine.mix[(size_t) focusedDrum].level, (float) slider->getValue()); };
             gestureOnDrag (row.slider);
         }
     }
@@ -1125,8 +1136,8 @@ MainComponent::MainComponent()
 
     {
         using RawDub::SnareParamID;
-        auto snarePattern = [this]() -> RawDub::StepPattern& { return engine.snarePattern(); };
-        auto snareOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].overrides[(size_t) RawDub::VoiceId::Snare]; };
+        auto snarePattern = [this]() -> RawDub::StepPattern& { return focusedPattern(); };
+        auto snareOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].overrides[(size_t) focusedDrum]; };
 
         // currentInstrumentTab 3 = Snare, see switchInstrumentTab.
         setupCurveableParam (snareCurveRows[0], "Tune",      engine.snare.tuneHz,    50.0,  500.0,  1.0,  (int) SnareParamID::Tune,      3, snarePattern, snareOverrides);
@@ -1139,17 +1150,17 @@ MainComponent::MainComponent()
         // ranges must match resolveSnareVoicingOverrides
         setupCurveableParam (snareModalRows[0], "Ring",  engine.snare.ringMs, 5.0, 1500.0, 1.0,  (int) SnareParamID::Ring,  3, snarePattern, snareOverrides);
         setupCurveableParam (snareModalRows[1], "Crack", engine.snare.crack,  0.0, 1.0,    0.01, (int) SnareParamID::Crack, 3, snarePattern, snareOverrides);
-        setupChoiceRow (snareEngineRow, "Engine", { "Classic", "Modal" }, [this] (int i) { edit.setValue (engine.snare.engine, i); refreshSnareEngine(); });
+        setupChoiceRow (snareEngineRow, "Engine", { "Classic", "Modal" }, [this] (int i) { edit.setValue (fdv().snare.engine, i); refreshSnareEngine(); });
         juce::StringArray modeNames;
         for (const auto& set : RawDub::modeSets)
             modeNames.add (set.name);
-        setupChoiceRow (snareModeRow, "Modes", modeNames, [this] (int i) { edit.setValue (engine.snare.modeSet, i); refreshSnareEngine(); });
+        setupChoiceRow (snareModeRow, "Modes", modeNames, [this] (int i) { edit.setValue (fdv().snare.modeSet, i); refreshSnareEngine(); });
         juce::StringArray snarePresetNames;
         for (const auto& preset : RawDub::snarePresets())
             snarePresetNames.add (preset.name);
         setupChoiceRow (snarePresetRow, "Preset", snarePresetNames, [this] (int i)
         {
-            edit.applyPreset (engine.snare, RawDub::snarePresets()[(size_t) i]);
+            edit.applyPreset (fdv().snare, RawDub::snarePresets()[(size_t) i]);
             for (auto& row : snareCurveRows)
                 refreshOverrideControls (row);
             for (auto& row : snareModalRows)
@@ -1182,7 +1193,8 @@ MainComponent::MainComponent()
 
             auto* param = plainSpecs[i].param;
             auto* slider = &row.slider;
-            row.slider.onValueChange = [this, param, slider] { edit.setValue (*param, (float) slider->getValue()); };
+            (void) param;
+            row.slider.onValueChange = [this, slider] { edit.setValue (engine.mix[(size_t) focusedDrum].level, (float) slider->getValue()); };
             gestureOnDrag (row.slider);
         }
     }
@@ -1289,8 +1301,8 @@ MainComponent::MainComponent()
 
     {
         using RawDub::PercParamID;
-        auto percPattern = [this]() -> RawDub::StepPattern& { return engine.percPattern(); };
-        auto percOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].overrides[(size_t) RawDub::VoiceId::Perc]; };
+        auto percPattern = [this]() -> RawDub::StepPattern& { return focusedPattern(); };
+        auto percOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].overrides[(size_t) focusedDrum]; };
 
         // currentInstrumentTab 7 = Perc. Ranges must match resolvePercVoicingOverrides.
         struct PercRowSpec { const char* name; PercParamID id; double minV, maxV, step; };
@@ -1314,13 +1326,13 @@ MainComponent::MainComponent()
         juce::StringArray modeNames;
         for (const auto& set : RawDub::modeSets)
             modeNames.add (set.name);
-        setupChoiceRow (percModeRow, "Modes", modeNames, [this] (int i) { edit.setValue (engine.perc.modeSet, i); refreshPercModes(); });
+        setupChoiceRow (percModeRow, "Modes", modeNames, [this] (int i) { edit.setValue (fdv().perc.modeSet, i); refreshPercModes(); });
         juce::StringArray percPresetNames;
         for (const auto& preset : RawDub::percPresets())
             percPresetNames.add (preset.name);
         setupChoiceRow (percPresetRow, "Preset", percPresetNames, [this] (int i)
         {
-            edit.applyPreset (engine.perc, RawDub::percPresets()[(size_t) i]);
+            edit.applyPreset (fdv().perc, RawDub::percPresets()[(size_t) i]);
             for (auto& row : percCurveRows)
                 refreshOverrideControls (row);
             refreshPercModes();
@@ -1340,7 +1352,7 @@ MainComponent::MainComponent()
         row.slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 70, 22);
         row.slider.setRange (0.0, 1.0, 0.01);
         row.slider.setValue ((double) engine.mix[(size_t) RawDub::VoiceId::Perc].level.load(), juce::dontSendNotification);
-        row.slider.onValueChange = [this] { edit.setValue (engine.mix[(size_t) RawDub::VoiceId::Perc].level, (float) percPlainRows[0].slider.getValue()); };
+        row.slider.onValueChange = [this] { edit.setValue (engine.mix[(size_t) focusedDrum].level, (float) percPlainRows[0].slider.getValue()); };
         gestureOnDrag (row.slider);
     }
 
@@ -1615,8 +1627,8 @@ MainComponent::MainComponent()
 
     {
         using RawDub::HiHatParamID;
-        auto hihatPattern = [this]() -> RawDub::StepPattern& { return engine.hihatPattern(); };
-        auto hihatOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].overrides[(size_t) RawDub::VoiceId::HiHat]; };
+        auto hihatPattern = [this]() -> RawDub::StepPattern& { return focusedPattern(); };
+        auto hihatOverrides = [this]() -> RawDub::AudioEngine::OverrideSlots& { return engine.globalPatterns[(size_t) engine.getCurrentGlobalPatternSlot()].overrides[(size_t) focusedDrum]; };
 
         // currentInstrumentTab 4 = Hi-Hat, see switchInstrumentTab.
         setupCurveableParam (hihatCurveRows[0], "Cutoff",    engine.hihat.cutoffHz,  2000.0, 14000.0, 10.0, (int) HiHatParamID::Cutoff,    4, hihatPattern, hihatOverrides);
@@ -1650,7 +1662,8 @@ MainComponent::MainComponent()
 
             auto* param = plainSpecs[i].param;
             auto* slider = &row.slider;
-            row.slider.onValueChange = [this, param, slider] { edit.setValue (*param, (float) slider->getValue()); };
+            (void) param;
+            row.slider.onValueChange = [this, slider] { edit.setValue (engine.mix[(size_t) focusedDrum].level, (float) slider->getValue()); };
             gestureOnDrag (row.slider);
         }
     }
@@ -1958,7 +1971,8 @@ MainComponent::MainComponent()
         songComponents.push_back (&row.deleteButton);
     }
 
-    switchInstrumentTab (0);
+    setupDrumsPage();
+    switchInstrumentTab (engineTabOf (engine.getDrumEngine (focusedDrum)));
 
     refreshBassPitchViewport (false);
     refreshSkankPitchViewport (false);
@@ -1983,7 +1997,7 @@ MainComponent::MainComponent()
     startTimerHz (30);
 }
 
-void MainComponent::switchInstrumentTab (int tab)
+void MainComponent::switchInstrumentTab (int tab, bool keepScroll)
 {
     currentInstrumentTab = tab;
 
@@ -1995,11 +2009,12 @@ void MainComponent::switchInstrumentTab (int tab)
     for (auto* c : leadComponents)  c->setVisible (tab == 8);
     for (auto* c : hihatComponents) c->setVisible (tab == 4);
     for (auto* c : delayComponents) c->setVisible (tab == 5);
+    for (auto* c : drumsComponents) c->setVisible (isDrumTab (tab));
     for (auto* c : songComponents)  c->setVisible (tab == 6);
 
     for (int i = 0; i < 9; ++i)
     {
-        bool isActive = (i == tab);
+        bool isActive = (i == tab) || (i == 0 && isDrumTab (tab));
         instrumentTabButtons[(size_t) i].setColour (juce::TextButton::buttonColourId, isActive ? juce::Colours::black : juce::Colours::white);
         instrumentTabButtons[(size_t) i].setColour (juce::TextButton::textColourOffId, isActive ? juce::Colours::white : juce::Colours::black);
     }
@@ -2007,13 +2022,15 @@ void MainComponent::switchInstrumentTab (int tab)
     resized();
     // each tab starts scrolled to the top - a scroll position from
     // whichever tab was showing before has no meaning on this one
-    pageViewport.setViewPosition (0, 0);
+    if (! keepScroll)
+        pageViewport.setViewPosition (0, 0);
     refreshStepColours();
     // sharing indicators have their own conditional visibility (only
     // shown when actually shared) that the blanket show/hide above
     // doesn't know about - re-correct it now
     refreshPatternSharingIndicators();
     refreshSongSection();
+    refreshDrumsPage();
     // same problem for every instrument's curve rows: the blanket show
     // above just force-showed every row's curveEditor regardless of
     // whether that row's curve is actually active/expanded - re-correct
@@ -2201,55 +2218,7 @@ void MainComponent::resized()
 
 int MainComponent::layoutKickSection (juce::Rectangle<int> area)
 {
-    auto kickHeader = area.removeFromTop (28);
-    drumEngineBoxes[0].setBounds (kickHeader.removeFromRight (150));
-    kickTitleLabel.setBounds (kickHeader.removeFromLeft (200));
-    kickTriggerButton.setBounds (kickHeader.removeFromLeft (90));
-    kickHeader.removeFromLeft (6);
-    kickClearButton.setBounds (kickHeader.removeFromLeft (70));
-    kickHeader.removeFromLeft (6);
-    kickMuteButton.setBounds (kickHeader.removeFromLeft (70));
-
-    area.removeFromTop (8);
-
-    auto kickLengthRow = area.removeFromTop (28);
-    kickLengthLabel.setBounds (kickLengthRow.removeFromLeft (60));
-    for (auto& btn : kickLengthButtons)
-    {
-        btn.setBounds (kickLengthRow.removeFromLeft (44));
-        kickLengthRow.removeFromLeft (6);
-    }
-    kickLengthRow.removeFromLeft (20);
-    int kickNumPages = (engine.kickPattern().getActiveLength() + RawDub::numSteps - 1) / RawDub::numSteps;
-    for (int p = 0; p < maxPages; ++p)
-    {
-        kickPageButtons[(size_t) p].setVisible (p < kickNumPages && kickNumPages > 1);
-        kickPageButtons[(size_t) p].setBounds (kickLengthRow.removeFromLeft (64));
-        kickLengthRow.removeFromLeft (6);
-    }
-
-    area.removeFromTop (8);
-
-    auto kickPatternBankRow = area.removeFromTop (28);
-    kickPatternBankLabel.setBounds (kickPatternBankRow.removeFromLeft (50));
-    for (auto& btn : kickPatternBankButtons)
-    {
-        btn.setBounds (kickPatternBankRow.removeFromLeft (22));
-        kickPatternBankRow.removeFromLeft (2);
-    }
-    kickPatternBankRow.removeFromLeft (8);
-    kickSharedLabel.setBounds (kickPatternBankRow.removeFromLeft (130));
-    kickMakeUniqueButton.setBounds (kickPatternBankRow.removeFromLeft (90));
-    kickPatternBankRow.removeFromLeft (8);
-    kickCopyButton.setBounds (kickPatternBankRow.removeFromLeft (60));
-    kickPatternBankRow.removeFromLeft (6);
-    kickPasteButton.setBounds (kickPatternBankRow.removeFromLeft (60));
-
-    area.removeFromTop (8);
-
-    auto kickStepRow = area.removeFromTop (50);
-    layoutStepRow (kickStepRow, kickStepButtons, engine.kickPattern().getActiveLength(), kickViewPage);
-
+    layoutDrumsHead (area, kickPlainRows[0], kickCurveRows.back());
     area.removeFromTop (10);
 
     auto kickPresetRow = area.removeFromTop (28);
@@ -2287,18 +2256,11 @@ int MainComponent::layoutKickSection (juce::Rectangle<int> area)
             kickSectionLabels[nextSection++].setBounds (area.removeFromTop (22));
             area.removeFromTop (4);
         }
-        layoutCurveRow (kickCurveRows[i]);
+        if (i + 1 < kickCurveRows.size())      // the last row (Delay Send) is laid out at the top of the page
+            layoutCurveRow (kickCurveRows[i]);
     }
 
     layoutLayerPanel (kickLayerPanel, area);
-
-    for (auto& row : kickPlainRows)
-    {
-        auto rowArea = area.removeFromTop (36);
-        row.label.setBounds (rowArea.removeFromLeft (90));
-        row.slider.setBounds (rowArea);
-        area.removeFromTop (8);
-    }
 
     return area.getY();
 }
@@ -2655,135 +2617,31 @@ int MainComponent::layoutLeadSection (juce::Rectangle<int> area)
 
 int MainComponent::layoutPercSection (juce::Rectangle<int> area)
 {
-    auto percHeader = area.removeFromTop (28);
-    drumEngineBoxes[3].setBounds (percHeader.removeFromRight (150));
-    percTitleLabel.setBounds (percHeader.removeFromLeft (200));
-    percTriggerButton.setBounds (percHeader.removeFromLeft (90));
-    percHeader.removeFromLeft (6);
-    percClearButton.setBounds (percHeader.removeFromLeft (70));
-    percHeader.removeFromLeft (6);
-    percMuteButton.setBounds (percHeader.removeFromLeft (70));
-
-    area.removeFromTop (8);
-
-    auto percLengthRow = area.removeFromTop (28);
-    percLengthLabel.setBounds (percLengthRow.removeFromLeft (60));
-    for (auto& btn : percLengthButtons)
-    {
-        btn.setBounds (percLengthRow.removeFromLeft (44));
-        percLengthRow.removeFromLeft (6);
-    }
-    percLengthRow.removeFromLeft (20);
-    int percNumPages = (engine.percPattern().getActiveLength() + RawDub::numSteps - 1) / RawDub::numSteps;
-    for (int p = 0; p < maxPages; ++p)
-    {
-        percPageButtons[(size_t) p].setVisible (p < percNumPages && percNumPages > 1);
-        percPageButtons[(size_t) p].setBounds (percLengthRow.removeFromLeft (64));
-        percLengthRow.removeFromLeft (6);
-    }
-
-    area.removeFromTop (8);
-
-    auto percPatternBankRow = area.removeFromTop (28);
-    percPatternBankLabel.setBounds (percPatternBankRow.removeFromLeft (50));
-    for (auto& btn : percPatternBankButtons)
-    {
-        btn.setBounds (percPatternBankRow.removeFromLeft (22));
-        percPatternBankRow.removeFromLeft (2);
-    }
-    percPatternBankRow.removeFromLeft (8);
-    percSharedLabel.setBounds (percPatternBankRow.removeFromLeft (130));
-    percMakeUniqueButton.setBounds (percPatternBankRow.removeFromLeft (90));
-    percPatternBankRow.removeFromLeft (8);
-    percCopyButton.setBounds (percPatternBankRow.removeFromLeft (60));
-    percPatternBankRow.removeFromLeft (6);
-    percPasteButton.setBounds (percPatternBankRow.removeFromLeft (60));
-
-    area.removeFromTop (8);
-
-    auto percStepRow = area.removeFromTop (50);
-    layoutStepRow (percStepRow, percStepButtons, engine.percPattern().getActiveLength(), percViewPage);
-
+    layoutDrumsHead (area, percPlainRows[0], percCurveRows.back());
     area.removeFromTop (10);
     layoutChoiceRow (percPresetRow, area.removeFromTop (28), 80);
     area.removeFromTop (8);
     layoutChoiceRow (percModeRow, area.removeFromTop (28));
     area.removeFromTop (10);
 
-    for (auto& row : percCurveRows)
-        layoutCurveRowInto (row, area);
+    for (size_t i = 0; i + 1 < percCurveRows.size(); ++i)
+        layoutCurveRowInto (percCurveRows[i], area);
 
     layoutLayerPanel (percLayerPanel, area);
-
-    for (auto& row : percPlainRows)
-    {
-        auto rowArea = area.removeFromTop (36);
-        row.label.setBounds (rowArea.removeFromLeft (90));
-        row.slider.setBounds (rowArea);
-        area.removeFromTop (8);
-    }
 
     return area.getY();
 }
 
 int MainComponent::layoutSnareSection (juce::Rectangle<int> area)
 {
-    auto snareHeader = area.removeFromTop (28);
-    drumEngineBoxes[1].setBounds (snareHeader.removeFromRight (150));
-    snareTitleLabel.setBounds (snareHeader.removeFromLeft (200));
-    snareTriggerButton.setBounds (snareHeader.removeFromLeft (90));
-    snareHeader.removeFromLeft (6);
-    snareClearButton.setBounds (snareHeader.removeFromLeft (70));
-    snareHeader.removeFromLeft (6);
-    snareMuteButton.setBounds (snareHeader.removeFromLeft (70));
-
-    area.removeFromTop (8);
-
-    auto snareLengthRow = area.removeFromTop (28);
-    snareLengthLabel.setBounds (snareLengthRow.removeFromLeft (60));
-    for (auto& btn : snareLengthButtons)
-    {
-        btn.setBounds (snareLengthRow.removeFromLeft (44));
-        snareLengthRow.removeFromLeft (6);
-    }
-    snareLengthRow.removeFromLeft (20);
-    int snareNumPages = (engine.snarePattern().getActiveLength() + RawDub::numSteps - 1) / RawDub::numSteps;
-    for (int p = 0; p < maxPages; ++p)
-    {
-        snarePageButtons[(size_t) p].setVisible (p < snareNumPages && snareNumPages > 1);
-        snarePageButtons[(size_t) p].setBounds (snareLengthRow.removeFromLeft (64));
-        snareLengthRow.removeFromLeft (6);
-    }
-
-    area.removeFromTop (8);
-
-    auto snarePatternBankRow = area.removeFromTop (28);
-    snarePatternBankLabel.setBounds (snarePatternBankRow.removeFromLeft (50));
-    for (auto& btn : snarePatternBankButtons)
-    {
-        btn.setBounds (snarePatternBankRow.removeFromLeft (22));
-        snarePatternBankRow.removeFromLeft (2);
-    }
-    snarePatternBankRow.removeFromLeft (8);
-    snareSharedLabel.setBounds (snarePatternBankRow.removeFromLeft (130));
-    snareMakeUniqueButton.setBounds (snarePatternBankRow.removeFromLeft (90));
-    snarePatternBankRow.removeFromLeft (8);
-    snareCopyButton.setBounds (snarePatternBankRow.removeFromLeft (60));
-    snarePatternBankRow.removeFromLeft (6);
-    snarePasteButton.setBounds (snarePatternBankRow.removeFromLeft (60));
-
-    area.removeFromTop (8);
-
-    auto snareStepRow = area.removeFromTop (50);
-    layoutStepRow (snareStepRow, snareStepButtons, engine.snarePattern().getActiveLength(), snareViewPage);
-
+    layoutDrumsHead (area, snarePlainRows[0], snareCurveRows.back());
     area.removeFromTop (10);
 
     layoutChoiceRow (snareEngineRow, area.removeFromTop (28));
     area.removeFromTop (8);
     layoutChoiceRow (snarePresetRow, area.removeFromTop (28), 80);
     area.removeFromTop (8);
-    bool snareModal = engine.snare.engine.load() == 1;
+    bool snareModal = fdv().snare.engine.load() == 1;
     setChoiceRowVisible (snareModeRow, snareModal && currentInstrumentTab == 3);
     if (snareModal)
     {
@@ -2804,8 +2662,8 @@ int MainComponent::layoutSnareSection (juce::Rectangle<int> area)
             area.removeFromTop (6);
         }
     };
-    for (auto& row : snareCurveRows)
-        layoutCurveRow (row);
+    for (size_t i = 0; i + 1 < snareCurveRows.size(); ++i)
+        layoutCurveRow (snareCurveRows[i]);
     for (auto& row : snareModalRows)
     {
         row.label.setVisible (! row.hidden && currentInstrumentTab == 3);
@@ -2816,68 +2674,12 @@ int MainComponent::layoutSnareSection (juce::Rectangle<int> area)
 
     layoutLayerPanel (snareLayerPanel, area);
 
-    for (auto& row : snarePlainRows)
-    {
-        auto rowArea = area.removeFromTop (36);
-        row.label.setBounds (rowArea.removeFromLeft (90));
-        row.slider.setBounds (rowArea);
-        area.removeFromTop (8);
-    }
-
     return area.getY();
 }
 
 int MainComponent::layoutHiHatSection (juce::Rectangle<int> area)
 {
-    auto hihatHeader = area.removeFromTop (28);
-    drumEngineBoxes[2].setBounds (hihatHeader.removeFromRight (150));
-    hihatTitleLabel.setBounds (hihatHeader.removeFromLeft (200));
-    hihatTriggerButton.setBounds (hihatHeader.removeFromLeft (90));
-    hihatHeader.removeFromLeft (6);
-    hihatClearButton.setBounds (hihatHeader.removeFromLeft (70));
-    hihatHeader.removeFromLeft (6);
-    hihatMuteButton.setBounds (hihatHeader.removeFromLeft (70));
-
-    area.removeFromTop (8);
-
-    auto hihatLengthRow = area.removeFromTop (28);
-    hihatLengthLabel.setBounds (hihatLengthRow.removeFromLeft (60));
-    for (auto& btn : hihatLengthButtons)
-    {
-        btn.setBounds (hihatLengthRow.removeFromLeft (44));
-        hihatLengthRow.removeFromLeft (6);
-    }
-    hihatLengthRow.removeFromLeft (20);
-    int hihatNumPages = (engine.hihatPattern().getActiveLength() + RawDub::numSteps - 1) / RawDub::numSteps;
-    for (int p = 0; p < maxPages; ++p)
-    {
-        hihatPageButtons[(size_t) p].setVisible (p < hihatNumPages && hihatNumPages > 1);
-        hihatPageButtons[(size_t) p].setBounds (hihatLengthRow.removeFromLeft (64));
-        hihatLengthRow.removeFromLeft (6);
-    }
-
-    area.removeFromTop (8);
-
-    auto hihatPatternBankRow = area.removeFromTop (28);
-    hihatPatternBankLabel.setBounds (hihatPatternBankRow.removeFromLeft (50));
-    for (auto& btn : hihatPatternBankButtons)
-    {
-        btn.setBounds (hihatPatternBankRow.removeFromLeft (22));
-        hihatPatternBankRow.removeFromLeft (2);
-    }
-    hihatPatternBankRow.removeFromLeft (8);
-    hihatSharedLabel.setBounds (hihatPatternBankRow.removeFromLeft (130));
-    hihatMakeUniqueButton.setBounds (hihatPatternBankRow.removeFromLeft (90));
-    hihatPatternBankRow.removeFromLeft (8);
-    hihatCopyButton.setBounds (hihatPatternBankRow.removeFromLeft (60));
-    hihatPatternBankRow.removeFromLeft (6);
-    hihatPasteButton.setBounds (hihatPatternBankRow.removeFromLeft (60));
-
-    area.removeFromTop (8);
-
-    auto hihatStepRow = area.removeFromTop (50);
-    layoutStepRow (hihatStepRow, hihatStepButtons, engine.hihatPattern().getActiveLength(), hihatViewPage);
-
+    layoutDrumsHead (area, hihatPlainRows[0], hihatCurveRows.back());
     area.removeFromTop (10);
 
     auto layoutCurveRow = [&] (CurveableParamRow& row)
@@ -2893,18 +2695,10 @@ int MainComponent::layoutHiHatSection (juce::Rectangle<int> area)
             area.removeFromTop (6);
         }
     };
-    for (auto& row : hihatCurveRows)
-        layoutCurveRow (row);
+    for (size_t i = 0; i + 1 < hihatCurveRows.size(); ++i)
+        layoutCurveRow (hihatCurveRows[i]);
 
     layoutLayerPanel (hihatLayerPanel, area);
-
-    for (auto& row : hihatPlainRows)
-    {
-        auto rowArea = area.removeFromTop (36);
-        row.label.setBounds (rowArea.removeFromLeft (90));
-        row.slider.setBounds (rowArea);
-        area.removeFromTop (8);
-    }
 
     return area.getY();
 }
@@ -3046,6 +2840,12 @@ void MainComponent::timerCallback()
         refreshStepColours();
     }
 
+    if (const auto sig = drumBoardSignature(); sig != lastDrumBoardSignature)
+    {
+        lastDrumBoardSignature = sig;
+        drumBoard.repaint();
+    }
+
     int songIndex = engine.isSongModeEngaged() ? engine.getCurrentSongSectionIndex() : -1;
     int songRepeats = engine.isSongModeEngaged() ? engine.getCurrentSongSectionRepeats() : -1;
     if (songIndex != songPlayheadIndex || songRepeats != songPlayheadRepeats)
@@ -3073,6 +2873,7 @@ void MainComponent::timerCallback()
 
 void MainComponent::refreshStepColours()
 {
+    drumBoard.repaint();
     for (auto& row : stepRows())
     {
         const auto& pattern = edit.currentSteps (row.voice);
@@ -3375,6 +3176,8 @@ void MainComponent::refreshDrumEngineBoxes()
 
 void MainComponent::refreshParamSlidersFromEngine()
 {
+    validateDrumFocus();
+    bindDrumRows();
     refreshDrumEngineBoxes();
     refreshAllOverrideControls();
     refreshLayerPanel (kickLayerPanel);
@@ -3391,7 +3194,7 @@ void MainComponent::refreshParamSlidersFromEngine()
         btn.setColour (juce::TextButton::textColourOffId, muted ? juce::Colours::white : juce::Colours::black);
     };
 
-    kickPlainRows[0].slider.setValue ((double) engine.mix[(size_t) RawDub::VoiceId::Kick].level.load(), juce::dontSendNotification);
+    kickPlainRows[0].slider.setValue ((double) engine.mix[(size_t) focusedDrum].level.load(), juce::dontSendNotification);
     refreshMuteButton (kickMuteButton, engine.mix[(size_t) RawDub::VoiceId::Kick].mute.load());
 
     bassPlainRows[0].slider.setValue ((double) engine.mix[(size_t) RawDub::VoiceId::Bass].level.load(), juce::dontSendNotification);
@@ -3404,9 +3207,9 @@ void MainComponent::refreshParamSlidersFromEngine()
     skankMajorButton.setToggleState (! isMinor, juce::dontSendNotification);
     skankMinorButton.setToggleState (isMinor, juce::dontSendNotification);
 
-    snarePlainRows[0].slider.setValue ((double) engine.mix[(size_t) RawDub::VoiceId::Snare].level.load(), juce::dontSendNotification);
+    snarePlainRows[0].slider.setValue ((double) engine.mix[(size_t) focusedDrum].level.load(), juce::dontSendNotification);
     refreshMuteButton (snareMuteButton, engine.mix[(size_t) RawDub::VoiceId::Snare].mute.load());
-    percPlainRows[0].slider.setValue ((double) engine.mix[(size_t) RawDub::VoiceId::Perc].level.load(), juce::dontSendNotification);
+    percPlainRows[0].slider.setValue ((double) engine.mix[(size_t) focusedDrum].level.load(), juce::dontSendNotification);
     refreshMuteButton (percMuteButton, engine.mix[(size_t) RawDub::VoiceId::Perc].mute.load());
     refreshLayerPanel (percLayerPanel);
     refreshPercModes();
@@ -3415,7 +3218,7 @@ void MainComponent::refreshParamSlidersFromEngine()
     refreshSampleRow (leadSampleRow);
     refreshLeadEngine();
 
-    hihatPlainRows[0].slider.setValue ((double) engine.mix[(size_t) RawDub::VoiceId::HiHat].level.load(), juce::dontSendNotification);
+    hihatPlainRows[0].slider.setValue ((double) engine.mix[(size_t) focusedDrum].level.load(), juce::dontSendNotification);
     refreshMuteButton (hihatMuteButton, engine.mix[(size_t) RawDub::VoiceId::HiHat].mute.load());
 
     delayTimeRow.slider.setValue ((double) engine.delay.timeMs.load(), juce::dontSendNotification);
@@ -3673,15 +3476,15 @@ void MainComponent::refreshLeadEngine()
 
 void MainComponent::refreshPercModes()
 {
-    refreshChoiceRow (percModeRow, engine.perc.modeSet.load());
+    refreshChoiceRow (percModeRow, fdv().perc.modeSet.load());
     refreshChoiceRow (percPresetRow, -1);
 }
 
 void MainComponent::refreshSnareEngine()
 {
-    bool modal = engine.snare.engine.load() == 1;
-    refreshChoiceRow (snareEngineRow, engine.snare.engine.load());
-    refreshChoiceRow (snareModeRow, engine.snare.modeSet.load());
+    bool modal = fdv().snare.engine.load() == 1;
+    refreshChoiceRow (snareEngineRow, fdv().snare.engine.load());
+    refreshChoiceRow (snareModeRow, fdv().snare.modeSet.load());
     refreshChoiceRow (snarePresetRow, -1);
     for (auto& row : snareModalRows)
         row.hidden = ! modal;
@@ -4001,7 +3804,7 @@ void MainComponent::refreshPatternSharingIndicators()
     // otherwise a Bass action could force Kick's indicator visible again
     // over whatever switchInstrumentTab had already hidden.
     auto kickRefs = engine.globalPatternsReferencingKick (engine.getCurrentKickPatternIndex());
-    bool kickShared = currentInstrumentTab == 0 && kickRefs.size() > 1;
+    bool kickShared = false;   // the DRUMS page has its own indicator (refreshDrumsPage)
     kickSharedLabel.setVisible (kickShared);
     kickMakeUniqueButton.setVisible (kickShared);
     if (kickShared)
@@ -4022,21 +3825,21 @@ void MainComponent::refreshPatternSharingIndicators()
         skankSharedLabel.setText (formatSharedWith (skankRefs), juce::dontSendNotification);
 
     auto snareRefs = engine.globalPatternsReferencingSnare (engine.getCurrentSnarePatternIndex());
-    bool snareShared = currentInstrumentTab == 3 && snareRefs.size() > 1;
+    bool snareShared = false;   // the DRUMS page has its own indicator (refreshDrumsPage)
     snareSharedLabel.setVisible (snareShared);
     snareMakeUniqueButton.setVisible (snareShared);
     if (snareShared)
         snareSharedLabel.setText (formatSharedWith (snareRefs), juce::dontSendNotification);
 
     auto hihatRefs = engine.globalPatternsReferencingHiHat (engine.getCurrentHiHatPatternIndex());
-    bool hihatShared = currentInstrumentTab == 4 && hihatRefs.size() > 1;
+    bool hihatShared = false;   // the DRUMS page has its own indicator (refreshDrumsPage)
     hihatSharedLabel.setVisible (hihatShared);
     hihatMakeUniqueButton.setVisible (hihatShared);
     if (hihatShared)
         hihatSharedLabel.setText (formatSharedWith (hihatRefs), juce::dontSendNotification);
 
     auto percRefs = engine.globalPatternsReferencingPerc (engine.getCurrentPercPatternIndex());
-    bool percShared = currentInstrumentTab == 7 && percRefs.size() > 1;
+    bool percShared = false;   // the DRUMS page has its own indicator (refreshDrumsPage)
     percSharedLabel.setVisible (percShared);
     percMakeUniqueButton.setVisible (percShared);
     if (percShared)
