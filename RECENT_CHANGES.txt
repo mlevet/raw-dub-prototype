@@ -3,6 +3,30 @@ Everything below is uncommitted work since the last commit
 (fa74f21, "64-step Bass phrases via a 4-page editor").
 =======================================================================
 
+S14 (2026-12-19) - SIXTEEN DRUM SLOTS, CAPACITY MEASUREMENTS (D1, D6)
+-----------------------------------------------------------------------
+Also in this stack: "S12 fix" (commit deff5e1). triggerDrum could start a note
+on the newly selected engine before renderDrum noticed the change and
+silenced every engine, losing the first hit after a switch (step at transport
+start, manual trigger, roll hit due on the first sample). AudioEngine::
+syncDrumEngine now runs before both, and the engine index is read once.
+VoiceId gains Drum4..Drum15 (values 7..18, numVoices 19, numLegacyVoices 7,
+numDrumSlots 16). Slots 4..15 start on Kick, Snare, HiHat, Perc, ... in turn.
+Every per-voice container (banks, publishers, mix, section overrides, pattern
+indices) holds 19; the compile-time voice switches became AudioEngine::
+visitVoice / forEachVoice. Audio: slots 4..15 render after the original seven
+and are summed only when their block is not exact silence, so a project that
+does not use them renders bit for bit as before. The longest-pattern rule for
+a section's automatic length ignores an empty extra slot. UI still shows the
+four existing drum tabs.
+Project file: a project whose slots 4..15 are untouched still writes the seven
+voices (existing files and demos unchanged); otherwise all 19, keys "drum4".."drum15"
+(also in sections' patterns/overrides). Loading a file with seven voices
+resets the extra slots (AudioEngine::resetDrumVoice).
+RawDubBaseline worst-case <demos>: memory, the heaviest engine, then Rockers96
+with 4 and with 16 slots on that engine, every step accented, x8, all sending
+to the delay, delay on.
+
 S13 (2026-12-19) - STEP DECAY SCALE AND ROLLS (D3)
 -----------------------------------------------------------------------
 StepPattern gains two per-step fields, shared by all seven voices: decayScale

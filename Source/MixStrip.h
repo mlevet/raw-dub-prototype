@@ -24,6 +24,7 @@ constexpr float defaultMixLevel (VoiceId v)
         case VoiceId::HiHat: return 0.7f;
         case VoiceId::Perc:  return 0.8f;
         case VoiceId::Lead:  return 0.7f;
+        default: break;
     }
     return 1.0f;
 }
