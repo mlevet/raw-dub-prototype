@@ -536,21 +536,23 @@ void AudioEngine::advanceStep()
     // playing, so a section with no explicit length behaves as it always did.
     // Every voice loops its own length from the section start (globalStep %
     // length) and all of them restart when the section does.
+    // The automatic cycle (no explicit section length) is the longest pattern among
+    // Bass, Skank and Lead (always) and the DRUM slots that hold a note. An empty drum
+    // pattern never sets it, whatever its length, and neither does mute: the cycle
+    // depends on the patterns only. An explicit section length is used as it is.
     auto sectionCycleLength = [this]
     {
-        int cycle = globalPatterns[(size_t) currentGlobalPatternSlot.load()].sectionLength.load();
-        if (cycle <= 0)
-            cycle = juce::jmax (playingSteps<VoiceId::Kick>().getActiveLength(),
-                                juce::jmax (playingSteps<VoiceId::Bass>().getActiveLength(),
-                                juce::jmax (playingSteps<VoiceId::Skank>().getActiveLength(),
-                                juce::jmax (playingSteps<VoiceId::Snare>().getActiveLength(),
-                                juce::jmax (playingSteps<VoiceId::HiHat>().getActiveLength(),
-                                juce::jmax (playingSteps<VoiceId::Perc>().getActiveLength(), playingSteps<VoiceId::Lead>().getActiveLength()))))));
-        // drum slots 4..15 count only once they hold a note, so an unused slot never sets the cycle
-        if (globalPatterns[(size_t) currentGlobalPatternSlot.load()].sectionLength.load() <= 0)
-            for (int v = numLegacyVoices; v < numVoices; ++v)
-                if (! playingStepsOf ((VoiceId) v).isEmpty())
-                    cycle = juce::jmax (cycle, playingStepsOf ((VoiceId) v).getActiveLength());
+        const int explicitLength = globalPatterns[(size_t) currentGlobalPatternSlot.load()].sectionLength.load();
+        if (explicitLength > 0)
+            return explicitLength;
+        int cycle = juce::jmax (playingSteps<VoiceId::Bass>().getActiveLength(),
+                                juce::jmax (playingSteps<VoiceId::Skank>().getActiveLength(), playingSteps<VoiceId::Lead>().getActiveLength()));
+        for (int slot = 0; slot < numDrumSlots; ++slot)
+        {
+            const auto& p = playingStepsOf (drumSlotVoice (slot));
+            if (! p.isEmpty())
+                cycle = juce::jmax (cycle, p.getActiveLength());
+        }
         return cycle;
     };
     int cycleLength = sectionCycleLength();

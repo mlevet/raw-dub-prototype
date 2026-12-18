@@ -3144,9 +3144,11 @@ static void testDrumLengthsC0 (const juce::File& file)
         expect ("a section repeated twice then another section, twice around: 0123 0123 0101 0123 0123 0101", ok);
     }
 
-    // 4. characterisation, so the DRUMS page does not guess: which EMPTY patterns stretch the cycle. A 7-step Kick shows the cycle:
-    //    its step is (g % cycle) % 7, so the first g where it differs from g % 7 is the cycle length.
-    auto cycleSeenByKick = [] (VoiceId longEmpty, int longLength)
+    // 4. the automatic cycle: Bass, Skank and Lead always count, a DRUM slot counts only when it holds a note, mute never matters,
+    //    an explicit section length is used as it is. A 7-step Kick shows the cycle: its step is (g % cycle) % 7, so the first g where
+    //    it differs from g % 7 is the cycle length (-1 = none within the run).
+    struct CycleCase { VoiceId voice; int length; bool hasNote; bool mute; int sectionLength; };
+    auto cycleSeenByKick = [] (CycleCase c)
     {
         AudioEngine e;
         e.prepare (44100.0, 64);
@@ -3154,25 +3156,59 @@ static void testDrumLengthsC0 (const juce::File& file)
         for (int v = 0; v < numVoices; ++v)
         { e.stepsAt ((VoiceId) v, 0).clearAll(); e.stepsAt ((VoiceId) v, 0).setActiveLength (16); }
         e.stepsAt (VoiceId::Kick, 0).setActiveLength (7);
-        e.stepsAt (longEmpty, 0).setActiveLength (longLength);
+        e.stepsAt (c.voice, 0).setActiveLength (c.length);
+        if (c.hasNote)
+            e.stepsAt (c.voice, 0).setOn (0, true);
+        if (c.mute)
+            e.mix[(size_t) c.voice].mute.store (true);
+        if (c.sectionLength > 0)
+            e.setSectionLength (0, c.sectionLength);
         e.publishAllPatterns();
         StepSeq seq;
         e.setStepObserver (recordSteps, &seq);
         e.play();
         juce::AudioBuffer<float> buf (2, 64);
         int guard = 0;
-        while (seq.steps[(size_t) VoiceId::Kick].size() < 200 && guard++ < 4000000)
+        while (seq.steps[(size_t) VoiceId::Kick].size() < 300 && guard++ < 4000000)
             e.renderNextBlock (buf, 64);
         for (size_t g = 0; g < seq.steps[(size_t) VoiceId::Kick].size(); ++g)
             if (seq.steps[(size_t) VoiceId::Kick][g] != (int) (g % 7))
                 return (int) g;
         return -1;
     };
+    // Bass, Skank and Lead are 16 steps here, so the baseline cycle is 16
+    expect ("nothing long: cycle 16", cycleSeenByKick ({ VoiceId::Drum9, 16, false, false, 0 }) == 16);
+    expect ("an EMPTY 64-step Snare (slot 1) does not stretch the cycle", cycleSeenByKick ({ VoiceId::Snare, 64, false, false, 0 }) == 16);
+    expect ("an EMPTY 64-step Kick/HiHat/Perc/slot 9 does not stretch it either",
+            cycleSeenByKick ({ VoiceId::HiHat, 64, false, false, 0 }) == 16 && cycleSeenByKick ({ VoiceId::Perc, 64, false, false, 0 }) == 16
+            && cycleSeenByKick ({ VoiceId::Drum9, 48, false, false, 0 }) == 16);
+    expect ("a 64-step Snare holding a note sets the cycle to 64", cycleSeenByKick ({ VoiceId::Snare, 64, true, false, 0 }) == 64);
+    expect ("so does a 48-step drum slot 9 holding a note (48)", cycleSeenByKick ({ VoiceId::Drum9, 48, true, false, 0 }) == 48);
+    expect ("muting a voice does not change the cycle: muted Snare with a note still 64, muted empty Snare still 16",
+            cycleSeenByKick ({ VoiceId::Snare, 64, true, true, 0 }) == 64 && cycleSeenByKick ({ VoiceId::Snare, 64, false, true, 0 }) == 16);
+    expect ("an explicit section length is used as it is, even with a longer drum pattern holding notes (32 stays 32)",
+            cycleSeenByKick ({ VoiceId::Drum9, 64, true, false, 32 }) == 32 && cycleSeenByKick ({ VoiceId::Snare, 64, true, false, 32 }) == 32);
     {
-        const int slot1 = cycleSeenByKick (VoiceId::Snare, 64), slot9 = cycleSeenByKick (VoiceId::Drum9, 48), none = cycleSeenByKick (VoiceId::Drum9, 16);
-        std::cout << "  characterisation: cycle with an EMPTY 64-step Snare (slot 1) = " << slot1 << ", with an EMPTY 48-step slot 9 = " << slot9 << ", nothing long = " << none << "\n";
-        expect ("an empty long pattern in slots 0-6 stretches the cycle (64) but one in slots 4-15 does not (16): current behaviour, the goldens depend on it",
-                slot1 == 64 && slot9 == 16 && none == 16);
+        // Bass keeps counting when empty (it is not a drum slot)
+        AudioEngine e;
+        e.prepare (44100.0, 64);
+        e.setTempoBpm (300.0);
+        for (int v = 0; v < numVoices; ++v)
+        { e.stepsAt ((VoiceId) v, 0).clearAll(); e.stepsAt ((VoiceId) v, 0).setActiveLength (16); }
+        e.stepsAt (VoiceId::Kick, 0).setActiveLength (7);
+        e.stepsAt (VoiceId::Bass, 0).setActiveLength (48);
+        e.publishAllPatterns();
+        StepSeq seq;
+        e.setStepObserver (recordSteps, &seq);
+        e.play();
+        juce::AudioBuffer<float> buf (2, 64);
+        int guard = 0;
+        while (seq.steps[(size_t) VoiceId::Kick].size() < 100 && guard++ < 4000000)
+            e.renderNextBlock (buf, 64);
+        int first = -1;
+        for (size_t g = 0; g < seq.steps[(size_t) VoiceId::Kick].size() && first < 0; ++g)
+            if (seq.steps[(size_t) VoiceId::Kick][g] != (int) (g % 7)) first = (int) g;
+        expect ("an empty 48-step Bass still sets the cycle (Bass, Skank and Lead always count)", first == 48);
     }
 
     // 5. lengths outside 1..64: the setter and the loader clamp them (0 and negative -> 1, past 64 -> 64), and such a project plays
