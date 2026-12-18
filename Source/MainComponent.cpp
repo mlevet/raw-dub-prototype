@@ -263,7 +263,7 @@ MainComponent::MainComponent()
     kickMuteButton.onClick = [this]
     {
         bool newMuted = ! engine.mix[(size_t) RawDub::VoiceId::Kick].mute.load();
-        engine.mix[(size_t) RawDub::VoiceId::Kick].mute.store (newMuted);
+        engine.setMuted (RawDub::VoiceId::Kick, newMuted);
         kickMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
         kickMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
     };
@@ -452,7 +452,7 @@ MainComponent::MainComponent()
     bassMuteButton.onClick = [this]
     {
         bool newMuted = ! engine.mix[(size_t) RawDub::VoiceId::Bass].mute.load();
-        engine.mix[(size_t) RawDub::VoiceId::Bass].mute.store (newMuted);
+        engine.setMuted (RawDub::VoiceId::Bass, newMuted);
         bassMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
         bassMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
     };
@@ -778,7 +778,7 @@ MainComponent::MainComponent()
     skankMuteButton.onClick = [this]
     {
         bool newMuted = ! engine.mix[(size_t) RawDub::VoiceId::Skank].mute.load();
-        engine.mix[(size_t) RawDub::VoiceId::Skank].mute.store (newMuted);
+        engine.setMuted (RawDub::VoiceId::Skank, newMuted);
         skankMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
         skankMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
     };
@@ -1050,7 +1050,7 @@ MainComponent::MainComponent()
     snareMuteButton.onClick = [this]
     {
         bool newMuted = ! engine.mix[(size_t) RawDub::VoiceId::Snare].mute.load();
-        engine.mix[(size_t) RawDub::VoiceId::Snare].mute.store (newMuted);
+        engine.setMuted (RawDub::VoiceId::Snare, newMuted);
         snareMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
         snareMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
     };
@@ -1213,7 +1213,7 @@ MainComponent::MainComponent()
     percMuteButton.onClick = [this]
     {
         bool newMuted = ! engine.mix[(size_t) RawDub::VoiceId::Perc].mute.load();
-        engine.mix[(size_t) RawDub::VoiceId::Perc].mute.store (newMuted);
+        engine.setMuted (RawDub::VoiceId::Perc, newMuted);
         percMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
         percMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
     };
@@ -1367,7 +1367,7 @@ MainComponent::MainComponent()
     leadMuteButton.onClick = [this]
     {
         bool newMuted = ! engine.mix[(size_t) RawDub::VoiceId::Lead].mute.load();
-        engine.mix[(size_t) RawDub::VoiceId::Lead].mute.store (newMuted);
+        engine.setMuted (RawDub::VoiceId::Lead, newMuted);
         leadMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
         leadMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
     };
@@ -1533,7 +1533,7 @@ MainComponent::MainComponent()
     hihatMuteButton.onClick = [this]
     {
         bool newMuted = ! engine.mix[(size_t) RawDub::VoiceId::HiHat].mute.load();
-        engine.mix[(size_t) RawDub::VoiceId::HiHat].mute.store (newMuted);
+        engine.setMuted (RawDub::VoiceId::HiHat, newMuted);
         hihatMuteButton.setColour (juce::TextButton::buttonColourId, newMuted ? juce::Colours::black : juce::Colours::white);
         hihatMuteButton.setColour (juce::TextButton::textColourOffId, newMuted ? juce::Colours::white : juce::Colours::black);
     };

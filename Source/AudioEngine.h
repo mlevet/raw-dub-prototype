@@ -11,6 +11,7 @@
 #include "ParamID.h"
 #include "PatternBank.h"
 #include "MixStrip.h"
+#include "LiveEventQueue.h"
 #include <tuple>
 #include "StepPattern.h"
 #include "SkankPatternSlot.h"
@@ -41,13 +42,21 @@ public:
     void stop();
     bool isPlaying() const { return playing.load(); }
 
-    void requestManualKickTrigger() { manualKickTriggerRequested.store (true); }
-    void requestManualBassTrigger() { manualBassTriggerRequested.store (true); }
-    void requestManualSkankTrigger() { manualSkankTriggerRequested.store (true); }
-    void requestManualSnareTrigger() { manualSnareTriggerRequested.store (true); }
-    void requestManualHiHatTrigger() { manualHiHatTriggerRequested.store (true); }
-    void requestManualPercTrigger() { manualPercTriggerRequested.store (true); }
-    void requestManualLeadTrigger() { manualLeadTriggerRequested.store (true); }
+    // Live performance events (D11 class 1). Called from the UI thread
+    // (the queue's single producer); applied by the audio thread at the
+    // event's sample offset. A refused event (queue full) is counted, never
+    // dropped silently: see getLiveEventOverflowCount().
+    bool requestTrigger (VoiceId v, int sampleOffset = 0) { return liveEvents.push ({ sampleOffset, v, LiveEventType::Trigger, 0.0f }); }
+    bool setMuted (VoiceId v, bool muted, int sampleOffset = 0) { return liveEvents.push ({ sampleOffset, v, LiveEventType::Mute, muted ? 1.0f : 0.0f }); }
+    std::uint32_t getLiveEventOverflowCount() const { return liveEvents.getOverflowCount(); }
+
+    void requestManualKickTrigger()  { requestTrigger (VoiceId::Kick); }
+    void requestManualBassTrigger()  { requestTrigger (VoiceId::Bass); }
+    void requestManualSkankTrigger() { requestTrigger (VoiceId::Skank); }
+    void requestManualSnareTrigger() { requestTrigger (VoiceId::Snare); }
+    void requestManualHiHatTrigger() { requestTrigger (VoiceId::HiHat); }
+    void requestManualPercTrigger()  { requestTrigger (VoiceId::Perc); }
+    void requestManualLeadTrigger()  { requestTrigger (VoiceId::Lead); }
 
     void setTempoBpm (double bpm);
     double getTempoBpm() const { return tempoBpm.load(); }
@@ -667,6 +676,7 @@ private:
     // - shared by both renderNextBlock call sites (the chunked "playing"
     // loop and the "stopped but letting a manual hit ring out" branch).
     void renderInstrumentsAndDelay (float* outL, float* outR, int numSamples);
+    void applyLiveEvent (const LiveEvent& e);
 
     std::atomic<int> currentGlobalPatternSlot { 0 }; // always valid, defaults to Pattern 1
 
@@ -674,13 +684,6 @@ private:
     std::atomic<double> tempoBpm { 120.0 };
     std::atomic<bool> playing { false };
     std::atomic<TransportCmd> pendingCommand { TransportCmd::None };
-    std::atomic<bool> manualKickTriggerRequested { false };
-    std::atomic<bool> manualBassTriggerRequested { false };
-    std::atomic<bool> manualSkankTriggerRequested { false };
-    std::atomic<bool> manualSnareTriggerRequested { false };
-    std::atomic<bool> manualHiHatTriggerRequested { false };
-    std::atomic<bool> manualPercTriggerRequested { false };
-    std::atomic<bool> manualLeadTriggerRequested { false };
 
     // audio-thread-only transport state (mutated exclusively while
     // processing pendingCommand inside renderNextBlock)
@@ -696,6 +699,12 @@ private:
     // renderNextBlock to whatever numSamples turns out to be, rather
     // than assumed from prepare()'s blockSize - JUCE doesn't guarantee
     // every callback matches the size it announced up front.
+    // Live events: producer = UI thread, consumer = audio thread. Each block
+    // drains the queue into liveBatch (audio-thread-only, preallocated) and
+    // applies the events at their sample offsets.
+    LiveEventQueue liveEvents;
+    std::array<LiveEvent, LiveEventQueue::capacity> liveBatch {};
+
     std::array<std::vector<float>, numVoices> voiceScratch;
     std::vector<float> sendScratch;                          // weighted sum of the voices' sends to return 0
     std::array<std::vector<float>, numReturns> returnScratch; // each return's mono output

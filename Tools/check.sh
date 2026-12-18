@@ -2,7 +2,7 @@
 # Tools/check.sh - the gate for every stage (IMPLEMENTATION_PLAN.md §2). Release build.
 #
 #   build -> RawDubTests -> contract regressions -> known failures (ceiling + per-ID list)
-#         -> golden renders -> block-size error vs baseline
+#         -> audio-thread allocation check (demos) -> golden renders -> block-size error vs baseline
 #
 # Goldens and block sizes run on the TRACKED demos only (git ls-files 'demos/*.json',
 # copied to a temporary directory), so untracked local demos in demos/ (for example
@@ -40,6 +40,7 @@ step "configure (Release)" cmake -S . -B "$ART" -DCMAKE_BUILD_TYPE=Release
 step "build" cmake --build "$ART" --target RawDubPrototype RawDubTests RawDubRegressions RawDubBaseline RawDubRender RawDubDemo -j8
 step "RawDubTests" "$T"
 step "RawDubRegressions (contract)" "$R"
+step "audio-thread allocations: zero while rendering the demos" "$R" realtime "$DEMOS"
 
 echo "== RawDubRegressions known-failures (identified one by one)"
 "$R" known-failures >"$LOG" 2>&1

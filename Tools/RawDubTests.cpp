@@ -893,6 +893,87 @@ void testMixStrips()
     }
 }
 
+// S5: live-event queue (D11 class 1).
+void testLiveEvents()
+{
+    std::cout << "\n== live events (manual triggers, mute)\n";
+    auto firstNonZero = [] (const std::vector<float>& v) { for (size_t i = 0; i < v.size(); ++i) if (v[i] != 0.0f) return (int) i; return -1; };
+
+    // Mute latency: a muted voice is silent from the very next block.
+    {
+        AudioEngine e;
+        e.prepare (44100.0, 512);
+        juce::AudioBuffer<float> buf (2, 512);
+        e.requestTrigger (VoiceId::Kick);
+        e.renderNextBlock (buf, 512);
+        expect ("kick audible in the block after the trigger", buf.getMagnitude (0, 512) > 0.01f);
+        e.renderNextBlock (buf, 512);
+        expect ("kick still ringing before mute", buf.getMagnitude (0, 512) > 0.01f);
+        e.setMuted (VoiceId::Kick, true);
+        e.renderNextBlock (buf, 512);
+        expect ("mute latency <= 1 block: the very next block is silent", buf.getMagnitude (0, 512) == 0.0f);
+        e.setMuted (VoiceId::Kick, false);
+        e.requestTrigger (VoiceId::Kick);
+        e.renderNextBlock (buf, 512);
+        expect ("unmute + trigger audible again", buf.getMagnitude (0, 512) > 0.01f);
+    }
+
+    // Overflow: capacity + 10 events pushed with no audio running in between.
+    {
+        AudioEngine e;
+        e.prepare (44100.0, 512);
+        int accepted = 0;
+        for (size_t i = 0; i < LiveEventQueue::capacity + 10; ++i)
+            accepted += e.setMuted (VoiceId::Snare, true) ? 1 : 0;
+        expect ("exactly capacity events accepted", accepted == (int) LiveEventQueue::capacity);
+        expect ("overflow counted: 10", e.getLiveEventOverflowCount() == 10);
+        // events refused after the queue filled never got in: unmute is refused too
+        expect ("a further event is refused and counted", ! e.setMuted (VoiceId::Snare, false) && e.getLiveEventOverflowCount() == 11);
+        juce::AudioBuffer<float> buf (2, 512);
+        e.renderNextBlock (buf, 512);
+        expect ("queued events applied, state intact: snare muted", e.mix[(size_t) VoiceId::Snare].mute.load());
+        expect ("other voices untouched", ! e.mix[(size_t) VoiceId::Kick].mute.load());
+        expect ("queue usable again after draining", e.setMuted (VoiceId::Snare, false));
+        e.renderNextBlock (buf, 512);
+        expect ("... and applied", ! e.mix[(size_t) VoiceId::Snare].mute.load());
+        expect ("counter unchanged by the drain", e.getLiveEventOverflowCount() == 11);
+    }
+
+    // Sample offset: a trigger at offset N sounds exactly N samples later
+    // than the same trigger at offset 0.
+    {
+        auto render = [] (int offset)
+        {
+            AudioEngine e;
+            e.prepare (44100.0, 512);
+            juce::AudioBuffer<float> buf (2, 512);
+            e.requestTrigger (VoiceId::Kick, offset);
+            e.renderNextBlock (buf, 512);
+            return std::vector<float> (buf.getReadPointer (0), buf.getReadPointer (0) + 512);
+        };
+        auto at0 = render (0), at100 = render (100), at300 = render (300);
+        int f0 = firstNonZero (at0), f100 = firstNonZero (at100), f300 = firstNonZero (at300);
+        expect ("trigger at offset 0 sounds in this block", f0 >= 0);
+        expect ("trigger at offset 100 lands 100 samples later", f100 == f0 + 100);
+        expect ("trigger at offset 300 lands 300 samples later", f300 == f0 + 300);
+        bool shifted = true;
+        for (int i = 0; i + 100 < 512 && shifted; ++i)
+            shifted = at100[(size_t) (i + 100)] == at0[(size_t) i];
+        expect ("offset 100 render is the offset 0 render shifted by 100, bit for bit", shifted);
+    }
+
+    // A late event inside a stopped/idle block does not disturb a later one's order.
+    {
+        AudioEngine e;
+        e.prepare (44100.0, 512);
+        juce::AudioBuffer<float> buf (2, 512);
+        e.setMuted (VoiceId::Kick, true, 400);
+        e.setMuted (VoiceId::Kick, false, 100);      // pushed second, due first
+        e.renderNextBlock (buf, 512);
+        expect ("events apply in offset order: final state muted", e.mix[(size_t) VoiceId::Kick].mute.load());
+    }
+}
+
 int main()
 {
     juce::TemporaryFile temp (".json");
@@ -910,6 +991,7 @@ int main()
     testVoiceBanks();
     testSectionsRoundTrip (temp.getFile());
     testMixStrips();
+    testLiveEvents();
 
     std::cout << (failures == 0 ? "\nall tests passed\n" : "\n" + std::to_string (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;
