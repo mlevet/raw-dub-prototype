@@ -43,7 +43,8 @@ public:
     PercSynth() : layers (ownedLayers) {}
     explicit PercSynth (DrumLayers& shared) : layers (shared) {}
     void prepare (double sampleRate);
-    void trigger (float levelGain = 1.0f, const PercVoicingOverrides& overrides = {});
+    // semitoneOffset: the step's pitch, applied to the struck modes (Tune). 0 = the voice exactly as it was.
+    void trigger (float levelGain = 1.0f, const PercVoicingOverrides& overrides = {}, int semitoneOffset = 0);
     void renderAdd (float* out, int numSamples, double vol = (double) defaultMixLevel (VoiceId::Perc));
     void resetToDefaults();
     void resetEngineToDefaults();   // everything but the voice-scope layers

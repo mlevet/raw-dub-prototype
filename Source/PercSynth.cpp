@@ -52,7 +52,7 @@ std::atomic<float>* PercSynth::getParam (PercParamID id)
     return nullptr;
 }
 
-void PercSynth::trigger (float levelGain, const PercVoicingOverrides& overrides)
+void PercSynth::trigger (float levelGain, const PercVoicingOverrides& overrides, int semitoneOffset)
 {
     auto pick = [] (float overrideValue, const std::atomic<float>& knob) { return overrideValue >= 0.0f ? overrideValue : knob.load(); };
 
@@ -72,7 +72,10 @@ void PercSynth::trigger (float levelGain, const PercVoicingOverrides& overrides)
     svfA2 = g * svfA1;
     svfA3 = g * svfA2;
 
-    modal.strike (modeSet.load(), juce::jlimit (20.0, sampleRate * 0.45, (double) pick (overrides.tuneHz, tuneHz)),
+    double tune = (double) pick (overrides.tuneHz, tuneHz);
+    if (semitoneOffset != 0)                       // exactly the old value at 0: no multiplication happens
+        tune *= std::pow (2.0, (double) semitoneOffset / 12.0);
+    modal.strike (modeSet.load(), juce::jlimit (20.0, sampleRate * 0.45, tune),
                   juce::jmax (0.002, (double) pick (overrides.ringMs, ringMs) / 1000.0), modalGain);
     crackBurst.strike (juce::jlimit (0.0, 1.0, (double) pick (overrides.crack, crack)));
 

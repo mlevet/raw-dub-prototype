@@ -482,7 +482,7 @@ void AudioEngine::triggerDrum (VoiceId v, float levelGain, int semitoneOffset, f
         case DrumEngine::Kick:  { auto ov = resolveKickVoicingOverrides (pattern, gp, fraction, v);  scaled (ov.decayMs, slot.kick.decayMs);  slot.kick.trigger (semitoneOffset, levelGain, ov); break; }
         case DrumEngine::Snare: { auto ov = resolveSnareVoicingOverrides (pattern, gp, fraction, v); scaled (ov.decayMs, slot.snare.decayMs); slot.snare.trigger (levelGain, ov); break; }
         case DrumEngine::HiHat: { auto ov = resolveHiHatVoicingOverrides (pattern, gp, fraction, v); scaled (ov.decayMs, slot.hihat.decayMs); slot.hihat.trigger (levelGain, ov); break; }
-        case DrumEngine::Perc:  { auto ov = resolvePercVoicingOverrides (pattern, gp, fraction, v);  scaled (ov.decayMs, slot.perc.decayMs);  slot.perc.trigger (levelGain, ov); break; }
+        case DrumEngine::Perc:  { auto ov = resolvePercVoicingOverrides (pattern, gp, fraction, v);  scaled (ov.decayMs, slot.perc.decayMs);  slot.perc.trigger (levelGain, ov, semitoneOffset); break; }
         case DrumEngine::Count: break;
     }
 }

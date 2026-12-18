@@ -3253,6 +3253,67 @@ static void testDrumLengthsC0 (const juce::File& file)
     }
 }
 
+
+// Phase C: per-step pitch for the Perc engine (agreed 2026-12-18). Offset 0 is the voice exactly as it was; Snare and Hi-Hat ignore the offset.
+static std::vector<float> renderOneDrumHit (VoiceId v, int semitones, double sr = 48000.0)
+{
+    AudioEngine e;
+    e.prepare (sr, 64);
+    e.setTempoBpm (120.0);
+    for (int i = 0; i < numVoices; ++i) { e.stepsAt ((VoiceId) i, 0).clearAll(); e.stepsAt ((VoiceId) i, 0).setActiveLength (16); }
+    e.stepsAt (v, 0).setOn (0, true);
+    e.stepsAt (v, 0).setSemitoneOffset (0, semitones);
+    e.publishAllPatterns();
+    e.play();
+    juce::AudioBuffer<float> buf (2, 64);
+    std::vector<float> y;
+    for (int n = 0; n < (int) (sr * 0.3); n += 64) { buf.clear(); e.renderNextBlock (buf, 64); for (int i = 0; i < 64; ++i) y.push_back (buf.getSample (0, i)); }
+    return y;
+}
+static double goertzel (const std::vector<float>& y, double f, double sr)
+{
+    const double w = 2.0 * 3.14159265358979 * f / sr; double re = 0, im = 0;
+    for (size_t i = 0; i < y.size(); ++i) { re += y[i] * std::cos (w * (double) i); im += y[i] * std::sin (w * (double) i); }
+    return std::sqrt (re * re + im * im);
+}
+static void testPercPitch()
+{
+    std::cout << "\n== Perc per-step pitch\n";
+    {
+        PercSynth a, b;
+        a.prepare (48000.0); b.prepare (48000.0);
+        a.trigger(); b.trigger (1.0f, {}, 0);
+        std::vector<float> ya (4800, 0.0f), yb (4800, 0.0f);
+        a.renderAdd (ya.data(), 4800); b.renderAdd (yb.data(), 4800);
+        expect ("offset 0 is bit-identical to the old call (default argument)", ya == yb);
+    }
+    {
+        const auto base = renderOneDrumHit (VoiceId::Perc, 0), up = renderOneDrumHit (VoiceId::Perc, 12), down = renderOneDrumHit (VoiceId::Perc, -12), same = renderOneDrumHit (VoiceId::Perc, 0);
+        expect ("two renders at offset 0 are identical", base == same);
+        expect ("+12 and -12 change the sound", up != base && down != base);
+        PercSynth probe; probe.prepare (48000.0);
+        const double f = probe.tuneHz.load();     // the default Block tune, the loudest mode
+        const double g0 = goertzel (base, f, 48000.0), g1 = goertzel (up, 2.0 * f, 48000.0), g2 = goertzel (down, 0.5 * f, 48000.0);
+        std::cout << "  Goertzel at the tune: base " << g0 << "; +12 at 2x " << g1 << "; -12 at x/2 " << g2 << "\n";
+        expect ("+12 moves the struck mode up an octave (energy at 2 x tune matches the base energy at tune, within 25%)", g1 > 0.75 * g0 && g1 < 1.25 * g0);
+        expect ("-12 moves it down an octave", g2 > 0.5 * g0 && g2 < 1.5 * g0);
+    }
+    expect ("Snare ignores a step's pitch (bit-identical at +7)", renderOneDrumHit (VoiceId::Snare, 7) == renderOneDrumHit (VoiceId::Snare, 0));
+    expect ("Hi-Hat ignores a step's pitch (bit-identical at -5)", renderOneDrumHit (VoiceId::HiHat, -5) == renderOneDrumHit (VoiceId::HiHat, 0));
+    expect ("the Kick still follows it (+7 differs)", renderOneDrumHit (VoiceId::Kick, 7) != renderOneDrumHit (VoiceId::Kick, 0));
+    expect ("a Perc voice in slot 9 (engine Perc) follows it too", [] {
+        auto run = [] (int semis) {
+            AudioEngine e; e.prepare (48000.0, 64); e.setTempoBpm (120.0);
+            for (int i = 0; i < numVoices; ++i) { e.stepsAt ((VoiceId) i, 0).clearAll(); e.stepsAt ((VoiceId) i, 0).setActiveLength (16); }
+            e.setDrumEngine (VoiceId::Drum9, DrumEngine::Perc);
+            e.stepsAt (VoiceId::Drum9, 0).setOn (0, true); e.stepsAt (VoiceId::Drum9, 0).setSemitoneOffset (0, semis);
+            e.publishAllPatterns(); e.play();
+            juce::AudioBuffer<float> buf (2, 64); std::vector<float> y;
+            for (int n = 0; n < 14400; n += 64) { buf.clear(); e.renderNextBlock (buf, 64); for (int i = 0; i < 64; ++i) y.push_back (buf.getSample (0, i)); }
+            return y; };
+        return run (12) != run (0) && run (0) == run (0); }());
+}
+
 // S14: 16 drum slots (D1).
 static void testSixteenDrumSlots (const juce::File& file)
 {
@@ -3393,6 +3454,7 @@ int main()
     testStepRolls (temp.getFile());
     testSixteenDrumSlots (temp.getFile());
     testDrumLengthsC0 (temp.getFile());
+    testPercPitch();
 
     std::cout << (failures == 0 ? "\nall tests passed\n" : "\n" + std::to_string (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;
