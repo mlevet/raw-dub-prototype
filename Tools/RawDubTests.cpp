@@ -401,6 +401,11 @@ void testParamInfo()
     checkParamTable ("kVoiceParams", kVoiceParams, (int) VoiceParamID::Count, {
     { (int) VoiceParamID::Send0, 0.0f, 1.0f },
     { (int) VoiceParamID::Send1, 0.0f, 1.0f },
+    { (int) VoiceParamID::SampleLevel, 0.0f, 1.0f },
+    { (int) VoiceParamID::SampleTune, -24.0f, 24.0f },
+    { (int) VoiceParamID::SynthLevel, 0.0f, 1.0f },
+    { (int) VoiceParamID::Bits, 4.0f, 16.0f },
+    { (int) VoiceParamID::Crush, 2000.0f, 48000.0f },
     }, ParamScope::voice);
     checkParamTable ("kDelayParams", kDelayParams, (int) DelayParamID::Count, {
     { (int) DelayParamID::Drive, 0.0f, 1.0f },
@@ -433,9 +438,7 @@ void testParamInfo()
     checkParamTable ("kKickParams", kKickParams, (int) KickParamID::Count, {
     { (int) KickParamID::Asym, 0.0f, 1.0f },
     { (int) KickParamID::Attack, 0.0f, 50.0f },
-    { (int) KickParamID::Bits, 4.0f, 16.0f },
     { (int) KickParamID::Click, 0.0f, 1.0f },
-    { (int) KickParamID::Crush, 2000.0f, 48000.0f },
     { (int) KickParamID::Cutoff, 40.0f, 10000.0f },
     { (int) KickParamID::Decay, 10.0f, 800.0f },
     { (int) KickParamID::Drive, 0.0f, 1.0f },
@@ -445,10 +448,7 @@ void testParamInfo()
     { (int) KickParamID::KnockTune, 100.0f, 800.0f },
     { (int) KickParamID::Punch, 5.0f, 120.0f },
     { (int) KickParamID::Resonance, 0.0f, 0.95f },
-    { (int) KickParamID::SampleLevel, 0.0f, 1.0f },
-    { (int) KickParamID::SampleTune, -24.0f, 24.0f },
     { (int) KickParamID::Sweep, 0.0f, 36.0f },
-    { (int) KickParamID::SynthLevel, 0.0f, 1.0f },
     { (int) KickParamID::Tune, 15.0f, 120.0f },
     });
     checkParamTable ("kSkankParams", kSkankParams, (int) SkankParamID::Count, {
@@ -461,43 +461,28 @@ void testParamInfo()
     { (int) SkankParamID::Tune, 200.0f, 800.0f },
     });
     checkParamTable ("kSnareParams", kSnareParams, (int) SnareParamID::Count, {
-    { (int) SnareParamID::Bits, 4.0f, 16.0f },
     { (int) SnareParamID::Crack, 0.0f, 1.0f },
-    { (int) SnareParamID::Crush, 2000.0f, 48000.0f },
     { (int) SnareParamID::Cutoff, 200.0f, 8000.0f },
     { (int) SnareParamID::Decay, 30.0f, 500.0f },
     { (int) SnareParamID::Drive, 0.0f, 1.0f },
     { (int) SnareParamID::NoiseMix, 0.0f, 1.0f },
     { (int) SnareParamID::Resonance, 0.0f, 0.95f },
     { (int) SnareParamID::Ring, 5.0f, 1500.0f },
-    { (int) SnareParamID::SampleLevel, 0.0f, 1.0f },
-    { (int) SnareParamID::SampleTune, -24.0f, 24.0f },
-    { (int) SnareParamID::SynthLevel, 0.0f, 1.0f },
     { (int) SnareParamID::Tune, 50.0f, 500.0f },
     });
     checkParamTable ("kHiHatParams", kHiHatParams, (int) HiHatParamID::Count, {
-    { (int) HiHatParamID::Bits, 4.0f, 16.0f },
-    { (int) HiHatParamID::Crush, 2000.0f, 48000.0f },
     { (int) HiHatParamID::Cutoff, 2000.0f, 14000.0f },
     { (int) HiHatParamID::Decay, 20.0f, 400.0f },
     { (int) HiHatParamID::Drive, 0.0f, 1.0f },
     { (int) HiHatParamID::Resonance, 0.0f, 0.95f },
-    { (int) HiHatParamID::SampleLevel, 0.0f, 1.0f },
-    { (int) HiHatParamID::SampleTune, -24.0f, 24.0f },
-    { (int) HiHatParamID::SynthLevel, 0.0f, 1.0f },
     });
     checkParamTable ("kPercParams", kPercParams, (int) PercParamID::Count, {
-    { (int) PercParamID::Bits, 4.0f, 16.0f },
     { (int) PercParamID::Crack, 0.0f, 1.0f },
-    { (int) PercParamID::Crush, 2000.0f, 48000.0f },
     { (int) PercParamID::Cutoff, 200.0f, 20000.0f },
     { (int) PercParamID::Decay, 5.0f, 500.0f },
     { (int) PercParamID::Drive, 0.0f, 1.0f },
     { (int) PercParamID::NoiseMix, 0.0f, 1.0f },
     { (int) PercParamID::Ring, 3.0f, 1500.0f },
-    { (int) PercParamID::SampleLevel, 0.0f, 1.0f },
-    { (int) PercParamID::SampleTune, -24.0f, 24.0f },
-    { (int) PercParamID::SynthLevel, 0.0f, 1.0f },
     { (int) PercParamID::Tune, 60.0f, 4000.0f },
     });
     checkParamTable ("kLeadParams", kLeadParams, (int) LeadParamID::Count, {
@@ -863,12 +848,12 @@ void testVoiceScopeSends (const juce::File& file)
     struct Legacy { VoiceId v; int sendFileId; int nextEngineMemoryId; int nextEngineFileId; };
     const Legacy legacy[] = {
         { VoiceId::Kick, 4, (int) KickParamID::Cutoff, 5 },    { VoiceId::Bass, 11, (int) BassParamID::Warmth, 12 },
-        { VoiceId::Skank, 3, (int) SkankParamID::SawMix, 4 },  { VoiceId::Snare, 6, (int) SnareParamID::SampleLevel, 7 },
-        { VoiceId::HiHat, 4, (int) HiHatParamID::SampleLevel, 5 }, { VoiceId::Perc, 7, (int) PercParamID::SampleLevel, 8 },
+        { VoiceId::Skank, 3, (int) SkankParamID::SawMix, 4 },  { VoiceId::Snare, 6, (int) SnareParamID::Ring, 7 },
+        { VoiceId::HiHat, 4, (int) HiHatParamID::Resonance, 5 }, { VoiceId::Perc, 7, (int) PercParamID::Ring, 8 },
         { VoiceId::Lead, 14, 14 /* nothing follows Lead's send */, 15 },
     };
-    expect ("renumbered ids: Kick Cutoff 4, Bass Warmth 11, Skank SawMix 3, Snare SampleLevel 6",
-            (int) KickParamID::Cutoff == 4 && (int) BassParamID::Warmth == 11 && (int) SkankParamID::SawMix == 3 && (int) SnareParamID::SampleLevel == 6);
+    expect ("renumbered ids: Kick Cutoff 4, Bass Warmth 11, Skank SawMix 3",
+            (int) KickParamID::Cutoff == 4 && (int) BassParamID::Warmth == 11 && (int) SkankParamID::SawMix == 3);
     expect ("voice ids sit above every engine id", voiceParamId (VoiceParamID::Send0) == maxParamsPerInstrument && isVoiceParamId (voiceParamId (VoiceParamID::Send1)));
 
     AudioEngine a;
@@ -2235,6 +2220,164 @@ static void testControlGrid()
     }
 }
 
+// S12: drum voice slots, preallocated engines, engine change (D2, D5, D6).
+static void testDrumEngineChange (const juce::File& file)
+{
+    std::cout << "\n== drum voice slots: engine change\n";
+    auto demo = juce::File (__FILE__).getParentDirectory().getParentDirectory().getChildFile ("demos/Roots76.json");
+    constexpr auto snareId = VoiceId::Snare;
+
+    {
+        AudioEngine e;
+        for (int i = 0; i < numDrumSlots; ++i)
+            expect ("slot " + juce::String (i) + " starts on its own engine", (int) e.getDrumEngine (drumSlotVoice (i)) == i);
+        expect ("kick/snare/hihat/perc are the original engines of their slots",
+                &e.kick == &e.drumSlot (VoiceId::Kick).kick && &e.snare == &e.drumSlot (VoiceId::Snare).snare
+                && &e.hihat == &e.drumSlot (VoiceId::HiHat).hihat && &e.perc == &e.drumSlot (VoiceId::Perc).perc);
+        expect ("the four engines of a slot share one sample layer",
+                &e.drumSlot (snareId).kick.layers == &e.drumSlot (snareId).perc.layers && &e.snare.layers == &e.drumSlot (snareId).layers);
+    }
+
+    AudioEngine e;
+    expect ("demo loads", ProjectIO::load (e, demo));
+    EditController c (e);
+
+    // content the engine change must keep, and content it must clear
+    auto& snareSteps = e.stepsAt (snareId, 0);
+    snareSteps.getOrCreateCurve ((int) SnareParamID::Decay, 0.7f);                        // engine scope: cleared
+    snareSteps.getOrCreateCurve ((int) SnareParamID::Ring, 0.3f);
+    e.stepsAt (snareId, 5).getOrCreateCurve ((int) SnareParamID::Tune, 0.2f);
+    snareSteps.getOrCreateCurve (voiceParamId (VoiceParamID::Send0), 0.4f).resetToValue (0.4f);               // voice scope: kept
+    snareSteps.getOrCreateCurve (voiceParamId (VoiceParamID::SampleLevel), 0.6f).resetToValue (0.6f);
+    auto& sec = e.globalPatterns[2].overrides[(size_t) snareId];
+    auto& engOv = AudioEngine::getOrCreateOverride (sec, (int) SnareParamID::Cutoff);
+    engOv.active.store (true); engOv.value.store (1234.0f);
+    auto& voiceOv = AudioEngine::getOrCreateOverride (sec, voiceParamId (VoiceParamID::Bits));
+    voiceOv.active.store (true); voiceOv.value.store (8.0f);
+    e.snare.tuneHz.store (222.0f);
+    e.snare.layers.sampleLevel.store (0.35f);
+    e.snare.layers.bits.store (12.0f);
+    e.mix[(size_t) snareId].level.store (0.55f);
+    e.mix[(size_t) snareId].sends[0].store (0.45f);
+    e.mix[(size_t) snareId].sends[1].store (0.12f);
+    snareSteps.setOn (3, true);
+    e.publishAllPatterns();
+
+    ProjectIO::save (e, file);
+    const auto before = file.loadFileAsString();
+
+    c.changeDrumEngine (snareId, DrumEngine::Perc);
+    expect ("the slot runs Perc", e.getDrumEngine (snareId) == DrumEngine::Perc);
+    expect ("the other slots are untouched", e.getDrumEngine (VoiceId::Kick) == DrumEngine::Kick && e.getDrumEngine (VoiceId::Perc) == DrumEngine::Perc);
+
+    bool engineCurvesGone = true, engineOverridesGone = true;
+    for (int slot = 0; slot < AudioEngine::bankSize; ++slot)
+        for (int id = 0; id < maxParamsPerInstrument; ++id)
+            engineCurvesGone = engineCurvesGone && e.stepsAt (snareId, slot).findCurve (id) == nullptr;
+    for (int section = 0; section < AudioEngine::globalPatternBankSize; ++section)
+        for (auto& ov : e.globalPatterns[(size_t) section].overrides[(size_t) snareId].engine)
+            engineOverridesGone = engineOverridesGone && ! ov.everTouched.load() && ! ov.active.load() && ! ov.hasCurve.load();
+    expect ("every engine-scope curve of all 16 patterns is cleared", engineCurvesGone);
+    expect ("every engine-scope override of all 16 sections is cleared", engineOverridesGone);
+
+    auto* sendCurve = e.stepsAt (snareId, 0).findCurve (voiceParamId (VoiceParamID::Send0));
+    auto* levelCurve = e.stepsAt (snareId, 0).findCurve (voiceParamId (VoiceParamID::SampleLevel));
+    expect ("voice-scope curves are unchanged", sendCurve != nullptr && std::abs (sendCurve->sample (0.5f) - 0.4f) < 1e-6f
+                                              && levelCurve != nullptr && std::abs (levelCurve->sample (0.5f) - 0.6f) < 1e-6f);
+    auto* bitsOv = AudioEngine::findOverride (e.globalPatterns[2].overrides[(size_t) snareId], voiceParamId (VoiceParamID::Bits));
+    expect ("voice-scope section overrides are unchanged", bitsOv != nullptr && bitsOv->value.load() == 8.0f);
+    expect ("the sample layer values are unchanged", e.snare.layers.sampleLevel.load() == 0.35f && e.drumSlot (snareId).layers.bits.load() == 12.0f);
+    expect ("steps are unchanged", e.stepsAt (snareId, 0).isOn (3));
+    expect ("the mix strip is unchanged", e.mix[(size_t) snareId].level.load() == 0.55f && e.mix[(size_t) snareId].sends[0].load() == 0.45f
+                                       && e.mix[(size_t) snareId].sends[1].load() == 0.12f);
+    expect ("the incoming engine is at its defaults", e.drumSlot (snareId).perc.tuneHz.load() == 1050.0f && e.drumSlot (snareId).perc.modeSet.load() == 3);
+    expect ("the audio side plays the cleared pattern too", e.playingSteps<VoiceId::Snare>().findCurve ((int) SnareParamID::Decay) == nullptr);
+
+    // saved as the new engine, loaded back the same
+    ProjectIO::save (e, file);
+    AudioEngine loaded;
+    expect ("a project with a switched slot loads", ProjectIO::load (loaded, file));
+    expect ("the slot's engine survives the file", loaded.getDrumEngine (snareId) == DrumEngine::Perc);
+    expect ("voice-scope values survive the file", loaded.snare.layers.sampleLevel.load() == 0.35f
+            && loaded.stepsAt (snareId, 0).findCurve (voiceParamId (VoiceParamID::SampleLevel)) != nullptr);
+    ProjectIO::save (loaded, file);
+    AudioEngine again;
+    ProjectIO::load (again, file);
+    ProjectIO::save (again, file);
+    expect ("save, load, save of a switched project is stable", file.loadFileAsString() == [&] { ProjectIO::save (loaded, file); return file.loadFileAsString(); }());
+
+    // undo restores the project byte for byte, redo reapplies it
+    ProjectIO::save (e, file);
+    const auto switched = file.loadFileAsString();
+    expect ("undo", c.undo());
+    ProjectIO::save (e, file);
+    expect ("undo restores the project byte-identically", file.loadFileAsString() == before);
+    expect ("undo brought the old engine's values back", e.snare.tuneHz.load() == 222.0f && e.getDrumEngine (snareId) == DrumEngine::Snare);
+    expect ("redo", c.redo());
+    ProjectIO::save (e, file);
+    expect ("redo reapplies the change byte-identically", file.loadFileAsString() == switched);
+    c.undo();
+
+    // switching away and back resets to the engine's defaults, it does not remember
+    e.snare.tuneHz.store (333.0f);
+    c.changeDrumEngine (snareId, DrumEngine::Perc);
+    c.changeDrumEngine (snareId, DrumEngine::Snare);
+    expect ("Snare -> Perc -> Snare: the Snare knobs are defaults again", e.snare.tuneHz.load() == 180.0f);
+    expect ("a change to the same engine is not a step", [&] { const int n = c.getNumUndoSteps(); c.changeDrumEngine (snareId, DrumEngine::Snare); return c.getNumUndoSteps() == n; }());
+}
+
+// A hit that starts in the same moment the slot's engine changes must sound:
+// the switch is handled before the new engine is triggered, never after.
+static void testHitAtEngineSwitch()
+{
+    std::cout << "\n== drum engine switch: a coinciding hit is not lost\n";
+    auto loudestOf = [] (AudioEngine& e, int blocks, int block)
+    {
+        juce::AudioBuffer<float> buf (2, block);
+        float peak = 0.0f;
+        for (int b = 0; b < blocks; ++b)
+        {
+            buf.clear();
+            e.renderNextBlock (buf, block);
+            peak = std::max (peak, buf.getMagnitude (0, block));
+        }
+        return peak;
+    };
+    for (int to = 0; to < numDrumEngines; ++to)
+    {
+        if ((DrumEngine) to == DrumEngine::Kick)
+            continue;
+        const juce::String name = " (Kick slot -> engine " + juce::String (to) + ")";
+        {   // sequenced: the first step triggers right as the transport starts
+            AudioEngine e;
+            e.prepare (48000.0, 256);
+            for (int v = 0; v < numVoices; ++v) e.stepsAt ((VoiceId) v, 0).clearAll();
+            e.stepsAt (VoiceId::Kick, 0).setOn (0, true);
+            e.publishAllPatterns();
+            e.setDrumEngine (VoiceId::Kick, (DrumEngine) to);
+            e.play();
+            expect ("sequenced hit on the step the engine changes is audible" + name, loudestOf (e, 8, 256) > 0.02f);
+        }
+        {   // manual: a trigger queued together with the switch
+            AudioEngine e;
+            e.prepare (48000.0, 256);
+            e.setDrumEngine (VoiceId::Kick, (DrumEngine) to);
+            e.requestManualKickTrigger();
+            expect ("manual trigger in the block after the engine changes is audible" + name, loudestOf (e, 8, 256) > 0.02f);
+        }
+        {   // the switch also happens while another hit rings: the old one is cut, the new one stays
+            AudioEngine e;
+            e.prepare (48000.0, 256);
+            e.requestManualKickTrigger();
+            loudestOf (e, 2, 256);
+            e.setDrumEngine (VoiceId::Kick, (DrumEngine) to);
+            e.requestManualKickTrigger();
+            loudestOf (e, 1, 256);   // the switch's own 128-sample cover decay is over after this block
+            expect ("trigger after a switch while the old engine rings is audible" + name, loudestOf (e, 8, 256) > 0.02f);
+        }
+    }
+}
+
 int main()
 {
     juce::TemporaryFile temp (".json");
@@ -2260,6 +2403,8 @@ int main()
     testProjectFormatV2 (temp.getFile());
     testSectionLength (temp.getFile());
     testControlGrid();
+    testDrumEngineChange (temp.getFile());
+    testHitAtEngineSwitch();
 
     std::cout << (failures == 0 ? "\nall tests passed\n" : "\n" + std::to_string (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;

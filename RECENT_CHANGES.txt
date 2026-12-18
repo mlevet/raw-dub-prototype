@@ -3,6 +3,34 @@ Everything below is uncommitted work since the last commit
 (fa74f21, "64-step Bass phrases via a 4-page editor").
 =======================================================================
 
+S12 (2026-12-19) - DRUM VOICE SLOTS, PREALLOCATED ENGINES, ENGINE CHANGE (D2/D5/D6)
+-----------------------------------------------------------------------
+New Source/DrumVoice.h: a drum slot owns one Kick, Snare, HiHat and Perc engine
+plus ONE DrumLayers (sample layer + Machine stage) that all four share
+(Kick/Snare/HiHat/PercSynth::layers is now a reference, bound by the slot).
+AudioEngine::drumSlots[4] (Kick, Snare, HiHat, Perc voices); engine.kick /
+snare / hihat / perc stay as references to each slot's own-named engine.
+DrumVoice::engine (atomic DrumEngine) is the engine that sounds. Triggers
+(steps, manual) and rendering dispatch on it (triggerDrum / renderDrum). When
+it changes, the audio thread silences all four engines and covers the cut with
+a 128-sample linear decay of the slot's last output sample: no click, the new
+engine starts clean. DECISION (confirmed): the sample layer is VOICE scope. The
+five layer params left the four engine enums/tables (Snare Ring/Crack moved
+down five ids) and joined VoiceParamID (SampleLevel, SampleTune, SynthLevel,
+Bits, Crush; voiceRow in kVoiceParams): own curve/override storage, and they
+survive an engine change. Parameter tables are engine-aware (engineParamTable);
+ProjectIO saves a drum voice's "drumEngine", the ACTIVE engine's params by
+name, and "voiceParams" (the layer); curves/overrides are keyed "voice.Bits"
+etc. Demos regenerated (key renames only; renders identical).
+EditController::changeDrumEngine(voice, engine): one undoable gesture. Kept:
+steps, mix strip, voice-scope values/curves/overrides. Reset: the new engine's
+knobs and switches (its own defaults) and every engine-scope curve (all 16
+patterns) and section override (all 16 sections) of that voice. The engine
+index flips last, after the cleared patterns are published. UI: an engine
+ComboBox in each drum tab's header. The sliders in a tab still edit the slot's
+ORIGINAL engine, so with another engine selected they are inert (the active
+engine's own controls have no UI yet).
+
 S11 (2026-12-18) - CONTROL GRID AND CONTINUOUS RATE (D5), NOT YET USED
 -----------------------------------------------------------------------
 New Source/ControlGrid.h: a grid of controlGridSize = 32 samples counted from

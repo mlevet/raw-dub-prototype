@@ -78,6 +78,7 @@ public:
     // speed: 1 = native pitch/length; lengthSeconds <= 0 = play to the end
     void start (const Sample* sample, double speed, float gain, double lengthSeconds);
     void stop() { if (sample != nullptr && fadeOutRemaining == 0) fadeOutRemaining = declickSamples; } // 2 ms fade, then silent
+    void kill() { sample = nullptr; fadeOutRemaining = 0; lastOut = 0.0; declickRemaining = 0; }   // at once (engine change: the caller covers the step)
     void renderAdd (double* out, int numSamples);
     bool isActive() const { return sample != nullptr; }
     // retune a playing sample (glide / vibrato on a pitched instrument)
@@ -175,6 +176,8 @@ struct DrumLayers
     void mixAndAdd (const double* synth, float* out, int numSamples, double volume);
     bool isRinging() const { return voice.isActive(); }
     void resetToDefaults();
+    // Audio thread: stops the sample voice and clears the Machine filter state (engine change)
+    void silence() { voice.kill(); machine.reset(); synthGain = 1.0; bitsSnapshot = 16.0; crushSnapshot = 48000.0; }
 
 private:
     SampleVoice voice;

@@ -12,7 +12,7 @@ void PercSynth::prepare (double newSampleRate)
     synthBuffer.assign (1024, 0.0);
 }
 
-void PercSynth::resetToDefaults()
+void PercSynth::resetEngineToDefaults()
 {
     tuneHz.store (1050.0f);
     ringMs.store (12.0f);
@@ -22,7 +22,18 @@ void PercSynth::resetToDefaults()
     drive.store (0.1f);
     cutoffHz.store (20000.0f);
     modeSet.store (3);
+}
+
+void PercSynth::resetToDefaults()
+{
+    resetEngineToDefaults();
     layers.resetToDefaults();
+}
+
+void PercSynth::silence()
+{
+    active = false;
+    layers.silence();
 }
 
 std::atomic<float>* PercSynth::getParam (PercParamID id)
@@ -36,11 +47,6 @@ std::atomic<float>* PercSynth::getParam (PercParamID id)
         case PercParamID::Decay:       return &decayMs;
         case PercParamID::Drive:       return &drive;
         case PercParamID::Cutoff:      return &cutoffHz;
-        case PercParamID::SampleLevel: return &layers.sampleLevel;
-        case PercParamID::SampleTune:  return &layers.sampleTune;
-        case PercParamID::SynthLevel:  return &layers.synthLevel;
-        case PercParamID::Bits:        return &layers.bits;
-        case PercParamID::Crush:       return &layers.crushHz;
         case PercParamID::Count:       break;
     }
     return nullptr;

@@ -445,8 +445,8 @@ MainComponent::MainComponent()
         }
 
         setupLayerPanel (kickLayerPanel, engine.kick.layers,
-                         { (int) KickParamID::SampleLevel, (int) KickParamID::SampleTune, (int) KickParamID::SynthLevel,
-                           (int) KickParamID::Bits, (int) KickParamID::Crush },
+                         { RawDub::voiceParamId (RawDub::VoiceParamID::SampleLevel), RawDub::voiceParamId (RawDub::VoiceParamID::SampleTune), RawDub::voiceParamId (RawDub::VoiceParamID::SynthLevel),
+                           RawDub::voiceParamId (RawDub::VoiceParamID::Bits), RawDub::voiceParamId (RawDub::VoiceParamID::Crush) },
                          0, kickPattern, kickOverrides);
 
         // Volume - continuously-read mixing control, plain row, see
@@ -1213,8 +1213,8 @@ MainComponent::MainComponent()
             refreshSnareEngine();
         });
         setupLayerPanel (snareLayerPanel, engine.snare.layers,
-                         { (int) SnareParamID::SampleLevel, (int) SnareParamID::SampleTune, (int) SnareParamID::SynthLevel,
-                           (int) SnareParamID::Bits, (int) SnareParamID::Crush },
+                         { RawDub::voiceParamId (RawDub::VoiceParamID::SampleLevel), RawDub::voiceParamId (RawDub::VoiceParamID::SampleTune), RawDub::voiceParamId (RawDub::VoiceParamID::SynthLevel),
+                           RawDub::voiceParamId (RawDub::VoiceParamID::Bits), RawDub::voiceParamId (RawDub::VoiceParamID::Crush) },
                          3, snarePattern, snareOverrides);
 
         // Volume - continuously-read mixing control, plain row, see
@@ -1383,8 +1383,8 @@ MainComponent::MainComponent()
         });
 
         setupLayerPanel (percLayerPanel, engine.perc.layers,
-                         { (int) PercParamID::SampleLevel, (int) PercParamID::SampleTune, (int) PercParamID::SynthLevel,
-                           (int) PercParamID::Bits, (int) PercParamID::Crush },
+                         { RawDub::voiceParamId (RawDub::VoiceParamID::SampleLevel), RawDub::voiceParamId (RawDub::VoiceParamID::SampleTune), RawDub::voiceParamId (RawDub::VoiceParamID::SynthLevel),
+                           RawDub::voiceParamId (RawDub::VoiceParamID::Bits), RawDub::voiceParamId (RawDub::VoiceParamID::Crush) },
                          7, percPattern, percOverrides);
 
         auto& row = percPlainRows[0];
@@ -1681,8 +1681,8 @@ MainComponent::MainComponent()
         setupCurveableParam (hihatCurveRows[3], "Drive",     engine.hihat.drive,     0.0,    1.0,     0.01, (int) HiHatParamID::Drive,     4, hihatPattern, hihatOverrides);
         setupCurveableParam (hihatCurveRows[4], "Delay Send", engine.mix[(size_t) RawDub::VoiceId::HiHat].sends[0], 0.0,   1.0,     0.01, RawDub::voiceParamId (RawDub::VoiceParamID::Send0), 4, hihatPattern, hihatOverrides);
         setupLayerPanel (hihatLayerPanel, engine.hihat.layers,
-                         { (int) HiHatParamID::SampleLevel, (int) HiHatParamID::SampleTune, (int) HiHatParamID::SynthLevel,
-                           (int) HiHatParamID::Bits, (int) HiHatParamID::Crush },
+                         { RawDub::voiceParamId (RawDub::VoiceParamID::SampleLevel), RawDub::voiceParamId (RawDub::VoiceParamID::SampleTune), RawDub::voiceParamId (RawDub::VoiceParamID::SynthLevel),
+                           RawDub::voiceParamId (RawDub::VoiceParamID::Bits), RawDub::voiceParamId (RawDub::VoiceParamID::Crush) },
                          4, hihatPattern, hihatOverrides);
 
         // Volume - continuously-read mixing control, plain row, see
@@ -1855,10 +1855,12 @@ MainComponent::MainComponent()
     }
 
     // --- component groups for the instrument tabs (see switchInstrumentTab) ---
+    setupDrumEngineBoxes();
     kickComponents = { &kickTriggerButton, &kickClearButton, &kickMuteButton, &kickTitleLabel, &kickLengthLabel, &kickPatternBankLabel,
                         &kickSharedLabel, &kickMakeUniqueButton, &kickCopyButton, &kickPasteButton, &kickPresetLabel };
     for (auto& label : kickSectionLabels) kickComponents.push_back (&label);
     for (auto& button : kickPresetButtons) kickComponents.push_back (button.get());
+    kickComponents.push_back (&drumEngineBoxes[0]);
     addLayerPanelComponents (kickLayerPanel, kickComponents);
     for (auto& btn : kickStepButtons) kickComponents.push_back (&btn);
     for (auto& row : kickCurveRows)
@@ -1937,6 +1939,7 @@ MainComponent::MainComponent()
         snareComponents.push_back (&row.curveEditor);
     }
     for (auto& row : snarePlainRows) { snareComponents.push_back (&row.label); snareComponents.push_back (&row.slider); }
+    snareComponents.push_back (&drumEngineBoxes[1]);
     addLayerPanelComponents (snareLayerPanel, snareComponents);
     for (auto* choice : { &snareEngineRow, &snareModeRow, &snarePresetRow })
         addChoiceRowComponents (*choice, snareComponents);
@@ -1960,6 +1963,7 @@ MainComponent::MainComponent()
         percComponents.push_back (&row.curveEditor);
     }
     for (auto& row : percPlainRows) { percComponents.push_back (&row.label); percComponents.push_back (&row.slider); }
+    percComponents.push_back (&drumEngineBoxes[3]);
     addLayerPanelComponents (percLayerPanel, percComponents);
     addChoiceRowComponents (percModeRow, percComponents);
     addChoiceRowComponents (percPresetRow, percComponents);
@@ -1994,6 +1998,7 @@ MainComponent::MainComponent()
         hihatComponents.push_back (&row.curveEditor);
     }
     for (auto& row : hihatPlainRows) { hihatComponents.push_back (&row.label); hihatComponents.push_back (&row.slider); }
+    hihatComponents.push_back (&drumEngineBoxes[2]);
     addLayerPanelComponents (hihatLayerPanel, hihatComponents);
     for (auto& btn : hihatLengthButtons) hihatComponents.push_back (&btn);
     for (auto& btn : hihatPageButtons) hihatComponents.push_back (&btn);
@@ -2264,6 +2269,7 @@ void MainComponent::resized()
 int MainComponent::layoutKickSection (juce::Rectangle<int> area)
 {
     auto kickHeader = area.removeFromTop (28);
+    drumEngineBoxes[0].setBounds (kickHeader.removeFromRight (150));
     kickTitleLabel.setBounds (kickHeader.removeFromLeft (200));
     kickTriggerButton.setBounds (kickHeader.removeFromLeft (90));
     kickHeader.removeFromLeft (6);
@@ -2766,6 +2772,7 @@ int MainComponent::layoutLeadSection (juce::Rectangle<int> area)
 int MainComponent::layoutPercSection (juce::Rectangle<int> area)
 {
     auto percHeader = area.removeFromTop (28);
+    drumEngineBoxes[3].setBounds (percHeader.removeFromRight (150));
     percTitleLabel.setBounds (percHeader.removeFromLeft (200));
     percTriggerButton.setBounds (percHeader.removeFromLeft (90));
     percHeader.removeFromLeft (6);
@@ -2838,6 +2845,7 @@ int MainComponent::layoutPercSection (juce::Rectangle<int> area)
 int MainComponent::layoutSnareSection (juce::Rectangle<int> area)
 {
     auto snareHeader = area.removeFromTop (28);
+    drumEngineBoxes[1].setBounds (snareHeader.removeFromRight (150));
     snareTitleLabel.setBounds (snareHeader.removeFromLeft (200));
     snareTriggerButton.setBounds (snareHeader.removeFromLeft (90));
     snareHeader.removeFromLeft (6);
@@ -2938,6 +2946,7 @@ int MainComponent::layoutSnareSection (juce::Rectangle<int> area)
 int MainComponent::layoutHiHatSection (juce::Rectangle<int> area)
 {
     auto hihatHeader = area.removeFromTop (28);
+    drumEngineBoxes[2].setBounds (hihatHeader.removeFromRight (150));
     hihatTitleLabel.setBounds (hihatHeader.removeFromLeft (200));
     hihatTriggerButton.setBounds (hihatHeader.removeFromLeft (90));
     hihatHeader.removeFromLeft (6);
@@ -3420,8 +3429,33 @@ void MainComponent::updatePlayButtonText()
 // allCurveableRows) - only the plain (non-curveable) rows and the
 // handful of non-slider controls (AM mode/ratio, chord quality, delay
 // bypass) need touching individually here.
+void MainComponent::setupDrumEngineBoxes()
+{
+    static const char* const names[RawDub::numDrumEngines] = { "Kick engine", "Snare engine", "Hi-Hat engine", "Perc engine" };
+    for (int slot = 0; slot < RawDub::numDrumSlots; ++slot)
+    {
+        auto& box = drumEngineBoxes[(size_t) slot];
+        for (int e = 0; e < RawDub::numDrumEngines; ++e)
+            box.addItem (names[e], e + 1);
+        box.setSelectedId ((int) engine.getDrumEngine (RawDub::drumSlotVoice (slot)) + 1, juce::dontSendNotification);
+        box.onChange = [this, slot]
+        {
+            edit.changeDrumEngine (RawDub::drumSlotVoice (slot), (RawDub::DrumEngine) (drumEngineBoxes[(size_t) slot].getSelectedId() - 1));
+            refreshParamSlidersFromEngine();
+        };
+        pageContent.addAndMakeVisible (box);
+    }
+}
+
+void MainComponent::refreshDrumEngineBoxes()
+{
+    for (int slot = 0; slot < RawDub::numDrumSlots; ++slot)
+        drumEngineBoxes[(size_t) slot].setSelectedId ((int) engine.getDrumEngine (RawDub::drumSlotVoice (slot)) + 1, juce::dontSendNotification);
+}
+
 void MainComponent::refreshParamSlidersFromEngine()
 {
+    refreshDrumEngineBoxes();
     refreshAllOverrideControls();
     refreshLayerPanel (kickLayerPanel);
     refreshLayerPanel (snareLayerPanel);

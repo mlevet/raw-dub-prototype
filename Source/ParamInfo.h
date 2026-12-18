@@ -1,5 +1,6 @@
 #pragma once
 #include "ParamID.h"
+#include "VoiceId.h"
 #include <array>
 
 namespace RawDub
@@ -95,11 +96,6 @@ inline constexpr std::array<ParamInfo, (size_t) KickParamID::Count> kKickParams 
     row ("KnockDecay",  5.0f,    100.0f),
     row ("Click",       0.0f,    1.0f),
     row ("Asym",        0.0f,    1.0f),
-    row ("SampleLevel", 0.0f,    1.0f),
-    row ("SampleTune",  -24.0f,  24.0f),
-    row ("SynthLevel",  0.0f,    1.0f),
-    row ("Bits",        4.0f,    16.0f),
-    row ("Crush",       2000.0f, 48000.0f),
 }};
 
 inline constexpr std::array<ParamInfo, (size_t) SkankParamID::Count> kSkankParams {{
@@ -119,11 +115,6 @@ inline constexpr std::array<ParamInfo, (size_t) SnareParamID::Count> kSnareParam
     row ("Resonance",   0.0f,    0.95f),
     row ("Decay",       30.0f,   500.0f),
     row ("Drive",       0.0f,    1.0f),
-    row ("SampleLevel", 0.0f,    1.0f),
-    row ("SampleTune",  -24.0f,  24.0f),
-    row ("SynthLevel",  0.0f,    1.0f),
-    row ("Bits",        4.0f,    16.0f),
-    row ("Crush",       2000.0f, 48000.0f),
     row ("Ring",        5.0f,    1500.0f),
     row ("Crack",       0.0f,    1.0f),
 }};
@@ -133,11 +124,6 @@ inline constexpr std::array<ParamInfo, (size_t) HiHatParamID::Count> kHiHatParam
     row ("Resonance",   0.0f,    0.95f),
     row ("Decay",       20.0f,   400.0f),
     row ("Drive",       0.0f,    1.0f),
-    row ("SampleLevel", 0.0f,    1.0f),
-    row ("SampleTune",  -24.0f,  24.0f),
-    row ("SynthLevel",  0.0f,    1.0f),
-    row ("Bits",        4.0f,    16.0f),
-    row ("Crush",       2000.0f, 48000.0f),
 }};
 
 inline constexpr std::array<ParamInfo, (size_t) PercParamID::Count> kPercParams {{
@@ -148,11 +134,6 @@ inline constexpr std::array<ParamInfo, (size_t) PercParamID::Count> kPercParams 
     row ("Decay",       5.0f,    500.0f),
     row ("Drive",       0.0f,    1.0f),
     row ("Cutoff",      200.0f,  20000.0f),
-    row ("SampleLevel", 0.0f,    1.0f),
-    row ("SampleTune",  -24.0f,  24.0f),
-    row ("SynthLevel",  0.0f,    1.0f),
-    row ("Bits",        4.0f,    16.0f),
-    row ("Crush",       2000.0f, 48000.0f),
 }};
 
 inline constexpr std::array<ParamInfo, (size_t) LeadParamID::Count> kLeadParams {{
@@ -175,7 +156,44 @@ inline constexpr std::array<ParamInfo, (size_t) LeadParamID::Count> kLeadParams 
 inline constexpr std::array<ParamInfo, (size_t) VoiceParamID::Count> kVoiceParams {{
     voiceRow ("Send0", 0.0f, 1.0f),   // delay send (return 0)
     voiceRow ("Send1", 0.0f, 1.0f),   // reserved send (return 1, inert)
+    voiceRow ("SampleLevel", 0.0f,    1.0f),
+    voiceRow ("SampleTune",  -24.0f,  24.0f),
+    voiceRow ("SynthLevel",  0.0f,    1.0f),
+    voiceRow ("Bits",        4.0f,    16.0f),
+    voiceRow ("Crush",       2000.0f, 48000.0f),
 }};
+
+// The engine-scope table of a voice. A drum voice's table is its ACTIVE drum
+// engine's; voice -1 is the delay. The sample layer is not in these tables
+// (voice scope, kVoiceParams).
+struct ParamTable { const ParamInfo* rows; int count; };
+template <size_t N>
+constexpr ParamTable tableOf (const std::array<ParamInfo, N>& a) { return { a.data(), (int) N }; }
+inline ParamTable drumEngineTable (DrumEngine e)
+{
+    switch (e)
+    {
+        case DrumEngine::Kick:  return tableOf (kKickParams);
+        case DrumEngine::Snare: return tableOf (kSnareParams);
+        case DrumEngine::HiHat: return tableOf (kHiHatParams);
+        case DrumEngine::Perc:  return tableOf (kPercParams);
+        case DrumEngine::Count: break;
+    }
+    return { nullptr, 0 };
+}
+inline ParamTable engineParamTable (int voice, DrumEngine drumEngine)
+{
+    if (voice < 0)
+        return tableOf (kDelayParams);
+    switch ((VoiceId) voice)
+    {
+        case VoiceId::Bass:  return tableOf (kBassParams);
+        case VoiceId::Skank: return tableOf (kSkankParams);
+        case VoiceId::Lead:  return tableOf (kLeadParams);
+        default: break;
+    }
+    return drumEngineTable (drumEngine);
+}
 
 // Lookup by id. Plain array index - safe on the audio thread.
 constexpr const ParamInfo& info (DelayParamID id) { return kDelayParams[(size_t) id]; }

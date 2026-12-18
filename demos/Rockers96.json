@@ -231,7 +231,10 @@
         "KnockTune": 250.0,
         "KnockDecay": 25.0,
         "Click": 0.070000000298023,
-        "Asym": 0.119999997317791,
+        "Asym": 0.119999997317791
+      },
+      "drumEngine": 0,
+      "voiceParams": {
         "SampleLevel": 0.800000011920929,
         "SampleTune": 0.0,
         "SynthLevel": 1.0,
@@ -11326,13 +11329,16 @@
         "Resonance": 0.589999973773956,
         "Decay": 295.0,
         "Drive": 0.129999995231628,
+        "Ring": 46.0,
+        "Crack": 0.259999990463257
+      },
+      "drumEngine": 1,
+      "voiceParams": {
         "SampleLevel": 0.800000011920929,
         "SampleTune": 0.0,
         "SynthLevel": 1.0,
         "Bits": 16.0,
-        "Crush": 48000.0,
-        "Ring": 46.0,
-        "Crack": 0.259999990463257
+        "Crush": 48000.0
       },
       "settings": {
         "modeSet": 0
@@ -14714,7 +14720,10 @@
         "Cutoff": 6000.0,
         "Resonance": 0.100000001490116,
         "Decay": 60.0,
-        "Drive": 0.100000001490116,
+        "Drive": 0.100000001490116
+      },
+      "drumEngine": 2,
+      "voiceParams": {
         "SampleLevel": 0.800000011920929,
         "SampleTune": 0.0,
         "SynthLevel": 1.0,
@@ -18067,7 +18076,10 @@
         "NoiseMix": 0.050000000745058,
         "Decay": 30.0,
         "Drive": 0.100000001490116,
-        "Cutoff": 20000.0,
+        "Cutoff": 20000.0
+      },
+      "drumEngine": 3,
+      "voiceParams": {
         "SampleLevel": 0.800000011920929,
         "SampleTune": 0.0,
         "SynthLevel": 1.0,

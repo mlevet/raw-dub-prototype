@@ -25,56 +25,30 @@ const char* voiceKey (int voice)
     return keys[voice];
 }
 
-struct Table { const ParamInfo* rows; int count; };
+using Table = ParamTable;
 
-template <size_t N>
-Table tableOf (const std::array<ParamInfo, N>& a) { return { a.data(), (int) N }; }
-
-Table engineTable (int voice)
-{
-    switch (voice)
-    {
-        case noVoice:             return tableOf (kDelayParams);
-        case (int) VoiceId::Kick:  return tableOf (kKickParams);
-        case (int) VoiceId::Bass:  return tableOf (kBassParams);
-        case (int) VoiceId::Skank: return tableOf (kSkankParams);
-        case (int) VoiceId::Snare: return tableOf (kSnareParams);
-        case (int) VoiceId::HiHat: return tableOf (kHiHatParams);
-        case (int) VoiceId::Perc:  return tableOf (kPercParams);
-        case (int) VoiceId::Lead:  return tableOf (kLeadParams);
-    }
-    return { nullptr, 0 };
-}
-
+// the engine-scope table of `voice` as it is now (a drum slot's active engine)
+Table engineTable (int voice, DrumEngine drumEngine) { return engineParamTable (voice, drumEngine); }
 Table voiceScopeTable() { return tableOf (kVoiceParams); }
 
-std::atomic<float>* engineParam (AudioEngine& e, VoiceId v, int id)
-{
-    switch (v)
-    {
-        case VoiceId::Kick:  return e.kick.getParam ((KickParamID) id);
-        case VoiceId::Bass:  return e.bass.getParam ((BassParamID) id);
-        case VoiceId::Skank: return e.skank.getParam ((SkankParamID) id);
-        case VoiceId::Snare: return e.snare.getParam ((SnareParamID) id);
-        case VoiceId::HiHat: return e.hihat.getParam ((HiHatParamID) id);
-        case VoiceId::Perc:  return e.perc.getParam ((PercParamID) id);
-        case VoiceId::Lead:  return e.lead.getParam ((LeadParamID) id);
-    }
-    return nullptr;
-}
+std::atomic<float>* engineParam (AudioEngine& e, VoiceId v, int id) { return e.baseParamOf (v, id); }
 
-// the engine selector (Classic/Analog/...), or nullptr for voices without one
+// the engine selector (Classic/Analog/...) of what the voice runs now, or nullptr
 std::atomic<int>* engineSelector (AudioEngine& e, VoiceId v, int& maxValue)
 {
+    maxValue = 0;
     switch (v)
     {
         case VoiceId::Bass:  maxValue = (int) BassEngine::Count - 1;  return &e.bass.engine;
         case VoiceId::Skank: maxValue = (int) SkankEngine::Count - 1; return &e.skank.engine;
-        case VoiceId::Snare: maxValue = 1;                            return &e.snare.engine;
         case VoiceId::Lead:  maxValue = (int) LeadEngine::Count - 1;  return &e.lead.engine;
         default: break;
     }
-    maxValue = 0;
+    if (isDrumVoice (v) && e.getDrumEngine (v) == DrumEngine::Snare)
+    {
+        maxValue = 1;
+        return &e.drumSlot (v).snare.engine;
+    }
     return nullptr;
 }
 
@@ -96,27 +70,25 @@ std::vector<Setting> settingsOf (AudioEngine& e, VoiceId v)
     auto choice = [&] (const char* name, std::atomic<int>& a, int maxValue) { Setting s { name }; s.i = &a; s.maxInt = maxValue; out.push_back (s); };
     switch (v)
     {
-        case VoiceId::Bass:  flag ("useAM", e.bass.useAMMode); number ("amRatio", e.bass.amRatio); flag ("legato", e.bass.legato); break;
-        case VoiceId::Skank: flag ("minor", e.skank.minorChord); flag ("openVoicing", e.skank.openVoicing); break;
-        case VoiceId::Snare: choice ("modeSet", e.snare.modeSet, numModeSets - 1); break;
-        case VoiceId::Perc:  choice ("modeSet", e.perc.modeSet, numModeSets - 1); break;
-        case VoiceId::Lead:  flag ("legato", e.lead.legato); break;
+        case VoiceId::Bass:  flag ("useAM", e.bass.useAMMode); number ("amRatio", e.bass.amRatio); flag ("legato", e.bass.legato); return out;
+        case VoiceId::Skank: flag ("minor", e.skank.minorChord); flag ("openVoicing", e.skank.openVoicing); return out;
+        case VoiceId::Lead:  flag ("legato", e.lead.legato); return out;
         default: break;
+    }
+    if (isDrumVoice (v))
+    {
+        auto& slot = e.drumSlot (v);
+        if (e.getDrumEngine (v) == DrumEngine::Snare)
+            choice ("modeSet", slot.snare.modeSet, numModeSets - 1);
+        else if (e.getDrumEngine (v) == DrumEngine::Perc)
+            choice ("modeSet", slot.perc.modeSet, numModeSets - 1);
     }
     return out;
 }
 
 DrumLayers* layersOf (AudioEngine& e, VoiceId v)
 {
-    switch (v)
-    {
-        case VoiceId::Kick:  return &e.kick.layers;
-        case VoiceId::Snare: return &e.snare.layers;
-        case VoiceId::HiHat: return &e.hihat.layers;
-        case VoiceId::Perc:  return &e.perc.layers;
-        default: break;
-    }
-    return nullptr;
+    return isDrumVoice (v) ? &e.drumSlot (v).layers : nullptr;
 }
 
 SampleSlot* sampleSlotOf (AudioEngine& e, VoiceId v)
@@ -137,10 +109,10 @@ juce::String scopedKey (const char* scope, const char* name) { return juce::Stri
 // "engine.Tune" / "voice.Send0" -> in-memory param id (engine ids as is,
 // voice-scope ids through voiceParamId), or -1 for anything that is not a real
 // parameter of this voice. Keys come from the file: untrusted.
-int resolveKey (int voice, const juce::String& key)
+int resolveKey (int voice, DrumEngine de, const juce::String& key)
 {
     if (key.startsWith ("engine."))
-        return findByName (engineTable (voice), key.fromFirstOccurrenceOf (".", false, false));
+        return findByName (engineTable (voice, de), key.fromFirstOccurrenceOf (".", false, false));
     if (voice != noVoice && key.startsWith ("voice."))
     {
         int id = findByName (voiceScopeTable(), key.fromFirstOccurrenceOf (".", false, false));
@@ -152,7 +124,7 @@ int resolveKey (int voice, const juce::String& key)
 juce::var curveToVar (const PointCurve& curve);
 void curveFromVar (const juce::var& v, PointCurve& curve);
 
-juce::var patternToVar (const StepPattern& pattern, int voice)
+juce::var patternToVar (const StepPattern& pattern, int voice, DrumEngine de = DrumEngine::Kick)
 {
     juce::Array<juce::var> onArr, levelArr, offsetArr;
     for (int i = 0; i < StepPattern::maxLength; ++i)
@@ -170,7 +142,7 @@ juce::var patternToVar (const StepPattern& pattern, int voice)
 
     // sparse: only parameters someone requested a curve for
     auto* curvesObj = new juce::DynamicObject();
-    auto table = engineTable (voice);
+    auto table = engineTable (voice, de);
     for (int id = 0; id < table.count; ++id)
         if (pattern.getCurveSlots()[(size_t) id].active.load())
             curvesObj->setProperty (scopedKey ("engine", table.rows[id].name), curveToVar (pattern.getCurveSlots()[(size_t) id].curve));
@@ -183,7 +155,7 @@ juce::var patternToVar (const StepPattern& pattern, int voice)
     return juce::var (obj);
 }
 
-void patternFromVar (const juce::var& v, StepPattern& pattern, int voice)
+void patternFromVar (const juce::var& v, StepPattern& pattern, int voice, DrumEngine de = DrumEngine::Kick)
 {
     pattern.clearAll();   // steps, levels, offsets and every curve: a load never keeps the previous project's
     if (! v.isObject())
@@ -207,7 +179,7 @@ void patternFromVar (const juce::var& v, StepPattern& pattern, int voice)
     if (auto* curvesObj = v.getProperty ("curves", juce::var()).getDynamicObject())
         for (const auto& prop : curvesObj->getProperties())
         {
-            int paramId = resolveKey (voice, prop.name.toString());
+            int paramId = resolveKey (voice, de, prop.name.toString());
             if (paramId < 0)
                 continue;
             curveFromVar (prop.value, pattern.getOrCreateCurve (paramId, 0.5f));
@@ -274,7 +246,7 @@ juce::File sampleRefFile (const juce::var& obj, const juce::File& projectFile)
 
 // Section overrides, sparse: only slots someone touched (everTouched), so a
 // toggled-off-but-configured override still round-trips.
-juce::var overrideMapToVar (const AudioEngine::OverrideSlots& slots, int voice)
+juce::var overrideMapToVar (const AudioEngine::OverrideSlots& slots, int voice, DrumEngine de = DrumEngine::Kick)
 {
     auto* obj = new juce::DynamicObject();
     auto write = [&] (const AudioEngine::ParamOverride& ov, const juce::String& key)
@@ -288,7 +260,7 @@ juce::var overrideMapToVar (const AudioEngine::OverrideSlots& slots, int voice)
         entry->setProperty ("curve", curveToVar (ov.curve));
         obj->setProperty (key, juce::var (entry));
     };
-    auto table = engineTable (voice);
+    auto table = engineTable (voice, de);
     for (int id = 0; id < table.count; ++id)
         write (slots.engine[(size_t) id], scopedKey ("engine", table.rows[id].name));
     if (voice != noVoice)
@@ -297,7 +269,7 @@ juce::var overrideMapToVar (const AudioEngine::OverrideSlots& slots, int voice)
     return juce::var (obj);
 }
 
-void overrideMapFromVar (const juce::var& v, AudioEngine::OverrideSlots& slots, int voice)
+void overrideMapFromVar (const juce::var& v, AudioEngine::OverrideSlots& slots, int voice, DrumEngine de = DrumEngine::Kick)
 {
     AudioEngine::clearOverrides (slots);
     auto* obj = v.getDynamicObject();
@@ -305,7 +277,7 @@ void overrideMapFromVar (const juce::var& v, AudioEngine::OverrideSlots& slots, 
         return;
     for (const auto& prop : obj->getProperties())
     {
-        int paramId = resolveKey (voice, prop.name.toString());
+        int paramId = resolveKey (voice, de, prop.name.toString());
         if (paramId < 0)
             continue;
         auto& ov = slots[(size_t) paramId];
@@ -329,11 +301,21 @@ juce::var voiceToVar (AudioEngine& engine, VoiceId v, const juce::File& projectF
     obj->setProperty ("engine", selector != nullptr ? selector->load() : 0);
 
     auto* params = new juce::DynamicObject();
-    auto table = engineTable ((int) v);
+    auto table = engineTable ((int) v, engine.getDrumEngine (v));
     for (int id = 0; id < table.count; ++id)
         if (auto* p = engineParam (engine, v, id))
             params->setProperty (table.rows[id].name, (double) p->load());
     obj->setProperty ("params", juce::var (params));
+
+    // the voice-scope values that are not sends: a drum slot's sample layer, whatever engine it runs
+    if (isDrumVoice (v))
+    {
+        obj->setProperty ("drumEngine", (int) engine.getDrumEngine (v));
+        auto* voiceParams = new juce::DynamicObject();
+        for (int id = (int) VoiceParamID::SampleLevel; id < numVoiceParams; ++id)
+            voiceParams->setProperty (voiceScopeTable().rows[id].name, (double) engine.voiceParamOf (v, (VoiceParamID) id)->load());
+        obj->setProperty ("voiceParams", juce::var (voiceParams));
+    }
 
     auto* settings = new juce::DynamicObject();
     for (const auto& s : settingsOf (engine, v))
@@ -366,7 +348,7 @@ juce::var voiceToVar (AudioEngine& engine, VoiceId v, const juce::File& projectF
         for (auto& slot : bank)
         {
             auto* s = new juce::DynamicObject();
-            s->setProperty ("pattern", patternToVar (stepsOf (slot), (int) v));
+            s->setProperty ("pattern", patternToVar (stepsOf (slot), (int) v, engine.getDrumEngine (v)));
             if constexpr (std::is_same_v<std::decay_t<decltype (slot)>, SkankPatternSlot>)
             {
                 juce::Array<juce::var> chordArr;
@@ -384,15 +366,31 @@ juce::var voiceToVar (AudioEngine& engine, VoiceId v, const juce::File& projectF
 
 void voiceFromVar (AudioEngine& engine, VoiceId v, const juce::var& obj, const juce::File& projectFile)
 {
+    if (isDrumVoice (v))
+    {
+        // the engines that are not saved start from their defaults, so a load never keeps what a previous project left in them
+        engine.drumSlot (v).resetAllToDefaults();
+        engine.setDrumEngine (v, (DrumEngine) juce::jlimit (0, numDrumEngines - 1, (int) obj.getProperty ("drumEngine", (int) originalDrumEngine (v))));
+    }
     int maxEngine = 0;
     if (auto* selector = engineSelector (engine, v, maxEngine))
         selector->store (juce::jlimit (0, maxEngine, (int) obj.getProperty ("engine", selector->load())));
 
     auto params = obj.getProperty ("params", juce::var());
-    auto table = engineTable ((int) v);
+    auto table = engineTable ((int) v, engine.getDrumEngine (v));
     for (int id = 0; id < table.count; ++id)
         if (auto* p = engineParam (engine, v, id))
             p->store ((float) (double) params.getProperty (table.rows[id].name, (double) p->load()));
+
+    if (isDrumVoice (v))
+    {
+        auto voiceParams = obj.getProperty ("voiceParams", juce::var());
+        for (int id = (int) VoiceParamID::SampleLevel; id < numVoiceParams; ++id)
+        {
+            auto* cell = engine.voiceParamOf (v, (VoiceParamID) id);
+            cell->store ((float) (double) voiceParams.getProperty (voiceScopeTable().rows[id].name, (double) cell->load()));
+        }
+    }
 
     auto settings = obj.getProperty ("settings", juce::var());
     for (const auto& s : settingsOf (engine, v))
@@ -434,7 +432,7 @@ void voiceFromVar (AudioEngine& engine, VoiceId v, const juce::var& obj, const j
         for (auto& slot : bank)
         {
             auto slotVar = bankArr != nullptr && i < bankArr->size() ? (*bankArr)[i] : juce::var();
-            patternFromVar (slotVar.getProperty ("pattern", juce::var()), stepsOf (slot), (int) v);
+            patternFromVar (slotVar.getProperty ("pattern", juce::var()), stepsOf (slot), (int) v, engine.getDrumEngine (v));
             if constexpr (std::is_same_v<std::decay_t<decltype (slot)>, SkankPatternSlot>)
             {
                 auto* chordArr = slotVar.getProperty ("chordIsMinor", juce::var()).getArray();
@@ -524,7 +522,7 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
         for (int v = 0; v < numVoices; ++v)
         {
             patterns->setProperty (voiceKey (v), gp.patternIndex[(size_t) v]);
-            overrides->setProperty (voiceKey (v), overrideMapToVar (gp.overrides[(size_t) v], v));
+            overrides->setProperty (voiceKey (v), overrideMapToVar (gp.overrides[(size_t) v], v, engine.getDrumEngine ((VoiceId) v)));
         }
         obj->setProperty ("patterns", juce::var (patterns));
         obj->setProperty ("overrides", juce::var (overrides));
@@ -595,7 +593,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file, juce::String*
         for (int v = 0; v < numVoices; ++v)
         {
             gp.patternIndex[(size_t) v] = juce::jlimit (0, AudioEngine::bankSize - 1, (int) patterns.getProperty (voiceKey (v), 0));
-            overrideMapFromVar (overrides.getProperty (voiceKey (v), juce::var()), gp.overrides[(size_t) v], v);
+            overrideMapFromVar (overrides.getProperty (voiceKey (v), juce::var()), gp.overrides[(size_t) v], v, engine.getDrumEngine ((VoiceId) v));
         }
         overrideMapFromVar (slotVar.getProperty ("delayOverrides", juce::var()), gp.delayOverrides, noVoice);
     }

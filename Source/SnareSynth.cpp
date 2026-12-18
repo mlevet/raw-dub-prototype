@@ -12,7 +12,7 @@ void SnareSynth::prepare (double newSampleRate)
     crackBurst.prepare (sampleRate);
 }
 
-void SnareSynth::resetToDefaults()
+void SnareSynth::resetEngineToDefaults()
 {
     tuneHz.store (180.0f);
     noiseMix.store (0.6f);
@@ -24,7 +24,20 @@ void SnareSynth::resetToDefaults()
     modeSet.store (0);
     ringMs.store (150.0f);
     crack.store (0.3f);
+}
+
+void SnareSynth::resetToDefaults()
+{
+    resetEngineToDefaults();
     layers.resetToDefaults();
+}
+
+void SnareSynth::silence()
+{
+    active = false;
+    declickActive = false;
+    lastOutputSample = 0.0;
+    layers.silence();
 }
 
 std::atomic<float>* SnareSynth::getParam (SnareParamID id)
@@ -39,11 +52,6 @@ std::atomic<float>* SnareSynth::getParam (SnareParamID id)
         case SnareParamID::Drive: return &drive;
         case SnareParamID::Ring: return &ringMs;
         case SnareParamID::Crack: return &crack;
-        case SnareParamID::SampleLevel: return &layers.sampleLevel;
-        case SnareParamID::SampleTune:  return &layers.sampleTune;
-        case SnareParamID::SynthLevel:  return &layers.synthLevel;
-        case SnareParamID::Bits:        return &layers.bits;
-        case SnareParamID::Crush:       return &layers.crushHz;
         case SnareParamID::Count:       break;
     }
     return nullptr;
