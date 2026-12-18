@@ -3468,7 +3468,8 @@ void MainComponent::wireRollGestures()
 void MainComponent::setupDrumEngineBoxes()
 {
     static const char* const names[RawDub::numDrumEngines] = { "Kick engine", "Snare engine", "Hi-Hat engine", "Perc engine" };
-    for (int slot = 0; slot < RawDub::numDrumSlots; ++slot)
+    // the UI still has the four drum tabs; slots 4-15 have no controls until the DRUMS page
+    for (int slot = 0; slot < (int) drumEngineBoxes.size(); ++slot)
     {
         auto& box = drumEngineBoxes[(size_t) slot];
         for (int e = 0; e < RawDub::numDrumEngines; ++e)
@@ -3485,7 +3486,7 @@ void MainComponent::setupDrumEngineBoxes()
 
 void MainComponent::refreshDrumEngineBoxes()
 {
-    for (int slot = 0; slot < RawDub::numDrumSlots; ++slot)
+    for (int slot = 0; slot < (int) drumEngineBoxes.size(); ++slot)
         drumEngineBoxes[(size_t) slot].setSelectedId ((int) engine.getDrumEngine (RawDub::drumSlotVoice (slot)) + 1, juce::dontSendNotification);
 }
 
