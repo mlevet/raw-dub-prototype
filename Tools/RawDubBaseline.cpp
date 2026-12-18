@@ -3,7 +3,7 @@
 //
 //   RawDubBaseline render <demosDir> [out.txt]   render, print, optionally write a baseline
 //   RawDubBaseline check  <demosDir> <baseline>  render again and compare
-//   RawDubBaseline timing <demosDir>             per-callback render time
+//   RawDubBaseline timing <demosDir> [lanes]           per-callback render time
 //   RawDubBaseline blocks <demosDir> [baseline]  block-size invariance (64/256/1024 vs 512): max and RMS
 //                                                sample error; with a baseline, fails if an error grew
 //   RawDubBaseline blocks-record <demosDir> <out> write the block-size error baseline
@@ -352,11 +352,11 @@ int blocks (const juce::File& dir, const juce::File* baselineFile, const juce::F
     return failures == 0 ? 0 : 1;
 }
 
-int timing (const juce::File& dir)
+int timing (const juce::File& dir, int lanes)
 {
     auto file = dir.getChildFile ("Rockers96.json");
     const double sr = 48000.0;
-    std::cout << "callback timing, " << file.getFileName() << " @ 48000 Hz, 30 s, offline on "
+    std::cout << "callback timing, " << file.getFileName() << " @ 48000 Hz, 30 s" << (lanes > 0 ? ", " + juce::String (lanes) + " continuous lanes" : juce::String()) << ", offline on "
               << juce::SystemStats::getOperatingSystemName() << " (" << juce::SystemStats::getCpuModel() << ")\n";
     for (int frames : { 64, 256, 1024 })
     {
@@ -366,6 +366,9 @@ int timing (const juce::File& dir)
             std::cerr << "cannot load " << file.getFullPathName() << "\n";
             return 1;
         }
+        // D5 control grid load: continuous lanes on the first voices' first params
+        for (int l = 0; l < lanes; ++l)
+            engine.addContinuousParam ((VoiceId) (l % numVoices), 0);
         juce::AudioBuffer<float> buffer (2, frames);
         std::vector<double> us;
         const int blocks = (int) (30.0 * sr / frames);
@@ -399,7 +402,7 @@ int main (int argc, char** argv)
 {
     if (argc < 3)
     {
-        std::cerr << "usage: RawDubBaseline render <demosDir> [out.txt] | check <demosDir> <baseline.txt> | timing <demosDir> | blocks <demosDir> [baseline.txt] | blocks-record <demosDir> <out.txt>\n";
+        std::cerr << "usage: RawDubBaseline render <demosDir> [out.txt] | check <demosDir> <baseline.txt> | timing <demosDir> [lanes] | blocks <demosDir> [baseline.txt] | blocks-record <demosDir> <out.txt>\n";
         return 2;
     }
     juce::String mode (argv[1]);
@@ -434,7 +437,7 @@ int main (int argc, char** argv)
     if (mode == "check" && argc > 3)
         return check (dir, juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]));
     if (mode == "timing")
-        return timing (dir);
+        return timing (dir, argc > 3 ? juce::String (argv[3]).getIntValue() : 0);
     if (mode == "blocks")
     {
         if (argc > 3)

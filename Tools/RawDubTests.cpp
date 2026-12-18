@@ -2156,6 +2156,85 @@ static void testSectionLength (const juce::File& file)
     }
 }
 
+// S11: control grid and the continuous rate (D5). No shipped parameter is
+// continuous; the test registers one lane by hand.
+namespace
+{
+struct LaneLog { std::vector<float> values; std::int64_t next = 0; bool contiguous = true; };
+void recordLane (void* ctx, int, std::int64_t first, const float* v, int n)
+{
+    auto& log = *static_cast<LaneLog*> (ctx);
+    log.contiguous = log.contiguous && first == log.next && n >= 1 && n <= controlGridSize;
+    log.next = first + n;
+    log.values.insert (log.values.end(), v, v + n);
+}
+
+std::vector<float> renderLane (int block, int total, int tempoRamp, juce::AudioBuffer<float>& buf)
+{
+    AudioEngine e;
+    e.prepare (48000.0, 2048);
+    e.setTempoBpm (120.0);                       // 6000 samples per step at 48 kHz, exact
+    e.bank<VoiceId::Kick>()[0].setActiveLength (16);
+    e.bank<VoiceId::Kick>()[0].setOn (0, true);
+    auto& curve = e.bank<VoiceId::Kick>()[0].getOrCreateCurve ((int) KickParamID::Tune, 0.0f);
+    curve.setPointValue (curve.getPointCount() - 1, 1.0f);   // a ramp across the pattern
+    e.publishAllPatterns();
+    e.addContinuousParam (VoiceId::Kick, (int) KickParamID::Tune);
+    LaneLog log;
+    e.setLaneObserver (recordLane, &log);
+    e.play();
+    juce::ignoreUnused (tempoRamp);
+    while ((int) log.values.size() < total)
+        e.renderNextBlock (buf, block);
+    expect ("block " + juce::String (block) + ": chunks are contiguous and at most one grid period", log.contiguous);
+    log.values.resize ((size_t) total);
+    return log.values;
+}
+}
+
+static void testControlGrid()
+{
+    std::cout << "\n== control grid and continuous rate (D5)\n";
+    juce::AudioBuffer<float> buf (2, 2048);
+
+    expect ("no shipped parameter is continuous", [&]
+    {
+        auto none = [] (const auto& table) { for (const auto& row : table) if (row.rate == ParamRate::continuous) return false; return true; };
+        return none (kDelayParams) && none (kBassParams) && none (kKickParams) && none (kSkankParams) && none (kSnareParams)
+            && none (kHiHatParams) && none (kPercParams) && none (kLeadParams) && none (kVoiceParams);
+    }());
+
+    {
+        AudioEngine e;
+        expect ("a lane for an id that is not a parameter is refused", ! e.addContinuousParam (VoiceId::Kick, 999));
+        for (int i = 0; i < maxContinuousLanes; ++i)
+            e.addContinuousParam (VoiceId::Kick, (int) KickParamID::Tune);
+        expect ("the lane table is bounded", ! e.addContinuousParam (VoiceId::Kick, (int) KickParamID::Tune) && e.getContinuousLaneCount() == maxContinuousLanes);
+    }
+
+    constexpr int total = 20000;   // 3+ steps of 6000 samples, so step boundaries are crossed
+    auto reference = renderLane (1, total, 0, buf);
+    bool varies = false, bounded = true, smooth = true;
+    for (int i = 0; i < total; ++i)
+    {
+        bounded = bounded && reference[(size_t) i] >= kKickParams[(size_t) KickParamID::Tune].min - 1e-3f
+                          && reference[(size_t) i] <= kKickParams[(size_t) KickParamID::Tune].max + 1e-3f;
+        if (i > 0)
+        {
+            varies = varies || reference[(size_t) i] != reference[0];
+            smooth = smooth && std::abs (reference[(size_t) i] - reference[(size_t) i - 1]) < 0.05f && reference[(size_t) i] >= reference[(size_t) i - 1];
+        }
+    }
+    expect ("the ramp curve gives a rising, bounded, per-sample smooth sequence", varies && bounded && smooth);
+    expectNear ("the ramp starts at the range minimum", reference[0], kKickParams[(size_t) KickParamID::Tune].min, 1e-3);
+
+    for (int block : { 32, 64, 511, 2048 })
+    {
+        auto other = renderLane (block, total, 0, buf);
+        expect ("value sequence at block size " + juce::String (block) + " is identical to block size 1", other == reference);
+    }
+}
+
 int main()
 {
     juce::TemporaryFile temp (".json");
@@ -2180,6 +2259,7 @@ int main()
     testPatternPublication (temp.getFile());
     testProjectFormatV2 (temp.getFile());
     testSectionLength (temp.getFile());
+    testControlGrid();
 
     std::cout << (failures == 0 ? "\nall tests passed\n" : "\n" + std::to_string (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;

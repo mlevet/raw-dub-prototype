@@ -340,8 +340,77 @@ void AudioEngine::switchToSongSection (int index)
     loadAllPlayingFromModel();
 }
 
+namespace
+{
+const ParamInfo* paramInfoOf (VoiceId v, int id)
+{
+    auto at = [id] (const auto& table) -> const ParamInfo* { return id >= 0 && id < (int) table.size() ? &table[(size_t) id] : nullptr; };
+    switch (v)
+    {
+        case VoiceId::Kick:  return at (kKickParams);
+        case VoiceId::Bass:  return at (kBassParams);
+        case VoiceId::Skank: return at (kSkankParams);
+        case VoiceId::Snare: return at (kSnareParams);
+        case VoiceId::HiHat: return at (kHiHatParams);
+        case VoiceId::Perc:  return at (kPercParams);
+        case VoiceId::Lead:  return at (kLeadParams);
+    }
+    return nullptr;
+}
+}
+
+std::atomic<float>* AudioEngine::baseParamOf (VoiceId v, int id)
+{
+    switch (v)
+    {
+        case VoiceId::Kick:  return kick.getParam ((KickParamID) id);
+        case VoiceId::Bass:  return bass.getParam ((BassParamID) id);
+        case VoiceId::Skank: return skank.getParam ((SkankParamID) id);
+        case VoiceId::Snare: return snare.getParam ((SnareParamID) id);
+        case VoiceId::HiHat: return hihat.getParam ((HiHatParamID) id);
+        case VoiceId::Perc:  return perc.getParam ((PercParamID) id);
+        case VoiceId::Lead:  return lead.getParam ((LeadParamID) id);
+    }
+    return nullptr;
+}
+
+bool AudioEngine::addContinuousParam (VoiceId v, int paramId)
+{
+    const int n = laneCount.load();
+    if (n >= maxContinuousLanes || paramInfoOf (v, paramId) == nullptr || baseParamOf (v, paramId) == nullptr)
+        return false;
+    lanes[(size_t) n] = ContinuousLane {};
+    lanes[(size_t) n].voice = v;
+    lanes[(size_t) n].paramId = paramId;
+    laneCount.store (n + 1);
+    return true;
+}
+
+// The lane targets at a grid point: the value the curve (or section override)
+// gives at the musical position, the fraction of the pattern played so far.
+void AudioEngine::evaluateLanes (double spStep)
+{
+    const auto& gp = globalPatterns[(size_t) currentGlobalPatternSlot.load()];
+    const double intoStep = spStep > 0.0 ? juce::jlimit (0.0, 0.999999, (double) (transportSample - stepStartSample) / spStep) : 0.0;
+    const int n = laneCount.load();
+    for (int i = 0; i < n; ++i)
+    {
+        auto& lane = lanes[(size_t) i];
+        const auto& pattern = playingStepsOf (lane.voice);
+        const int len = juce::jmax (1, pattern.getActiveLength());
+        const float position = (float) (((double) (globalStep % len) + intoStep) / (double) len);
+        const auto* range = paramInfoOf (lane.voice, lane.paramId);
+        float value = resolveParam (pattern, lane.paramId, position, range->min, range->max,
+                                    AudioEngine::findOverride (gp.overrides[(size_t) lane.voice], lane.paramId));
+        if (value < 0.0f)
+            value = baseParamOf (lane.voice, lane.paramId)->load();   // no curve, no override: the knob
+        lane.setTarget (value);
+    }
+}
+
 void AudioEngine::advanceStep()
 {
+    stepStartSample = transportSample;
     // D11 class 2: edits published since the last step become audible here,
     // all at once
     takePendingPatterns();
@@ -726,6 +795,9 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
         globalStep = -1;
         sectionRestart = false;
         samplePositionInStep = 0.0;
+        transportSample = 0;
+        for (auto& lane : lanes)
+            lane.primed = false;
         playing.store (true);
         advanceStep();
     }
@@ -735,6 +807,7 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
         globalStep = 0;
         globalStepAtomic.store (0);
         samplePositionInStep = 0.0;
+        transportSample = 0;
     }
 
     // Live events (manual triggers, mute): drain the queue into the batch,
@@ -783,8 +856,27 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
             int samplesUntilNextStep = juce::jmax (1, (int) std::ceil (spStep - samplePositionInStep));
             int chunk = juce::jmin (applyDueEvents (offset, remaining), samplesUntilNextStep);
 
+            // D5: with continuous lanes, chunks also end at control grid points
+            // (counted from the transport start) and each lane is evaluated at
+            // the start of its period. No lanes: nothing here runs.
+            const int laneN = laneCount.load();
+            if (laneN > 0)
+            {
+                const int intoPeriod = (int) (transportSample % controlGridSize);
+                chunk = juce::jmin (chunk, controlGridSize - intoPeriod);
+                if (intoPeriod == 0)
+                    evaluateLanes (spStep);
+                for (int i = 0; i < laneN; ++i)
+                {
+                    lanes[(size_t) i].fill (intoPeriod, chunk);
+                    if (laneObserver != nullptr)
+                        laneObserver (laneObserverContext, i, transportSample, lanes[(size_t) i].out.data(), chunk);
+                }
+            }
+
             renderInstrumentsAndDelay (outL + offset, outR + offset, chunk);
 
+            transportSample += chunk;
             samplePositionInStep += chunk;
             offset += chunk;
             remaining -= chunk;

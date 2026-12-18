@@ -635,6 +635,33 @@ void realtimeNoAllocation (const juce::File& dir)
                 audioThreadAllocations.load() == 0,
                 juce::String (audioThreadAllocations.load()) + " allocation(s) in " + juce::String (blocksWithAllocation) + " block(s)");
     }
+
+    // S11: the same with continuous lanes on (the control grid splits the chunks), at 64-frame blocks
+    if (! demos.isEmpty())
+    {
+        AudioEngine engine;
+        if (ProjectIO::load (engine, demos[0]))
+        {
+            engine.prepare (sr, 64);
+            for (int l = 0; l < 6; ++l)
+                engine.addContinuousParam ((VoiceId) (l % numVoices), 0);
+            engine.requestPlaySong();
+            engine.play();
+            juce::AudioBuffer<float> buffer (2, 64);
+            audioThreadAllocations.store (0);
+            for (int b = 0; b < (int) (10.0 * sr / 64); ++b)
+            {
+                if (b % 7 == 0)
+                    engine.publishAllPatterns();
+                buffer.clear();
+                inAudioCallback = true;
+                engine.renderNextBlock (buffer, 64);
+                inAudioCallback = false;
+            }
+            expect (demos[0].getFileName() + ": zero allocations with 6 continuous lanes at 64 frames",
+                    audioThreadAllocations.load() == 0, juce::String (audioThreadAllocations.load()) + " allocation(s)");
+        }
+    }
 }
 
 int main (int argc, char** argv)

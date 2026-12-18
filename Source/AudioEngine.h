@@ -12,6 +12,7 @@
 #include "PatternBank.h"
 #include "PatternPublisher.h"
 #include "MixStrip.h"
+#include "ControlGrid.h"
 #include "LiveEventQueue.h"
 #include <tuple>
 #include "StepPattern.h"
@@ -202,6 +203,23 @@ public:
     // Null in the app. Set before play(), never while rendering.
     using StepObserver = void (*) (void* context, VoiceId voice, const StepPattern& playing, int step);
     void setStepObserver (StepObserver f, void* context) { stepObserver = f; stepObserverContext = context; }
+
+    // D5 control grid (ControlGrid.h). A lane is one continuous-rate engine
+    // parameter of one voice. Message thread, transport stopped. Returns
+    // false when the lane table is full or the id is not a parameter of the
+    // voice. With no lane, rendering is exactly what it was before the grid.
+    bool addContinuousParam (VoiceId v, int paramId);
+    // the knob (base value) of an engine-scope parameter, or nullptr
+    std::atomic<float>* baseParamOf (VoiceId v, int paramId);
+    void clearContinuousParams() { laneCount.store (0); }
+    int getContinuousLaneCount() const { return laneCount.load(); }
+    // The current chunk's per-sample values of a lane (at most controlGridSize
+    // samples, valid while the chunk renders); how a synth reads them later.
+    const float* getLaneValues (int lane) const { return lanes[(size_t) lane].out.data(); }
+    // Test seam, audio thread: once per lane per chunk, with the transport
+    // sample of the chunk's first sample.
+    using LaneObserver = void (*) (void* context, int lane, std::int64_t firstTransportSample, const float* values, int n);
+    void setLaneObserver (LaneObserver f, void* context) { laneObserver = f; laneObserverContext = context; }
     void takePendingPatterns()
     {
         bool any = publisher<VoiceId::Kick>().takePending();
@@ -859,6 +877,16 @@ private:
     // audio-thread-only transport state (mutated exclusively while
     // processing pendingCommand inside renderNextBlock)
     double samplePositionInStep = 0.0;
+    // transport position in samples since Play, and the sample at which the
+    // current step began: the grid and the musical position use integers, so
+    // they do not depend on how the buffer is cut
+    std::int64_t transportSample = 0;
+    std::int64_t stepStartSample = 0;
+    std::array<ContinuousLane, maxContinuousLanes> lanes;
+    std::atomic<int> laneCount { 0 };
+    LaneObserver laneObserver = nullptr;
+    void* laneObserverContext = nullptr;
+    void evaluateLanes (double samplesPerStepNow);
     int globalStep = 0;
     std::atomic<int> globalStepAtomic { 0 };
     StepObserver stepObserver = nullptr;
