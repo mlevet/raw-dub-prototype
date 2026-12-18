@@ -1,5 +1,7 @@
 # Bass V2: handoff for a fresh Claude Code session
 
+> **Superseded for Phase B production by `BASS_V2_HANDOFF_PRODUCTION.md` (2026-12-18).** B0 (E1 to E10) is done; its §5, §6 and §9 are historical.
+
 Written 2026-12-18, after Phase A was accepted (S1 to S14 plus fixes). Phase B is **not started**.
 This file is the entry point; the decisions live in the documents it lists.
 
