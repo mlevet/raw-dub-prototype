@@ -5,7 +5,8 @@ This file is the entry point; the decisions live in the documents it lists.
 
 ## 1. Where the code is
 
-Nothing of Phase A is merged into `main`. The work is a stack of PRs, each based on the previous branch:
+Phase A is **merged into `main`** (PRs #4 to #21, in order, with merge commits; `Tools/check.sh` passes on `main`).
+The table shows what each PR contained; the branches are still on the remote but are no longer needed:
 
 | PR | Branch | Content |
 |---|---|---|
@@ -17,9 +18,10 @@ Nothing of Phase A is merged into `main`. The work is a stack of PRs, each based
 | #19 | `voice/s14-sixteen-drums` | 16 drum slots (kept), UI launch-crash fix |
 | #20 | `voice/s14b-unset-sentinel` | explicit unset value (bipolar parameters), launch smoke test, Roots76 golden re-recorded |
 
-**Start Phase B from the top of the stack** (`voice/s14b-unset-sentinel`, or this docs branch which sits on it),
-unless the user has merged the stack by then. Run `git log --oneline -3` and `gh pr list` first; do not assume.
-Never merge. Tag `pre-voice-baseline` marks the pre-restructuring state.
+**Start Phase B from `main`.** Run `git checkout main`, `git pull`, `git log --oneline -3` and `Tools/check.sh` first
+to confirm the state; do not assume. Branch each stage from the previous stage's branch (the first from `main`).
+Never merge unless the user says so. Tag `pre-voice-baseline` marks the pre-restructuring state. PRs #1 and #2
+(design docs) are still open and are not part of Phase A.
 
 ## 2. Read before doing anything
 
@@ -114,9 +116,9 @@ the Chamberlin Bass Analog cases (`known-failures.txt`) disappear with the old e
 
 ## 9. Paste this into the fresh session
 
-> Raw Dub, Phase B (Bass V2). Phase A is accepted; nothing is merged. First read
+> Raw Dub, Phase B (Bass V2). Phase A is accepted and merged into `main`. First read
 > `docs/architecture/BASS_V2_HANDOFF.md`, then the documents it lists. Run `git status`, `git log --oneline -5`
-> and `gh pr list`, and tell me which branch you will start from. Do not change `Source/` yet. Ask me which of
+> and `gh pr list`, and confirm you are on an up-to-date `main`. Do not change `Source/` yet. Ask me which of
 > the offline experiments E1 to E10 have been run, then propose the Phase B stages for my approval. Follow the
 > protocol in §3: stacked branches, `Tools/check.sh` before every commit, never merge, never re-record goldens
 > without my consent, wait for me after each stage.
