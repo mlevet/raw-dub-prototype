@@ -3,6 +3,29 @@ Everything below is uncommitted work since the last commit
 (fa74f21, "64-step Bass phrases via a 4-page editor").
 =======================================================================
 
+S13 (2026-12-19) - STEP DECAY SCALE AND ROLLS (D3)
+-----------------------------------------------------------------------
+StepPattern gains two per-step fields, shared by all seven voices: decayScale
+(0.25..4, neutral 1.0) and roll (x1 x2 x3 x4 x6 x8, neutral 1; other values snap
+to the nearest). Both ride copyFrom / contentEquals / clearAll, so undo, Make
+Unique, publication and the pattern bank cover them. EditController::
+setStepRoll / setStepDecayScale (one gesture each). Project file: "rolls" and
+"decayScales" arrays, written only when some step is not neutral, so existing
+files and all goldens are byte/bit identical.
+Playback: advanceStep's seven per-voice blocks became one loop plus
+AudioEngine::triggerStepHit (resolves pitch, level, curves, overrides at the
+step's position; same arithmetic as before). A rolled step starts hit 0 at
+the step, and the other hits are queued in RollScheduler (fixed 128 hits =
+16 voices x 8, ordered by due sample, refusals counted, never overwrites).
+Hit k is due at stepStart + round(k * samplesPerStep / roll); the render loop
+ends a chunk at the next due hit, so each starts on its exact sample at any
+block size. Transport start/stop clears the queue. decayScale multiplies the
+voice's decay-like parameter at trigger time (drum decay, bass decay, skank
+decay, lead length) on top of any curve/override value; ring is not scaled.
+UI: shift + horizontal drag on a step steps the roll, alt + horizontal drag
+scales decay (1/8-octave snaps, 60 px per doubling); a red "x4 d1.50" label
+shows non-neutral values. Rolls do not shape level (every hit = the step's).
+
 S12 (2026-12-19) - DRUM VOICE SLOTS, PREALLOCATED ENGINES, ENGINE CHANGE (D2/D5/D6)
 -----------------------------------------------------------------------
 New Source/DrumVoice.h: a drum slot owns one Kick, Snare, HiHat and Perc engine

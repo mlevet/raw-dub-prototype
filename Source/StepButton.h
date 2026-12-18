@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "StepLevel.h"
+#include "StepPattern.h"
 #include <functional>
 #include <vector>
 
@@ -44,6 +45,10 @@ public:
     std::function<void (int offset, int edgeZoneDirection)> onPitchDrag;
     std::function<void()> onPitchDragEnd;           // fired once on mouseUp, only if a vertical pitch drag was in progress
     std::function<void (StepLevel)> onLevelDrag;    // horizontal drag while on
+    // D3: shift + horizontal drag steps the roll through x1 x2 x3 x4 x6 x8,
+    // alt + horizontal drag scales the step's decay/length (1.0 = unchanged)
+    std::function<void (int)> onRollDrag;
+    std::function<void (float)> onDecayScaleDrag;
     std::function<void (float)> onPitchWheel;       // mouse wheel/trackpad over a pitch-capable step
     std::function<void (bool)> onHoverChanged;      // true = cursor entered, false = exited (pitch-capable steps only)
 
@@ -51,6 +56,8 @@ public:
     void setOn (bool shouldBeOn);
     void setSemitoneOffset (int newOffset);
     void setLevel (StepLevel newLevel);
+    void setRoll (int newRoll);
+    void setDecayScale (float newScale);
     void setPlayhead (bool isCurrentStep);
     void setPitchViewport (int newViewportMin, int newViewportMax);
     // one entry per DISTINCT pitch currently used by an active step
@@ -78,6 +85,11 @@ private:
     bool playhead = false;
     int semitoneOffset = 0;
     StepLevel level = StepLevel::Normal;
+    int roll = 1;
+    float decayScale = 1.0f;
+    int dragStartRoll = 1;
+    float dragStartDecayScale = 1.0f;
+    enum class HDrag { level, roll, decay } hDrag = HDrag::level;
 
     std::vector<int> guidePitches;
 

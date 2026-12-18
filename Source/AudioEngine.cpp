@@ -459,19 +459,24 @@ void AudioEngine::evaluateLanes (double spStep)
 
 // A drum slot plays one of four engines. The curves and section overrides of
 // the slot are the active engine's (they are cleared when the engine changes).
-void AudioEngine::triggerDrum (VoiceId v, float levelGain, int semitoneOffset, float fraction, const GlobalPattern& gp)
+void AudioEngine::triggerDrum (VoiceId v, float levelGain, int semitoneOffset, float fraction, const GlobalPattern& gp, float decayScale)
 {
     auto& slot = drumSlot (v);
     // a pending engine change is carried out BEFORE the new engine starts a note;
     // the engine index is read once, so the note and the render agree on it
     const int engineNow = syncDrumEngine (slot);
     const auto& pattern = playingStepsOf (v);
+    auto scaled = [decayScale] (float& field, const std::atomic<float>& base)
+    {
+        if (decayScale != 1.0f)
+            field = decayScale * (field >= 0.0f ? field : base.load());
+    };
     switch ((DrumEngine) engineNow)
     {
-        case DrumEngine::Kick:  slot.kick.trigger (semitoneOffset, levelGain, resolveKickVoicingOverrides (pattern, gp, fraction, v)); break;
-        case DrumEngine::Snare: slot.snare.trigger (levelGain, resolveSnareVoicingOverrides (pattern, gp, fraction, v)); break;
-        case DrumEngine::HiHat: slot.hihat.trigger (levelGain, resolveHiHatVoicingOverrides (pattern, gp, fraction, v)); break;
-        case DrumEngine::Perc:  slot.perc.trigger (levelGain, resolvePercVoicingOverrides (pattern, gp, fraction, v)); break;
+        case DrumEngine::Kick:  { auto ov = resolveKickVoicingOverrides (pattern, gp, fraction, v);  scaled (ov.decayMs, slot.kick.decayMs);  slot.kick.trigger (semitoneOffset, levelGain, ov); break; }
+        case DrumEngine::Snare: { auto ov = resolveSnareVoicingOverrides (pattern, gp, fraction, v); scaled (ov.decayMs, slot.snare.decayMs); slot.snare.trigger (levelGain, ov); break; }
+        case DrumEngine::HiHat: { auto ov = resolveHiHatVoicingOverrides (pattern, gp, fraction, v); scaled (ov.decayMs, slot.hihat.decayMs); slot.hihat.trigger (levelGain, ov); break; }
+        case DrumEngine::Perc:  { auto ov = resolvePercVoicingOverrides (pattern, gp, fraction, v);  scaled (ov.decayMs, slot.perc.decayMs);  slot.perc.trigger (levelGain, ov); break; }
         case DrumEngine::Count: break;
     }
 }
@@ -581,73 +586,76 @@ void AudioEngine::advanceStep()
 
     const auto& gp = globalPatterns[(size_t) currentGlobalPatternSlot.load()];
 
-    int kickLen = playingSteps<VoiceId::Kick>().getActiveLength();
-    int kickStep = globalStep % kickLen;
-    if (playingSteps<VoiceId::Kick>().isOn (kickStep))
+    for (int v = 0; v < numVoices; ++v)
     {
-        float kickFraction = kickLen > 1 ? (float) kickStep / (float) (kickLen - 1) : 0.0f;
-        triggerDrum (VoiceId::Kick, stepLevelGain (playingSteps<VoiceId::Kick>().getLevel (kickStep)),
-                     playingSteps<VoiceId::Kick>().getSemitoneOffset (kickStep), kickFraction, gp);
+        const auto id = (VoiceId) v;
+        const auto& pattern = playingStepsOf (id);
+        const int step = globalStep % pattern.getActiveLength();
+        if (! pattern.isOn (step))
+            continue;
+        triggerStepHit (id, step, gp);
+        // D3: the other hits of a roll, at exact sample offsets inside the step
+        const int roll = pattern.getRoll (step);
+        const double spStep = samplesPerStep();
+        const long long lastInStep = stepStartSample + (long long) std::ceil (spStep) - 1;
+        for (int k = 1; k < roll; ++k)
+        {
+            const long long due = juce::jmin (lastInStep, stepStartSample + (long long) std::llround ((double) k * spStep / (double) roll));
+            rolls.push ({ due, id, step });
+        }
     }
+}
 
-    int snareLen = playingSteps<VoiceId::Snare>().getActiveLength();
-    int snareStep = globalStep % snareLen;
-    if (playingSteps<VoiceId::Snare>().isOn (snareStep))
+// One hit of a step: resolves the step's pitch, level, curves and overrides
+// at the step's position and starts the voice. A roll calls this again for
+// each of its later hits (nothing it reads changes inside a step).
+void AudioEngine::triggerStepHit (VoiceId v, int step, const GlobalPattern& gp)
+{
+    if (hitObserver != nullptr)
+        hitObserver (hitObserverContext, v, step, transportSample);
+    const auto& pattern = playingStepsOf (v);
+    const int len = pattern.getActiveLength();
+    const float fraction = len > 1 ? (float) step / (float) (len - 1) : 0.0f;
+    const float gain = stepLevelGain (pattern.getLevel (step));
+    const int semitones = pattern.getSemitoneOffset (step);
+    const float scale = pattern.getDecayScale (step);
+    // 1.0 is the voice's own decay: left alone, bit for bit
+    auto scaled = [scale] (float& field, const std::atomic<float>& base)
     {
-        float snareFraction = snareLen > 1 ? (float) snareStep / (float) (snareLen - 1) : 0.0f;
-        triggerDrum (VoiceId::Snare, stepLevelGain (playingSteps<VoiceId::Snare>().getLevel (snareStep)),
-                     playingSteps<VoiceId::Snare>().getSemitoneOffset (snareStep), snareFraction, gp);
-    }
-
-    int hihatLen = playingSteps<VoiceId::HiHat>().getActiveLength();
-    int hihatStep = globalStep % hihatLen;
-    if (playingSteps<VoiceId::HiHat>().isOn (hihatStep))
+        if (scale != 1.0f)
+            field = scale * (field >= 0.0f ? field : base.load());
+    };
+    switch (v)
     {
-        float hihatFraction = hihatLen > 1 ? (float) hihatStep / (float) (hihatLen - 1) : 0.0f;
-        triggerDrum (VoiceId::HiHat, stepLevelGain (playingSteps<VoiceId::HiHat>().getLevel (hihatStep)),
-                     playingSteps<VoiceId::HiHat>().getSemitoneOffset (hihatStep), hihatFraction, gp);
-    }
-
-    int percLen = playingSteps<VoiceId::Perc>().getActiveLength();
-    int percStep = globalStep % percLen;
-    if (playingSteps<VoiceId::Perc>().isOn (percStep))
-    {
-        float percFraction = percLen > 1 ? (float) percStep / (float) (percLen - 1) : 0.0f;
-        triggerDrum (VoiceId::Perc, stepLevelGain (playingSteps<VoiceId::Perc>().getLevel (percStep)),
-                     playingSteps<VoiceId::Perc>().getSemitoneOffset (percStep), percFraction, gp);
-    }
-
-    int leadLen = playingSteps<VoiceId::Lead>().getActiveLength();
-    int leadStep = globalStep % leadLen;
-    if (playingSteps<VoiceId::Lead>().isOn (leadStep))
-    {
-        float leadFraction = leadLen > 1 ? (float) leadStep / (float) (leadLen - 1) : 0.0f;
-        lead.trigger (playingSteps<VoiceId::Lead>().getSemitoneOffset (leadStep), stepLevelGain (playingSteps<VoiceId::Lead>().getLevel (leadStep)),
-                      resolveLeadVoicingOverrides (playingSteps<VoiceId::Lead>(), gp, leadFraction));
-    }
-
-    int bassLen = playingSteps<VoiceId::Bass>().getActiveLength();
-    int bassStep = globalStep % bassLen;
-    if (playingSteps<VoiceId::Bass>().isOn (bassStep))
-    {
-        float bassFraction = bassLen > 1 ? (float) bassStep / (float) (bassLen - 1) : 0.0f;
-        auto overrides = resolveBassVoicingOverrides (playingSteps<VoiceId::Bass>(), gp, bassFraction);
-        bass.trigger (playingSteps<VoiceId::Bass>().getSemitoneOffset (bassStep), stepLevelGain (playingSteps<VoiceId::Bass>().getLevel (bassStep)), overrides);
-    }
-
-    int skankLen = playingSteps<VoiceId::Skank>().getActiveLength();
-    int skankStep = globalStep % skankLen;
-    if (playingSteps<VoiceId::Skank>().isOn (skankStep))
-    {
-        float fraction = skankLen > 1 ? (float) skankStep / (float) (skankLen - 1) : 0.0f;
-        auto skankOverrides = resolveSkankVoicingOverrides (playingSteps<VoiceId::Skank>(), gp, fraction);
-        // per-step chord quality - always explicit for sequenced notes,
-        // never falls back to the global knob (see SkankPatternSlot::chordIsMinor)
-        int minorOverride = playingSkank().getChordIsMinor (skankStep) ? 1 : 0;
-        float sawMix = resolve (playingSteps<VoiceId::Skank>(), SkankParamID::SawMix, fraction,
-                                 AudioEngine::findOverride (gp.overrides[(size_t) VoiceId::Skank], (int) SkankParamID::SawMix));
-        skank.triggerChord (playingSteps<VoiceId::Skank>().getSemitoneOffset (skankStep), stepLevelGain (playingSteps<VoiceId::Skank>().getLevel (skankStep)),
-                             sawMix, skankOverrides, minorOverride);
+        case VoiceId::Kick: case VoiceId::Snare: case VoiceId::HiHat: case VoiceId::Perc:
+            triggerDrum (v, gain, semitones, fraction, gp, scale);
+            break;
+        case VoiceId::Lead:
+        {
+            auto ov = resolveLeadVoicingOverrides (pattern, gp, fraction);
+            scaled (ov.lengthMs, lead.lengthMs);
+            lead.trigger (semitones, gain, ov);
+            break;
+        }
+        case VoiceId::Bass:
+        {
+            auto ov = resolveBassVoicingOverrides (pattern, gp, fraction);
+            scaled (ov.decayMs, bass.decayMs);
+            bass.trigger (semitones, gain, ov);
+            break;
+        }
+        case VoiceId::Skank:
+        {
+            auto ov = resolveSkankVoicingOverrides (pattern, gp, fraction);
+            scaled (ov.decayMs, skank.decayMs);
+            // per-step chord quality - always explicit for sequenced notes,
+            // never falls back to the global knob (see SkankPatternSlot::chordIsMinor)
+            const int minorOverride = playingSkank().getChordIsMinor (step) ? 1 : 0;
+            const float sawMix = resolve (pattern, SkankParamID::SawMix, fraction,
+                                          AudioEngine::findOverride (gp.overrides[(size_t) VoiceId::Skank], (int) SkankParamID::SawMix));
+            skank.triggerChord (semitones, gain, sawMix, ov, minorOverride);
+            break;
+        }
     }
 }
 
@@ -900,6 +908,7 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
     if (cmd == TransportCmd::Play)
     {
         globalStep = -1;
+        rolls.clear();
         sectionRestart = false;
         samplePositionInStep = 0.0;
         transportSample = 0;
@@ -911,6 +920,7 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
     else if (cmd == TransportCmd::Stop)
     {
         playing.store (false);
+        rolls.clear();
         globalStep = 0;
         globalStepAtomic.store (0);
         samplePositionInStep = 0.0;
@@ -961,7 +971,12 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
         while (remaining > 0)
         {
             int samplesUntilNextStep = juce::jmax (1, (int) std::ceil (spStep - samplePositionInStep));
+            // D3: roll hits due now start before this chunk renders; the chunk
+            // ends where the next one is due
+            rolls.fireDue (transportSample, [this] (VoiceId v, int step) { triggerStepHit (v, step, globalPatterns[(size_t) currentGlobalPatternSlot.load()]); });
             int chunk = juce::jmin (applyDueEvents (offset, remaining), samplesUntilNextStep);
+            if (rolls.pending())
+                chunk = juce::jmin ((long long) chunk, juce::jmax (1LL, rolls.nextDue() - transportSample));
 
             // D5: with continuous lanes, chunks also end at control grid points
             // (counted from the transport start) and each lane is evaluated at

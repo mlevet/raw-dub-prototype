@@ -1856,6 +1856,7 @@ MainComponent::MainComponent()
 
     // --- component groups for the instrument tabs (see switchInstrumentTab) ---
     setupDrumEngineBoxes();
+    wireRollGestures();
     kickComponents = { &kickTriggerButton, &kickClearButton, &kickMuteButton, &kickTitleLabel, &kickLengthLabel, &kickPatternBankLabel,
                         &kickSharedLabel, &kickMakeUniqueButton, &kickCopyButton, &kickPasteButton, &kickPresetLabel };
     for (auto& label : kickSectionLabels) kickComponents.push_back (&label);
@@ -3189,6 +3190,19 @@ void MainComponent::timerCallback()
 
 void MainComponent::refreshStepColours()
 {
+    for (auto& row : stepRows())
+    {
+        const auto& pattern = edit.currentSteps (row.voice);
+        for (int s = 0; s < RawDub::numSteps; ++s)
+        {
+            const int index = *row.page * RawDub::numSteps + s;
+            if (index >= pattern.getActiveLength())
+                continue;
+            (*row.buttons)[(size_t) s].setRoll (pattern.getRoll (index));
+            (*row.buttons)[(size_t) s].setDecayScale (pattern.getDecayScale (index));
+        }
+    }
+
     int kickLength = engine.kickPattern().getActiveLength();
     for (int s = 0; s < RawDub::numSteps; ++s)
     {
@@ -3429,6 +3443,28 @@ void MainComponent::updatePlayButtonText()
 // allCurveableRows) - only the plain (non-curveable) rows and the
 // handful of non-slider controls (AM mode/ratio, chord quality, delay
 // bypass) need touching individually here.
+std::array<MainComponent::StepRow, RawDub::numVoices> MainComponent::stepRows()
+{
+    using V = RawDub::VoiceId;
+    return { { { V::Kick, &kickStepButtons, &kickViewPage }, { V::Bass, &bassStepButtons, &bassViewPage },
+               { V::Skank, &skankStepButtons, &skankViewPage }, { V::Snare, &snareStepButtons, &snareViewPage },
+               { V::HiHat, &hihatStepButtons, &hihatViewPage }, { V::Perc, &percStepButtons, &percViewPage },
+               { V::Lead, &leadStepButtons, &leadViewPage } } };
+}
+
+void MainComponent::wireRollGestures()
+{
+    for (auto& row : stepRows())
+        for (int s = 0; s < RawDub::numSteps; ++s)
+        {
+            auto& btn = (*row.buttons)[(size_t) s];
+            const auto voice = row.voice;
+            auto* page = row.page;
+            btn.onRollDrag = [this, voice, page, s] (int roll) { edit.setStepRoll (voice, *page * RawDub::numSteps + s, roll); };
+            btn.onDecayScaleDrag = [this, voice, page, s] (float scale) { edit.setStepDecayScale (voice, *page * RawDub::numSteps + s, scale); };
+        }
+}
+
 void MainComponent::setupDrumEngineBoxes()
 {
     static const char* const names[RawDub::numDrumEngines] = { "Kick engine", "Snare engine", "Hi-Hat engine", "Perc engine" };
