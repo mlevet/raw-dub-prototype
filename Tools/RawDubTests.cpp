@@ -2104,6 +2104,40 @@ static void testSectionLength (const juce::File& file)
         expect ("song: section index follows", e.getCurrentSongSectionIndex() == 0 || e.getCurrentSongSectionIndex() == 1);
     }
 
+    // sections with no explicit length (the longest pattern decides) restart at step 0 too:
+    // 32 steps (bass 32) then 64 steps (bass 64), the kick's 5-step cycle starts over at each
+    {
+        AudioEngine e;
+        e.prepare (44100.0, block);
+        e.setTempoBpm (240.0);
+        e.bank<VoiceId::Kick>()[0].setActiveLength (5);
+        e.bank<VoiceId::Bass>()[0].setActiveLength (32);
+        e.bank<VoiceId::Bass>()[1].setActiveLength (64);
+        for (auto v : { VoiceId::Skank, VoiceId::Snare, VoiceId::HiHat, VoiceId::Perc, VoiceId::Lead })
+            e.stepsAt (v, 0).setActiveLength (16);   // the longest in section 0 is then the bass's 32
+        e.publishAllPatterns();
+        e.globalPatterns[0].used = true;
+        e.globalPatterns[1].used = true;
+        e.globalPatterns[1].patternIndex[(size_t) VoiceId::Bass] = 1;
+        e.setSongLength (2);
+        e.songSectionAt (0).globalPatternSlot.store (0);
+        e.songSectionAt (1).globalPatternSlot.store (1);
+        StepSeq seq;
+        e.setStepObserver (recordSteps, &seq);
+        e.requestPlaySong();
+        e.play();
+        runSteps (e, seq, 3 * 96 + 1);
+        bool ok = true;
+        for (size_t g = 0; g < 3 * 96; ++g)
+        {
+            const int inPeriod = (int) (g % 96);
+            const int pos = inPeriod < 32 ? inPeriod : inPeriod - 32;
+            ok = ok && seq.steps[(size_t) VoiceId::Kick][g] == pos % 5
+                    && seq.steps[(size_t) VoiceId::Bass][g] == pos % (inPeriod < 32 ? 32 : 64);
+        }
+        expect ("song with automatic lengths (32 then 64): every section restarts at step 0, 3 periods", ok);
+    }
+
     // length persists and undoes
     {
         AudioEngine e;

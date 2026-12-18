@@ -358,8 +358,8 @@ void AudioEngine::advanceStep()
                                   juce::jmax (playingSteps<VoiceId::Snare>().getActiveLength(),
                                   juce::jmax (playingSteps<VoiceId::HiHat>().getActiveLength(),
                                   juce::jmax (playingSteps<VoiceId::Perc>().getActiveLength(), playingSteps<VoiceId::Lead>().getActiveLength()))))));
-    // after a song switch into a section with an explicit length, that
-    // section starts at step 0 whatever length the old one had
+    // after a song switch the new section starts at step 0, whatever length
+    // the old one had
     globalStep = sectionRestart ? 0 : (globalStep + 1) % cycleLength;
     sectionRestart = false;
     globalStepAtomic.store (globalStep);
@@ -398,11 +398,7 @@ void AudioEngine::advanceStep()
                 else
                 {
                     switchToSongSection ((idx + 1) % len); // loops back to the top at the end of the song
-                    // An explicit length starts the section at its step 0. A section
-                    // with no length keeps the old carry-over (Roots76's golden
-                    // depends on it: a longer section after a shorter one starts
-                    // mid-cycle) - see the S10 notes.
-                    sectionRestart = globalPatterns[(size_t) currentGlobalPatternSlot.load()].sectionLength.load() > 0;
+                    sectionRestart = true;   // every section starts at its step 0
                 }
             }
         }
