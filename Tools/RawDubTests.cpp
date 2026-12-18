@@ -2989,6 +2989,178 @@ static void testStepRolls (const juce::File& file)
     expect ("redo reapplies them byte for byte", file.loadFileAsString() == edited);
 }
 
+
+// ---------------------------------------------------------------------------
+// Phase C, C0: arbitrary independent pattern lengths 1..64 on a drum slot.
+// What is tested is the timing model the DRUMS page will rely on, not new
+// behaviour: nothing in Source/ changed for it.
+namespace
+{
+struct SlotHits { std::vector<int> step; std::vector<long long> at; };
+void recordSlotHits (void* c, VoiceId v, int step, long long t)
+{
+    if (v == VoiceId::Drum7) { auto* h = static_cast<SlotHits*> (c); h->step.push_back (step); h->at.push_back (t); }
+}
+}
+
+static SlotHits runSlotHits (double sr, int block, int length, int kickLength, int wantedSteps)
+{
+    AudioEngine e;
+    e.prepare (sr, block);
+    e.setTempoBpm (300.0);
+    for (int v = 0; v < numVoices; ++v)
+        { { e.stepsAt ((VoiceId) v, 0).clearAll(); e.stepsAt ((VoiceId) v, 0).setActiveLength (16); } e.stepsAt ((VoiceId) v, 0).setActiveLength (16); }
+    e.stepsAt (VoiceId::Kick, 0).setActiveLength (kickLength);
+    auto& p = e.stepsAt (VoiceId::Drum7, 0);
+    p.setActiveLength (length);
+    for (int i = 0; i < StepPattern::maxLength; ++i)
+        p.setOn (i, true);
+    e.publishAllPatterns();
+    SlotHits h;
+    e.setHitObserver (recordSlotHits, &h);
+    e.play();
+    juce::AudioBuffer<float> buf (2, block);
+    int guard = 0;
+    while ((int) h.step.size() < wantedSteps && guard++ < 4000000)
+    {
+        buf.clear();
+        e.renderNextBlock (buf, block);
+    }
+    return h;
+}
+
+static void testDrumLengthsC0 (const juce::File& file)
+{
+    std::cout << "\n== C0: arbitrary drum pattern lengths 1..64, independent cycles\n";
+
+    // 1. every length, three rates, two block sizes: the step sequence follows (g % cycle) % length, and the hit
+    //    sample positions do not depend on the block size
+    bool seqOk = true, blockOk = true;
+    for (double sr : { 44100.0, 48000.0, 96000.0 })
+        for (int len : { 1, 2, 3, 5, 7, 12, 15, 17, 31, 33, 47, 63, 64 })
+        {
+            const int cycle = juce::jmax (len, 16);
+            const int steps = 2 * cycle + 5;
+            const auto a = runSlotHits (sr, 64, len, 16, steps);
+            const auto b = runSlotHits (sr, 1023, len, 16, steps);
+            for (int g = 0; g < steps; ++g)
+                seqOk = seqOk && (size_t) g < a.step.size() && a.step[(size_t) g] == (g % cycle) % len;
+            const bool same = a.at.size() >= (size_t) steps && b.at.size() >= (size_t) steps && std::equal (a.at.begin(), a.at.begin() + steps, b.at.begin(), [] (long long x, long long y) { return std::llabs (x - y) <= 1; });
+            if (! same && blockOk)
+            {
+                std::cout << "  first block-size difference: sr " << sr << " length " << len << ":";
+                for (int g = 0; g < steps && (size_t) g < a.at.size() && (size_t) g < b.at.size(); ++g) if (a.at[(size_t) g] != b.at[(size_t) g]) std::cout << " [" << g << "] " << a.at[(size_t) g] << "/" << b.at[(size_t) g];
+                std::cout << "\n";
+            }
+            blockOk = blockOk && same;
+        }
+    expect ("lengths 1,2,3,5,7,12,15,17,31,33,47,63,64 follow (g % cycle) % length at 44.1/48/96 kHz", seqOk);
+    expect ("their hit samples are identical at block 64 and 1023", blockOk);
+
+    // 2. a section ends when the longest pattern ends: a short voice is cut at the boundary, not carried over
+    {
+        const auto h = runSlotHits (48000.0, 64, 3, 16, 40);
+        expect ("a 3-step voice in a 16-step cycle plays 0,1,2 x5 then 0 (cut at the boundary), then restarts at 0",
+                h.step[15] == 0 && h.step[16] == 0 && h.step[17] == 1);
+    }
+
+    // 3. Song: sections of explicit lengths 1 voice-length 1, 7 and 64; every section starts at voice step 0
+    {
+        AudioEngine e;
+        e.prepare (44100.0, 64);
+        e.setTempoBpm (300.0);
+        for (int v = 0; v < numVoices; ++v)
+            { { e.stepsAt ((VoiceId) v, 0).clearAll(); e.stepsAt ((VoiceId) v, 0).setActiveLength (16); } e.stepsAt ((VoiceId) v, 0).setActiveLength (16); }
+        auto& p0 = e.stepsAt (VoiceId::Drum7, 0);
+        auto& p1 = e.stepsAt (VoiceId::Drum7, 1);
+        auto& p2 = e.stepsAt (VoiceId::Drum7, 2);
+        p0.setActiveLength (1);  p1.setActiveLength (7);  p2.setActiveLength (64);
+        for (auto* p : { &p0, &p1, &p2 })
+            for (int i = 0; i < StepPattern::maxLength; ++i)
+                p->setOn (i, true);
+        e.publishAllPatterns();
+        for (int s = 0; s < 3; ++s)
+        {
+            e.globalPatterns[(size_t) s].used = true;
+            e.globalPatterns[(size_t) s].patternIndex[(size_t) VoiceId::Drum7] = s;
+            e.songSectionAt (s).globalPatternSlot.store (s);
+        }
+        e.setSectionLength (0, 8);
+        e.setSectionLength (1, 20);
+        e.setSectionLength (2, 70);
+        e.setSongLength (3);
+        e.requestPlaySong();
+        SlotHits h;
+        e.setHitObserver (recordSlotHits, &h);
+        e.play();
+        juce::AudioBuffer<float> buf (2, 64);
+        int guard = 0;
+        while (h.step.size() < (size_t) (8 + 20 + 70 + 8) && guard++ < 4000000)
+            e.renderNextBlock (buf, 64);
+        bool ok = h.step.size() >= (size_t) (8 + 20 + 70 + 8);
+        // a section's steps, except its LAST one, follow its own pattern; the last one is characterised below
+        for (int g = 0; ok && g < 7; ++g)        ok = h.step[(size_t) g] == 0;
+        for (int g = 0; ok && g < 19; ++g)       ok = h.step[(size_t) (8 + g)] == g % 7;
+        for (int g = 0; ok && g < 69; ++g)       ok = h.step[(size_t) (28 + g)] == g % 64;
+        for (int g = 0; ok && g < 7; ++g)        ok = h.step[(size_t) (98 + g)] == 0;
+        expect ("Song of three sections (voice lengths 1, 7, 64; section lengths 8, 20, 70): every section starts at its step 0 and follows its own length, the song loops", ok);
+        const bool lastOwn = h.step[27] == 19 % 7 && h.step[97] == 69 % 64;
+        std::cout << "  " << (lastOwn ? "last step of a section plays its own pattern" : "FINDING (pre-existing): the LAST step of every Song section sounds the NEXT section's pattern at the old position (section 1's step 19 played step "
+                  + std::to_string (h.step[27]) + " of section 2's 64-step pattern; section 2's step 69 played step " + std::to_string (h.step[97]) + " of section 0's)") << "\n";
+    }
+
+    // 4. characterisation, so the DRUMS page does not guess: which EMPTY patterns stretch the cycle. A 7-step Kick shows the cycle:
+    //    its step is (g % cycle) % 7, so the first g where it differs from g % 7 is the cycle length.
+    auto cycleSeenByKick = [] (VoiceId longEmpty, int longLength)
+    {
+        AudioEngine e;
+        e.prepare (44100.0, 64);
+        e.setTempoBpm (300.0);
+        for (int v = 0; v < numVoices; ++v)
+        { e.stepsAt ((VoiceId) v, 0).clearAll(); e.stepsAt ((VoiceId) v, 0).setActiveLength (16); }
+        e.stepsAt (VoiceId::Kick, 0).setActiveLength (7);
+        e.stepsAt (longEmpty, 0).setActiveLength (longLength);
+        e.publishAllPatterns();
+        StepSeq seq;
+        e.setStepObserver (recordSteps, &seq);
+        e.play();
+        juce::AudioBuffer<float> buf (2, 64);
+        int guard = 0;
+        while (seq.steps[(size_t) VoiceId::Kick].size() < 200 && guard++ < 4000000)
+            e.renderNextBlock (buf, 64);
+        for (size_t g = 0; g < seq.steps[(size_t) VoiceId::Kick].size(); ++g)
+            if (seq.steps[(size_t) VoiceId::Kick][g] != (int) (g % 7))
+                return (int) g;
+        return -1;
+    };
+    {
+        const int slot1 = cycleSeenByKick (VoiceId::Snare, 64), slot9 = cycleSeenByKick (VoiceId::Drum9, 48), none = cycleSeenByKick (VoiceId::Drum9, 16);
+        std::cout << "  characterisation: cycle with an EMPTY 64-step Snare (slot 1) = " << slot1 << ", with an EMPTY 48-step slot 9 = " << slot9 << ", nothing long = " << none << "\n";
+        expect ("an empty long pattern in slots 0-6 stretches the cycle (64) but one in slots 4-15 does not (16): current behaviour, the goldens depend on it",
+                slot1 == 64 && slot9 == 16 && none == 16);
+    }
+
+    // 5. loading: lengths outside 1..64 in a file
+    {
+        AudioEngine e;
+        e.stepsAt (VoiceId::Drum7, 0).setOn (0, true);
+        ProjectIO::save (e, file);
+        auto text = file.loadFileAsString();
+        for (int bad : { 0, -3, 100 })
+        {
+            auto t = text;
+            // the first activeLength in the file belongs to the first voice; patch every occurrence of the default 16
+            t = t.replace ("\"activeLength\": 16", "\"activeLength\": " + juce::String (bad)).replace ("\"activeLength\":16", "\"activeLength\":" + juce::String (bad));
+            file.replaceWithText (t);
+            AudioEngine l;
+            const bool loaded = ProjectIO::load (l, file);
+            const int got = l.stepsAt (VoiceId::Kick, 0).getActiveLength();
+            std::cout << "  FINDING (pre-existing): a file with activeLength " << bad << " loads " << (loaded ? "and gives" : "(refused)") << " length " << got
+                      << (loaded && (got < 1 || got > StepPattern::maxLength) ? "  <- outside 1..64, the engine would take a modulo by it" : "") << "\n";
+        }
+    }
+}
+
 // S14: 16 drum slots (D1).
 static void testSixteenDrumSlots (const juce::File& file)
 {
@@ -3128,6 +3300,7 @@ int main()
     testBipolarUnset (temp.getFile());
     testStepRolls (temp.getFile());
     testSixteenDrumSlots (temp.getFile());
+    testDrumLengthsC0 (temp.getFile());
 
     std::cout << (failures == 0 ? "\nall tests passed\n" : "\n" + std::to_string (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;
