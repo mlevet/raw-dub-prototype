@@ -2292,6 +2292,45 @@ static void testBassVoiceContract()
     expect ("adversarial automation: peak below 1.0 before the mix gain", pk < 1.0);
 }
 
+// Roots76 clicks (P3 investigation): a legato retrigger on a held note used to switch the step level instantly, a gain step inside a stationary waveform.
+static double maxStep (const std::vector<float>& y, int a, int b)
+{
+    double m = 0;
+    for (int i = a + 1; i < b; ++i) m = std::max (m, (double) std::abs (y[(size_t) i] - y[(size_t) i - 1]));
+    return m;
+}
+
+static void testBassLegatoLevelChange()
+{
+    std::cout << "\n== Bass V2 legato retrigger with a level change (no click)\n";
+    const int fs = 44100, stepLen = 8704;            // about a 16th at 76 BPM
+    auto run = [&] (std::initializer_list<float> levels, bool legato)
+    {
+        BassVoice v; v.prepare ((double) fs);
+        v.legato.store (legato);
+        v.getParam (BassParamID::Length)->store (1000.0f);
+        std::vector<float> out ((size_t) stepLen * levels.size(), 0.0f);
+        int k = 0;
+        for (float lv : levels)
+        {
+            v.trigger (0, lv);
+            // the engine renders a step in blocks of 512
+            for (int i = 0; i < stepLen; i += 512) v.renderAdd (out.data() + (size_t) k * stepLen + i, std::min (512, stepLen - i), 1.0);
+            ++k;
+        }
+        return out;
+    };
+    const int from = stepLen + 2000, to = 4 * stepLen;
+    const auto flat = run ({ 0.85f, 0.85f, 0.85f, 0.85f }, true);
+    const auto jumpy = run ({ 0.85f, 0.5f, 1.15f, 0.85f }, true);
+    const double d0 = maxStep (flat, from, to), d1 = maxStep (jumpy, from, to);
+    std::cout << "  info: largest adjacent-sample step, equal levels " << d0 << ", levels 0.85 -> 0.5 -> 1.15 -> 0.85 " << d1 << "\n";
+    expect ("legato: a step-level change adds no click (largest step within 1.5x of the equal-level render)", d1 < 1.5 * d0);
+    // the level still arrives
+    expectNear ("legato: the new level is reached (Ghost step plays at 0.5/0.85 of Normal)",
+                bassH1 (jumpy, stepLen + 6000, 2 * stepLen - 100, BassVoice::defaultOf (BassParamID::Tune), fs) / bassH1 (flat, stepLen + 6000, 2 * stepLen - 100, BassVoice::defaultOf (BassParamID::Tune), fs), 0.5 / 0.85, 2e-3);
+}
+
 static void testControlGrid()
 {
     std::cout << "\n== control grid and continuous rate (D5)\n";
@@ -2796,6 +2835,7 @@ int main()
     testControlGrid();
     testBassV2Skeleton();
     testBassVoiceContract();
+    testBassLegatoLevelChange();
     testDrumEngineChange (temp.getFile());
     testHitAtEngineSwitch();
     testBipolarUnset (temp.getFile());

@@ -38,7 +38,10 @@ void BassVoice::trigger (int semitoneOffset, float levelGain, const BassVoicingO
         if (legato.load() && ! choking && t < attackTau + holdSeconds)
         {
             snapshot (semitoneOffset, levelGain, overrides);
-            t = attackTau;
+            if (t > attackTau)
+                t = attackTau;                     // restart the hold; a retrigger inside the attack keeps its place (no envelope jump)
+            // the step level moves to its new value over the attack time: an instant switch is a gain step inside a held waveform (audible click)
+            gainStep = (triggerGain - gainNow) / (attackTau * sampleRate);
             return;
         }
         // monophonic stop-then-start: choke the current note out, start the new one when it is silent (values remembered now, not re-read later)
@@ -61,6 +64,8 @@ void BassVoice::applyTrigger (int semitoneOffset, float levelGain, const BassVoi
     voice.reset();            // fresh lock state per note, as in the offline renders
     tickPos = bassv2::kTick;
     snapshot (semitoneOffset, levelGain, ov);
+    gainNow = triggerGain;
+    gainStep = 0.0;
     glideFreq = freq;         // a fresh note starts on its pitch: Glide is for legato only
 }
 
@@ -116,7 +121,7 @@ void BassVoice::renderAdd (float* out, int numSamples, double vol)
         {
             // same oscillator, amplitude forced to silence with a raised cosine from wherever the envelope was: never a jump
             currentAmpEnv = chokeStartAmp * (0.5 + 0.5 * std::cos (juce::MathConstants<double>::pi * (chokeT / chokeTau)));
-            out[i] += (float) (y * currentAmpEnv * triggerGain * voiceGain * vol);
+            out[i] += (float) (y * currentAmpEnv * gainNow * voiceGain * vol);
             chokeT += dt;
             if (chokeT >= chokeTau)
             {
@@ -139,7 +144,12 @@ void BassVoice::renderAdd (float* out, int numSamples, double vol)
         else
             env = 0.0;
         currentAmpEnv = env;
-        out[i] += (float) (y * env * triggerGain * voiceGain * vol);
+        if (gainStep != 0.0)
+        {
+            gainNow += gainStep;
+            if ((gainStep > 0.0) == (gainNow >= triggerGain)) { gainNow = triggerGain; gainStep = 0.0; }
+        }
+        out[i] += (float) (y * env * gainNow * voiceGain * vol);
         t += dt;
         if (t >= attackTau + holdSeconds + releaseTau)
         {
