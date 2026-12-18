@@ -24833,6 +24833,7 @@
   "sections": [
     {
       "used": true,
+      "length": 0,
       "patterns": {
         "kick": 1,
         "bass": 15,
@@ -24863,6 +24864,7 @@
     },
     {
       "used": true,
+      "length": 0,
       "patterns": {
         "kick": 0,
         "bass": 0,
@@ -24893,6 +24895,7 @@
     },
     {
       "used": true,
+      "length": 0,
       "patterns": {
         "kick": 0,
         "bass": 0,
@@ -24923,6 +24926,7 @@
     },
     {
       "used": true,
+      "length": 0,
       "patterns": {
         "kick": 2,
         "bass": 15,
@@ -24953,6 +24957,7 @@
     },
     {
       "used": true,
+      "length": 0,
       "patterns": {
         "kick": 1,
         "bass": 0,
@@ -24998,6 +25003,7 @@
     },
     {
       "used": true,
+      "length": 0,
       "patterns": {
         "kick": 0,
         "bass": 1,
@@ -25028,6 +25034,7 @@
     },
     {
       "used": false,
+      "length": 0,
       "patterns": {
         "kick": 0,
         "bass": 0,
@@ -25058,6 +25065,7 @@
     },
     {
       "used": false,
+      "length": 0,
       "patterns": {
         "kick": 0,
         "bass": 0,
@@ -25088,6 +25096,7 @@
     },
     {
       "used": false,
+      "length": 0,
       "patterns": {
         "kick": 0,
         "bass": 0,
@@ -25118,6 +25127,7 @@
     },
     {
       "used": false,
+      "length": 0,
       "patterns": {
         "kick": 0,
         "bass": 0,
@@ -25148,6 +25158,7 @@
     },
     {
       "used": false,
+      "length": 0,
       "patterns": {
         "kick": 0,
         "bass": 0,
@@ -25178,6 +25189,7 @@
     },
     {
       "used": false,
+      "length": 0,
       "patterns": {
         "kick": 0,
         "bass": 0,
@@ -25208,6 +25220,7 @@
     },
     {
       "used": false,
+      "length": 0,
       "patterns": {
         "kick": 0,
         "bass": 0,
@@ -25238,6 +25251,7 @@
     },
     {
       "used": false,
+      "length": 0,
       "patterns": {
         "kick": 0,
         "bass": 0,
@@ -25268,6 +25282,7 @@
     },
     {
       "used": false,
+      "length": 0,
       "patterns": {
         "kick": 0,
         "bass": 0,
@@ -25298,6 +25313,7 @@
     },
     {
       "used": false,
+      "length": 0,
       "patterns": {
         "kick": 0,
         "bass": 0,

@@ -346,16 +346,22 @@ void AudioEngine::advanceStep()
     // all at once
     takePendingPatterns();
 
-    // cycle length is whichever pattern is currently longer; all lengths
-    // are always powers of two from {4,16,32,64}, so the shortest ones
-    // divide the longest exactly and they stay in phase
-    int cycleLength = juce::jmax (playingSteps<VoiceId::Kick>().getActiveLength(),
+    // D4: the section's own length. 0 (the default) = the longest pattern
+    // playing, so a section with no explicit length behaves as it always did.
+    // Every voice loops its own length from the section start (globalStep %
+    // length) and all of them restart when the section does.
+    int cycleLength = globalPatterns[(size_t) currentGlobalPatternSlot.load()].sectionLength.load();
+    if (cycleLength <= 0)
+        cycleLength = juce::jmax (playingSteps<VoiceId::Kick>().getActiveLength(),
                                   juce::jmax (playingSteps<VoiceId::Bass>().getActiveLength(),
                                   juce::jmax (playingSteps<VoiceId::Skank>().getActiveLength(),
                                   juce::jmax (playingSteps<VoiceId::Snare>().getActiveLength(),
                                   juce::jmax (playingSteps<VoiceId::HiHat>().getActiveLength(),
                                   juce::jmax (playingSteps<VoiceId::Perc>().getActiveLength(), playingSteps<VoiceId::Lead>().getActiveLength()))))));
-    globalStep = (globalStep + 1) % cycleLength;
+    // after a song switch the new section starts at step 0, whatever length
+    // the old one had
+    globalStep = sectionRestart ? 0 : (globalStep + 1) % cycleLength;
+    sectionRestart = false;
     globalStepAtomic.store (globalStep);
 
     if (stepObserver != nullptr)
@@ -390,7 +396,10 @@ void AudioEngine::advanceStep()
                 if (repeatsSoFar < target)
                     songSectionRepeatsSoFar.store (repeatsSoFar);
                 else
+                {
                     switchToSongSection ((idx + 1) % len); // loops back to the top at the end of the song
+                    sectionRestart = true;   // every section starts at its step 0
+                }
             }
         }
     }
@@ -715,6 +724,7 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
     if (cmd == TransportCmd::Play)
     {
         globalStep = -1;
+        sectionRestart = false;
         samplePositionInStep = 0.0;
         playing.store (true);
         advanceStep();

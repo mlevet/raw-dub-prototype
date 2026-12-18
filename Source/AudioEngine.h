@@ -490,6 +490,11 @@ public:
         // Indexed by VoiceId: which pattern-bank slot each voice plays,
         // and each voice's section-voicing overrides.
         std::array<int, numVoices> patternIndex {};
+        // D4: how many steps the section lasts before every voice cycle
+        // resets (and a song section counts one repeat). 0 = the longest
+        // pattern playing in it, which is what a section always was. Read
+        // by the audio thread every step.
+        std::atomic<int> sectionLength { 0 };
         std::array<OverrideSlots, numVoices> overrides;
         // Delay has no per-Global-Pattern index (its curve isn't
         // "recalled" like an instrument pattern is - see delayPattern's
@@ -502,6 +507,7 @@ public:
         {
             used = false;
             patternIndex.fill (0);
+            sectionLength.store (0);
             for (auto& o : overrides)
                 clearOverrides (o);
             clearOverrides (delayOverrides);
@@ -534,6 +540,13 @@ public:
         gp.patternIndex[(size_t) VoiceId::HiHat] = getCurrentHiHatPatternIndex();
         gp.patternIndex[(size_t) VoiceId::Perc] = getCurrentPercPatternIndex();
         gp.patternIndex[(size_t) VoiceId::Lead] = getCurrentLeadPatternIndex();
+    }
+
+    static constexpr int maxSectionLength = 256;
+    int getSectionLength (int slot) const { return globalPatterns[(size_t) slot].sectionLength.load(); }
+    void setSectionLength (int slot, int steps)
+    {
+        globalPatterns[(size_t) slot].sectionLength.store (juce::jlimit (0, maxSectionLength, steps));
     }
 
     // Erases this slot's saved combination and overrides (back to an
@@ -822,6 +835,7 @@ private:
     std::atomic<int> currentSongSectionIndex { 0 };
     std::atomic<int> songSectionRepeatsSoFar { 0 };
     int songStepsSinceSectionStart = 0;
+    bool sectionRestart = false;   // audio thread: the next step is step 0 of a section just switched to
 
     void advanceStep();
     void resolveDelaySends();

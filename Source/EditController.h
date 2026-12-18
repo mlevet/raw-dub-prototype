@@ -341,6 +341,14 @@ public:
         return used;
     }
 
+    // Explicit section length in steps; 0 = the longest pattern in the section.
+    void setSectionLength (int slot, int steps)
+    {
+        Gesture g (*this, "Section length");
+        touchGlobal (slot);
+        engine.setSectionLength (slot, steps);
+    }
+
     void saveCurrentAsGlobalPattern (int slot)
     {
         Gesture g (*this, "Save section");
@@ -503,6 +511,7 @@ private:
         int slot = 0;
         bool usedBefore = false, usedAfter = false;
         std::array<int, numVoices> indexBefore {}, indexAfter {};
+        int lengthBefore = 0, lengthAfter = 0;   // section length (0 = longest pattern)
     };
     // One section's override map for one voice (voice numVoices = the delay).
     struct OverrideRecord
@@ -664,6 +673,7 @@ private:
         r.slot = slot;
         r.usedBefore = engine.globalPatterns[(size_t) slot].used;
         r.indexBefore = engine.globalPatterns[(size_t) slot].patternIndex;
+        r.lengthBefore = engine.getSectionLength (slot);
         open.globals.push_back (r);
     }
     void touchGlobal() { touchGlobal (engine.getCurrentGlobalPatternSlot()); }
@@ -822,7 +832,8 @@ private:
         {
             r.usedAfter = engine.globalPatterns[(size_t) r.slot].used;
             r.indexAfter = engine.globalPatterns[(size_t) r.slot].patternIndex;
-            if (r.usedAfter != r.usedBefore || r.indexAfter != r.indexBefore)
+            r.lengthAfter = engine.getSectionLength (r.slot);
+            if (r.usedAfter != r.usedBefore || r.indexAfter != r.indexBefore || r.lengthAfter != r.lengthBefore)
                 globals.push_back (r);
         }
         done.globals = std::move (globals);
@@ -867,6 +878,7 @@ private:
             auto& gp = engine.globalPatterns[(size_t) g.slot];
             gp.used = toAfter ? g.usedAfter : g.usedBefore;
             gp.patternIndex = toAfter ? g.indexAfter : g.indexBefore;
+            gp.sectionLength.store (toAfter ? g.lengthAfter : g.lengthBefore);
         }
     }
 
