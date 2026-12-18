@@ -58,8 +58,13 @@ public:
     static constexpr int maxLength = 64;
 
     explicit StepPattern (int initialActiveLength)
-        : activeLength (initialActiveLength), on ((size_t) maxLength), levels ((size_t) maxLength), offsets ((size_t) maxLength)
+        : activeLength (initialActiveLength), on ((size_t) maxLength), levels ((size_t) maxLength), offsets ((size_t) maxLength),
+          decayScales ((size_t) maxLength), rolls ((size_t) maxLength)
     {
+        for (auto& d : decayScales)
+            d.store (1.0f, std::memory_order_relaxed);
+        for (auto& r : rolls)
+            r.store (1, std::memory_order_relaxed);
         for (auto& l : levels)
             l.store ((int) StepLevel::Normal, std::memory_order_relaxed);
     }
@@ -75,6 +80,7 @@ public:
     StepPattern (StepPattern&& other) noexcept
         : activeLength (other.activeLength.load (std::memory_order_relaxed)),
           on (std::move (other.on)), levels (std::move (other.levels)), offsets (std::move (other.offsets)),
+          decayScales (std::move (other.decayScales)), rolls (std::move (other.rolls)),
           curves (std::move (other.curves)), voiceCurves (std::move (other.voiceCurves))
     {
     }
@@ -84,6 +90,8 @@ public:
         on = std::move (other.on);
         levels = std::move (other.levels);
         offsets = std::move (other.offsets);
+        decayScales = std::move (other.decayScales);
+        rolls = std::move (other.rolls);
         curves = std::move (other.curves);
         voiceCurves = std::move (other.voiceCurves);
         return *this;
@@ -119,6 +127,10 @@ public:
             l.store ((int) StepLevel::Normal, std::memory_order_relaxed);
         for (auto& o : offsets)
             o.store (0, std::memory_order_relaxed);
+        for (auto& d : decayScales)
+            d.store (1.0f, std::memory_order_relaxed);
+        for (auto& r : rolls)
+            r.store (1, std::memory_order_relaxed);
         for (auto& slot : curves)
             slot.active.store (false);
         for (auto& slot : voiceCurves)
@@ -152,6 +164,28 @@ public:
     {
         return offsets[(size_t) step].load (std::memory_order_relaxed);
     }
+
+    // D3: per-step length/decay scale (1.0 = the voice's own decay or length,
+    // unchanged) and roll (the step plays this many evenly spaced hits).
+    static constexpr float minDecayScale = 0.25f, maxDecayScale = 4.0f;
+    static constexpr std::array<int, 6> rollValues { 1, 2, 3, 4, 6, 8 };
+
+    void setDecayScale (int step, float scale)
+    {
+        decayScales[(size_t) step].store (juce::jlimit (minDecayScale, maxDecayScale, scale), std::memory_order_relaxed);
+    }
+    float getDecayScale (int step) const { return decayScales[(size_t) step].load (std::memory_order_relaxed); }
+
+    // snaps to the nearest allowed roll
+    void setRoll (int step, int roll)
+    {
+        int best = 1;
+        for (int r : rollValues)
+            if (std::abs (r - roll) < std::abs (best - roll))
+                best = r;
+        rolls[(size_t) step].store (best, std::memory_order_relaxed);
+    }
+    int getRoll (int step) const { return rolls[(size_t) step].load (std::memory_order_relaxed); }
 
     // For "Make Unique" (see project_raw_dub_song_architecture memory) -
     // no notes on means nothing musically distinguishes this slot, so
@@ -237,7 +271,9 @@ public:
         for (size_t i = 0; i < (size_t) maxLength; ++i)
             if (on[i].load (std::memory_order_relaxed) != other.on[i].load (std::memory_order_relaxed)
                 || levels[i].load (std::memory_order_relaxed) != other.levels[i].load (std::memory_order_relaxed)
-                || offsets[i].load (std::memory_order_relaxed) != other.offsets[i].load (std::memory_order_relaxed))
+                || offsets[i].load (std::memory_order_relaxed) != other.offsets[i].load (std::memory_order_relaxed)
+                || decayScales[i].load (std::memory_order_relaxed) != other.decayScales[i].load (std::memory_order_relaxed)
+                || rolls[i].load (std::memory_order_relaxed) != other.rolls[i].load (std::memory_order_relaxed))
                 return false;
         auto curvesEqual = [] (const auto& a, const auto& b)
         {
@@ -265,6 +301,8 @@ public:
             on[i].store (other.on[i].load (std::memory_order_relaxed), std::memory_order_relaxed);
             levels[i].store (other.levels[i].load (std::memory_order_relaxed), std::memory_order_relaxed);
             offsets[i].store (other.offsets[i].load (std::memory_order_relaxed), std::memory_order_relaxed);
+            decayScales[i].store (other.decayScales[i].load (std::memory_order_relaxed), std::memory_order_relaxed);
+            rolls[i].store (other.rolls[i].load (std::memory_order_relaxed), std::memory_order_relaxed);
         }
 
         for (size_t i = 0; i < curves.size(); ++i)
@@ -284,6 +322,8 @@ private:
     std::vector<std::atomic<bool>> on;
     std::vector<std::atomic<int>> levels;
     std::vector<std::atomic<int>> offsets;
+    std::vector<std::atomic<float>> decayScales;
+    std::vector<std::atomic<int>> rolls;
     // Engine-scope curves, indexed by the instrument's own ParamID enum.
     std::array<CurveSlot, maxParamsPerInstrument> curves;
     // Voice-scope curves (the sends), indexed by VoiceParamID. Separate

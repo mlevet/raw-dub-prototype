@@ -73,6 +73,7 @@ public:
     // (StepButton::hasPitch is false for Kick) - kept uniform so exposing
     // it later needs no data-model change.
     void trigger (int semitoneOffset = 0, float levelGain = 1.0f, const KickVoicingOverrides& overrides = {});
+    double getDecayTauForTest() const { return decayTau; }
     void renderAdd (float* out, int numSamples, double vol = (double) defaultMixLevel (VoiceId::Kick));
     void resetToDefaults(); // for "New Project" - restores every param to its shipped default
     void resetEngineToDefaults();   // everything but the voice-scope layers

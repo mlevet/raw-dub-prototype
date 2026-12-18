@@ -632,6 +632,78 @@ void contractDrumEngineSwitch()
     expect ("zero audio-thread allocations across 40 switches", audioThreadAllocations.load() == 0, juce::String (audioThreadAllocations.load()));
 }
 
+// S13: x8 rolls at 140 BPM (a hit every 13.4 ms) on every drum engine, with
+// the other drum slots rolling too: nothing non-finite, nothing beyond the
+// stability peak, no sample-to-sample jump above rollJumpLimit, no refused
+// roll hit, and no audio-thread allocation.
+std::array<double, numDrumEngines> contractRollsAt (int rollForTest)
+{
+    std::array<double, numDrumEngines> jumps {};
+    std::cout << "x8 rolls at 140 BPM on every drum engine\n";
+    constexpr double sr = 48000.0;
+    constexpr int block = 64;
+    for (int eng = 0; eng < numDrumEngines; ++eng)
+    {
+        AudioEngine engine;
+        engine.prepare (sr, block);
+        engine.setTempoBpm (140.0);
+        for (int slot = 0; slot < numDrumSlots; ++slot)
+        {
+            const auto v = drumSlotVoice (slot);
+            engine.setDrumEngine (v, (DrumEngine) ((eng + slot) % numDrumEngines));
+            auto& p = engine.stepsAt (v, 0);
+            p.clearAll();
+            p.setActiveLength (16);
+            for (int step = 0; step < 16; step += 2)
+            {
+                p.setOn (step, true);
+                p.setRoll (step, rollForTest);
+                p.setLevel (step, StepLevel::Accent);
+            }
+        }
+        engine.publishAllPatterns();
+        engine.play();
+        juce::AudioBuffer<float> buffer (2, block);
+        double previous = 0.0, worstJump = 0.0, peak = 0.0;
+        long nonFinite = 0;
+        audioThreadAllocations.store (0);
+        for (int b = 0; b < (int) (6.0 * sr / block); ++b)
+        {
+            buffer.clear();
+            inAudioCallback = true;
+            engine.renderNextBlock (buffer, block);
+            inAudioCallback = false;
+            for (int i = 0; i < block; ++i)
+            {
+                const double x = buffer.getSample (0, i);
+                if (! std::isfinite (x)) { ++nonFinite; continue; }
+                worstJump = std::max (worstJump, std::abs (x - previous));
+                peak = std::max (peak, std::abs (x));
+                previous = x;
+            }
+        }
+        const juce::String name = "kick slot on engine " + juce::String (eng);
+        expect (name + ": no non-finite sample", nonFinite == 0, juce::String (nonFinite));
+        expect (name + ": peak within the stability limit", peak < 2.0 && peak > minPeak, juce::String (peak, 4));
+        jumps[(size_t) eng] = worstJump;
+        expect (name + ": no refused roll hit", engine.getRollRefusedCount() == 0, juce::String (engine.getRollRefusedCount()));
+        expect (name + ": zero audio-thread allocations", audioThreadAllocations.load() == 0, juce::String (audioThreadAllocations.load()));
+    }
+    return jumps;
+}
+
+// The click limit for rolls is relative: the same four-drum pattern played
+// without rolls already has hard noise onsets (worst jump about 1.4-1.6 across
+// the master limiter), so a roll must not add more than 10% on top of it.
+void contractRolls()
+{
+    const auto plain = contractRollsAt (1);
+    const auto rolled = contractRollsAt (8);
+    for (int eng = 0; eng < numDrumEngines; ++eng)
+        expect ("x8 on engine rotation " + juce::String (eng) + ": worst jump no more than 10% above the unrolled pattern",
+                rolled[(size_t) eng] <= plain[(size_t) eng] * 1.1, "unrolled " + juce::String (plain[(size_t) eng], 4) + ", x8 " + juce::String (rolled[(size_t) eng], 4));
+}
+
 void realtimeNoAllocation (const juce::File& dir)
 {
     std::cout << "audio thread performs no heap allocation (demos in " << dir.getFullPathName() << ")\n";
@@ -759,6 +831,7 @@ int main (int argc, char** argv)
         contractSilenceIsRejected();
         contractDelayEcho();
         contractDrumEngineSwitch();
+        contractRolls();
     }
     if (group == "known-failures" || group == "all")
     {

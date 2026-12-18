@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "DrumVoice.h"
+#include "RollScheduler.h"
 #include "KickSynth.h"
 #include "BassSynth.h"
 #include "SkankSynth.h"
@@ -242,6 +243,13 @@ public:
     // sample of the chunk's first sample.
     using LaneObserver = void (*) (void* context, int lane, std::int64_t firstTransportSample, const float* values, int n);
     void setLaneObserver (LaneObserver f, void* context) { laneObserver = f; laneObserverContext = context; }
+
+    // D3: called on the audio thread for every step hit (the first of a step and
+    // each roll hit) with the transport sample the hit starts on
+    using HitObserver = void (*) (void* context, VoiceId voice, int step, long long transportSample);
+    void setHitObserver (HitObserver f, void* context) { hitObserver = f; hitObserverContext = context; }
+    double samplesPerStep() const;
+    int getRollRefusedCount() const { return rolls.refusedCount(); }
     void takePendingPatterns()
     {
         bool any = publisher<VoiceId::Kick>().takePending();
@@ -880,7 +888,6 @@ private:
     void advanceStep();
     void resolveDelaySends();
     void resolveDelayParams (float& feedbackOut, float& toneOut, float& driveOut, float& wetOut);
-    double samplesPerStep() const;
     // Renders Kick/Bass/Skank/Snare/HiHat into their own scratch buffers, sums them
     // into out (the dry mix, unchanged from before), builds the
     // separately-weighted DelaySend sum, and feeds that to delay.process
@@ -906,12 +913,16 @@ private:
     std::int64_t stepStartSample = 0;
     std::array<ContinuousLane, maxContinuousLanes> lanes;
     std::atomic<int> laneCount { 0 };
+    HitObserver hitObserver = nullptr;
+    void* hitObserverContext = nullptr;
     LaneObserver laneObserver = nullptr;
     void* laneObserverContext = nullptr;
     void evaluateLanes (double samplesPerStepNow);
     // drum slots: trigger / render whichever engine the slot runs
-    void triggerDrum (VoiceId v, float levelGain, int semitoneOffset, float fraction, const GlobalPattern& gp);
     int syncDrumEngine (DrumVoice& slot);   // returns the engine now sounding
+    void triggerDrum (VoiceId v, float levelGain, int semitoneOffset, float fraction, const GlobalPattern& gp, float decayScale = 1.0f);
+    void triggerStepHit (VoiceId v, int step, const GlobalPattern& gp);
+    RollScheduler rolls;   // D3: later hits of rolled steps (audio thread only)
     void renderDrum (VoiceId v, float* out, int numSamples, double gain);
     int globalStep = 0;
     std::atomic<int> globalStepAtomic { 0 };

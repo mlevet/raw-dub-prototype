@@ -2375,7 +2375,127 @@ static void testHitAtEngineSwitch()
             loudestOf (e, 1, 256);   // the switch's own 128-sample cover decay is over after this block
             expect ("trigger after a switch while the old engine rings is audible" + name, loudestOf (e, 8, 256) > 0.02f);
         }
+        {   // a roll hit (S13) due in the first sample of the block after the switch
+            AudioEngine e;
+            e.prepare (48000.0, 500);
+            e.setTempoBpm (120.0);                 // 6000 samples a step: the x2 hit is due at 3000 = 6 blocks
+            for (int v = 0; v < numVoices; ++v) e.stepsAt ((VoiceId) v, 0).clearAll();
+            e.stepsAt (VoiceId::Kick, 0).setOn (0, true);
+            e.stepsAt (VoiceId::Kick, 0).setRoll (0, 2);
+            e.publishAllPatterns();
+            e.play();
+            loudestOf (e, 6, 500);
+            e.setDrumEngine (VoiceId::Kick, (DrumEngine) to);
+            loudestOf (e, 1, 500);                 // the hit starts here; this block also holds the cover decay
+            expect ("a roll hit on the sample the engine changes is audible" + name, loudestOf (e, 1, 500) > 0.02f);
+        }
     }
+}
+
+// S13: step decay scale and rolls (D3).
+static void testStepRolls (const juce::File& file)
+{
+    std::cout << "\n== step record: decay scale and rolls\n";
+    {
+        StepPattern p (16);
+        expect ("neutral defaults", p.getDecayScale (3) == 1.0f && p.getRoll (3) == 1);
+        p.setRoll (0, 5);  expect ("a roll snaps to the nearest allowed value (5 -> 4 or 6)", p.getRoll (0) == 4 || p.getRoll (0) == 6);
+        p.setRoll (0, 99); expect ("roll 99 -> 8", p.getRoll (0) == 8);
+        p.setRoll (0, 0);  expect ("roll 0 -> 1", p.getRoll (0) == 1);
+        p.setDecayScale (1, 100.0f); expect ("decay scale clamps high", p.getDecayScale (1) == StepPattern::maxDecayScale);
+        p.setDecayScale (1, 0.0f);   expect ("decay scale clamps low", p.getDecayScale (1) == StepPattern::minDecayScale);
+        p.setRoll (2, 3); p.setDecayScale (2, 1.5f);
+        StepPattern q (16);
+        expect ("patterns differ before the copy", ! p.contentEquals (q));
+        q.copyFrom (p);
+        expect ("copyFrom carries rolls and decay scales", q.getRoll (2) == 3 && q.getDecayScale (2) == 1.5f && p.contentEquals (q));
+        q.clearAll();
+        expect ("clearAll resets them", q.getRoll (2) == 1 && q.getDecayScale (2) == 1.0f);
+    }
+
+    {   // the scheduler: capacity, order, refusal
+        RollScheduler r;
+        for (int i = 0; i < RollScheduler::capacity; ++i)
+            r.push ({ 1000 - i, VoiceId::Kick, i });
+        expect ("128 hits fit with no refusal (16 voices x 8)", r.size() == 128 && r.refusedCount() == 0);
+        expect ("the 129th is refused and counted, nothing is overwritten", ! r.push ({ 5, VoiceId::Kick, 0 }) && r.refusedCount() == 1 && r.size() == 128);
+        expect ("hits are ordered by due sample", r.nextDue() == 1000 - 127);
+        int fired = 0; long long last = -1; bool ordered = true;
+        r.fireDue (2000, [&] (VoiceId, int step) { ordered = ordered && (1000 - step) >= last; last = 1000 - step; ++fired; });
+        expect ("all 128 fire, oldest first", fired == 128 && ordered && ! r.pending());
+    }
+
+    // timing: exact sample offsets, two rates, several block sizes
+    struct Seen { std::vector<long long> at; };
+    for (double sr : { 44100.0, 48000.0 })
+        for (int block : { 1, 17, 64, 480, 1024 })
+            for (int roll : { 1, 2, 3, 4, 6, 8 })
+            {
+                AudioEngine e;
+                e.prepare (sr, block);
+                e.setTempoBpm (140.0);
+                for (int v = 0; v < numVoices; ++v)
+                    e.stepsAt ((VoiceId) v, 0).clearAll();
+                e.stepsAt (VoiceId::Kick, 0).setActiveLength (16);
+                e.stepsAt (VoiceId::Kick, 0).setOn (0, true);
+                e.stepsAt (VoiceId::Kick, 0).setRoll (0, roll);
+                e.publishAllPatterns();
+                Seen seen;
+                e.setHitObserver ([] (void* c, VoiceId, int, long long t) { static_cast<Seen*> (c)->at.push_back (t); }, &seen);
+                e.play();
+                juce::AudioBuffer<float> buf (2, block);
+                const double sp = e.samplesPerStep();
+                for (long long done = 0; done < (long long) (sp * 1.5); done += block)
+                {
+                    buf.clear();
+                    e.renderNextBlock (buf, block);
+                }
+                std::vector<long long> expected;
+                for (int k = 0; k < roll; ++k)
+                    expected.push_back (k == 0 ? 0 : (long long) std::llround ((double) k * sp / (double) roll));
+                // the first hit of the second step belongs to the next cycle: keep this step's
+                std::vector<long long> got;
+                for (auto t : seen.at) if (t < (long long) std::ceil (sp)) got.push_back (t);
+                expect ("x" + juce::String (roll) + " hits at the expected samples @ " + juce::String ((int) sr) + " block " + juce::String (block),
+                        got == expected);
+            }
+
+    {   // decay scale reaches the voice, neutral does not touch it
+        AudioEngine e;
+        e.prepare (48000.0, 64);
+        e.kick.decayMs.store (200.0f);
+        for (float scale : { 1.0f, 2.0f })
+        {
+            e.stepsAt (VoiceId::Kick, 0).setOn (0, true);
+            e.stepsAt (VoiceId::Kick, 0).setDecayScale (0, scale);
+            e.publishAllPatterns();
+        }
+        e.play();
+        juce::AudioBuffer<float> buf (2, 64);
+        buf.clear(); e.renderNextBlock (buf, 64);
+        expect ("a x2 decay scale doubles the kick's decay time constant", std::abs (e.kick.getDecayTauForTest() - 0.4) < 1e-6);
+    }
+
+    // file and undo
+    AudioEngine e;
+    EditController c (e);
+    e.stepsAt (VoiceId::Snare, 0).setOn (4, true);
+    ProjectIO::save (e, file);
+    const auto plain = file.loadFileAsString();
+    expect ("neutral steps add nothing to the file", ! plain.contains ("rolls") && ! plain.contains ("decayScales"));
+    c.setStepRoll (VoiceId::Snare, 4, 6);
+    c.setStepDecayScale (VoiceId::Snare, 4, 0.5f);
+    ProjectIO::save (e, file);
+    const auto edited = file.loadFileAsString();
+    AudioEngine loaded;
+    expect ("load", ProjectIO::load (loaded, file));
+    expect ("rolls and decay scales survive save and load", loaded.stepsAt (VoiceId::Snare, 0).getRoll (4) == 6 && loaded.stepsAt (VoiceId::Snare, 0).getDecayScale (4) == 0.5f);
+    c.undo(); c.undo();
+    ProjectIO::save (e, file);
+    expect ("undo of both edits restores the file byte for byte", file.loadFileAsString() == plain);
+    c.redo(); c.redo();
+    ProjectIO::save (e, file);
+    expect ("redo reapplies them byte for byte", file.loadFileAsString() == edited);
 }
 
 int main()
@@ -2405,6 +2525,7 @@ int main()
     testControlGrid();
     testDrumEngineChange (temp.getFile());
     testHitAtEngineSwitch();
+    testStepRolls (temp.getFile());
 
     std::cout << (failures == 0 ? "\nall tests passed\n" : "\n" + std::to_string (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;

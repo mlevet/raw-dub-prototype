@@ -139,6 +139,19 @@ juce::var patternToVar (const StepPattern& pattern, int voice, DrumEngine de = D
     obj->setProperty ("on", onArr);
     obj->setProperty ("levels", levelArr);
     obj->setProperty ("offsets", offsetArr);
+    // D3: written only when some step is not neutral, so older projects and
+    // untouched patterns keep their exact file
+    bool anyScale = false, anyRoll = false;
+    juce::Array<juce::var> scaleArr, rollArr;
+    for (int i = 0; i < StepPattern::maxLength; ++i)
+    {
+        scaleArr.add ((double) pattern.getDecayScale (i));
+        rollArr.add (pattern.getRoll (i));
+        anyScale = anyScale || pattern.getDecayScale (i) != 1.0f;
+        anyRoll = anyRoll || pattern.getRoll (i) != 1;
+    }
+    if (anyScale) obj->setProperty ("decayScales", scaleArr);
+    if (anyRoll)  obj->setProperty ("rolls", rollArr);
 
     // sparse: only parameters someone requested a curve for
     auto* curvesObj = new juce::DynamicObject();
@@ -166,6 +179,12 @@ void patternFromVar (const juce::var& v, StepPattern& pattern, int voice, DrumEn
     auto* onArr = v.getProperty ("on", juce::var()).getArray();
     auto* levelArr = v.getProperty ("levels", juce::var()).getArray();
     auto* offsetArr = v.getProperty ("offsets", juce::var()).getArray();
+    if (auto* scaleArr = v.getProperty ("decayScales", juce::var()).getArray())
+        for (int i = 0; i < StepPattern::maxLength && i < scaleArr->size(); ++i)
+            pattern.setDecayScale (i, (float) (double) (*scaleArr)[i]);
+    if (auto* rollArr = v.getProperty ("rolls", juce::var()).getArray())
+        for (int i = 0; i < StepPattern::maxLength && i < rollArr->size(); ++i)
+            pattern.setRoll (i, (int) (*rollArr)[i]);
     if (onArr != nullptr)
         for (int i = 0; i < StepPattern::maxLength && i < onArr->size(); ++i)
         {

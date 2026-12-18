@@ -408,6 +408,10 @@ private:
     // slot's original engine, so with another engine selected they are inert.
     std::array<juce::ComboBox, 4> drumEngineBoxes;
     void setupDrumEngineBoxes();
+    // D3: step button rows of every voice, with the page each is showing
+    struct StepRow { RawDub::VoiceId voice; std::array<RawDub::StepButton, RawDub::numSteps>* buttons; int* page; };
+    std::array<StepRow, RawDub::numVoices> stepRows();
+    void wireRollGestures();
     void refreshDrumEngineBoxes();
     juce::Label kickPresetLabel { {}, "Preset" };
     std::vector<std::unique_ptr<juce::TextButton>> kickPresetButtons;

@@ -97,10 +97,30 @@ void StepButton::paint (juce::Graphics& g)
 
         if (level == StepLevel::Accent)
             paintAccentMarker (g, bar);
+
+        if (roll > 1 || decayScale != 1.0f)
+        {
+            juce::String text = roll > 1 ? "x" + juce::String (roll) : juce::String();
+            if (decayScale != 1.0f)
+                text += (text.isEmpty() ? "d" : " d") + juce::String (decayScale, 2);
+            g.setFont (juce::Font (10.0f));
+            g.setColour (juce::Colours::red);
+            g.drawText (text, getLocalBounds().removeFromTop (12), juce::Justification::centred);
+        }
     }
 
     g.setColour (juce::Colours::black);
     g.drawRect (full, 1.0f);
+}
+
+void StepButton::setRoll (int newRoll)
+{
+    if (roll != newRoll) { roll = newRoll; repaint(); }
+}
+
+void StepButton::setDecayScale (float newScale)
+{
+    if (decayScale != newScale) { decayScale = newScale; repaint(); }
 }
 
 void StepButton::paintAccentMarker (juce::Graphics& g, juce::Rectangle<float> bar)
@@ -124,6 +144,9 @@ void StepButton::mouseDown (const juce::MouseEvent& e)
     dragStartY = e.getScreenY();
     dragStartOffset = semitoneOffset;
     dragStartLevelIndex = static_cast<int> (level);
+    dragStartRoll = roll;
+    dragStartDecayScale = decayScale;
+    hDrag = e.mods.isShiftDown() ? HDrag::roll : e.mods.isAltDown() ? HDrag::decay : HDrag::level;
     dragging = false;
     draggingVertical = false;
 }
@@ -141,7 +164,7 @@ void StepButton::mouseDrag (const juce::MouseEvent& e)
         int absX = deltaX < 0 ? -deltaX : deltaX;
         int absY = deltaY < 0 ? -deltaY : deltaY;
 
-        if (hasPitch && absY > dragThresholdPx && absY >= absX)
+        if (hasPitch && hDrag == HDrag::level && absY > dragThresholdPx && absY >= absX)
         {
             dragging = true;
             draggingVertical = true;
@@ -205,6 +228,36 @@ void StepButton::mouseDrag (const juce::MouseEvent& e)
             repaint();
             if (onPitchDrag)
                 onPitchDrag (semitoneOffset, 0);
+        }
+    }
+    else if (hDrag == HDrag::roll)
+    {
+        int index = 0;
+        for (size_t i = 0; i < StepPattern::rollValues.size(); ++i)
+            if (StepPattern::rollValues[i] == dragStartRoll)
+                index = (int) i;
+        index = juce::jlimit (0, (int) StepPattern::rollValues.size() - 1, index + deltaX / pixelsPerLevel);
+        const int newRoll = StepPattern::rollValues[(size_t) index];
+        if (newRoll != roll)
+        {
+            roll = newRoll;
+            repaint();
+            if (onRollDrag)
+                onRollDrag (roll);
+        }
+    }
+    else if (hDrag == HDrag::decay)
+    {
+        // 60 px per doubling, snapped to eighths of an octave so 1.0 is reachable
+        const float octaves = std::round ((float) deltaX / 60.0f * 8.0f) / 8.0f;
+        const float newScale = juce::jlimit (StepPattern::minDecayScale, StepPattern::maxDecayScale,
+                                             dragStartDecayScale * std::pow (2.0f, octaves));
+        if (newScale != decayScale)
+        {
+            decayScale = newScale;
+            repaint();
+            if (onDecayScaleDrag)
+                onDecayScaleDrag (decayScale);
         }
     }
     else

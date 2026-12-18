@@ -99,6 +99,22 @@ public:
         engine.publishPattern (v);
     }
 
+    void setStepDecayScale (VoiceId v, int step, float scale)
+    {
+        Gesture g (*this, "Step decay");
+        touchCurrentSlot (v);
+        current (v).setDecayScale (step, scale);
+        engine.publishPattern (v);
+    }
+
+    void setStepRoll (VoiceId v, int step, int roll)
+    {
+        Gesture g (*this, "Step roll");
+        touchCurrentSlot (v);
+        current (v).setRoll (step, roll);
+        engine.publishPattern (v);
+    }
+
     void setSkankChordMinor (int step, bool minor)
     {
         Gesture g (*this, "Chord quality");
