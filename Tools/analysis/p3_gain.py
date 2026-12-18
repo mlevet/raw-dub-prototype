@@ -3,7 +3,7 @@
 (valid below full scale); the kick contribution of a mix is M(all) - M(all - kick), so 'kick line change' compares it with and without the bass, inside a window after each kick hit.
   p3_gain.py GAIN_DIR STAGE_DIR"""
 import sys, numpy as np, soundfile as sf
-G, S = sys.argv[1:3]
+G, S = sys.argv[1:3]; GAINS = [int(x) for x in sys.argv[3:]] or [0, 3, 6]
 M = lambda x: np.tanh(0.9 * x)
 inv = lambda y: np.arctanh(np.clip(y, -0.999999, 0.999999)) / 0.9
 db = lambda v: 20 * np.log10(max(v, 1e-12))
@@ -11,7 +11,7 @@ rd = lambda f: sf.read(f)[0][: 40 * 44100]
 old = {'Steppers149': 'steppers', 'Rockers96': 'rockers96'}
 for nm in ('Steppers149', 'Rockers96', 'Roots76'):
     print(f'== {nm}')
-    for g in (0, 3, 6):
+    for g in GAINS:
         a, b, k = (rd(f'{G}/{nm}_g{g}_{t}_dry.wav') for t in ('all', 'bass', 'kick'))
         A, B, K = inv(a), inv(b), inv(k)
         # onsets of the kick: local maxima of |kick| envelope above 50% of the peak, 150 ms apart

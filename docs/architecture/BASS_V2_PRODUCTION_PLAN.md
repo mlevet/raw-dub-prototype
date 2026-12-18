@@ -150,3 +150,5 @@ A bass sine at +9 dBFS in the soft clip takes the kick line down by 10.9 dB (at 
 | D11 | Drift retained provisionally, default 0. Speed stays provisional. The Nomadix residual is left alone. |
 
 **P2 as built differs from the table in section 9 in one respect.** The cut-over (replacing the old Bass parameter table, serialising the new one, project format 3, retiring `BassSynth`) cannot coexist with "old path still renders, goldens unchanged": the Bass voice id has one table and one voice. P2 therefore adds the new table, mappings, tapers, lane cap and a silent `BassVoice` skeleton **beside** the old path, tested, not wired. The cut-over, format 3 and the golden re-record (with consent) move to P3 together with the DSP.
+
+**Stage status (2026-12-18):** P1 to P7 are built; see BASS_V2_P3_CUTOVER.md, P4_DRAW, P5_ARTICULATION, P6_LANES and P7_FINAL for what each stage did and measured. The user's "P4" was this plan's lane work (P6 content); P4's own content (Fold, Focus, Metal, Instability with tapers) was built in P2/P3.

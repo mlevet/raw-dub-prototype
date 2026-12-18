@@ -71,7 +71,7 @@ inline const std::vector<InstrumentPreset>& kickPresets()
 }
 
 // Bass V2 presets. Values are the NORMALISED sliders (see BassV2Mapping.h); Tune is never touched (the line's own root). Round is the shipped default
-// (E9b pattern C); Edge is the G6 timbre of E9 (hint of Metal, a little Fold, Instability 0.05, Focus 0.06 through the tapers); Heavy is a fatter, driven
+// (E9b pattern C); Edge is the G6 timbre of E9 (hint of Metal, a little Fold, Instability 0.05, Focus 0.06 through the tapers) with the G3 accent (Metal+Fold push, 150 ms) on Accent steps, Bite the same with the G4 accent (Focus push); Heavy is a fatter, driven
 // round tone; Metal is the industrial end; Glide is a legato line with short slides.
 inline const std::vector<InstrumentPreset>& bassPresets()
 {
@@ -82,10 +82,12 @@ inline const std::vector<InstrumentPreset>& bassPresets()
     auto with = [] (std::vector<PresetValue> a, std::initializer_list<PresetValue> b) { for (const auto& x : b) { for (auto& y : a) if (y.paramId == x.paramId) { y.value = x.value; goto next; } a.push_back (x); next:; } return a; };
     static const std::vector<InstrumentPreset> presets {
         { "Round",  base(), -1, 0 },
-        { "Edge",   with (base(), { v (B::Metal, 0.026f), v (B::Fold, 0.208f), v (B::Instability, 0.362f), v (B::Focus, 0.534f) }), -1, 0 },
+        { "Edge",   with (base(), { v (B::Metal, 0.026f), v (B::Fold, 0.208f), v (B::Instability, 0.362f), v (B::Focus, 0.534f), v (B::AccentMetalFold, 1.0f), v (B::AccentDecay, 150.0f) }), -1, 0 },
         { "Heavy",  with (base(), { v (B::Weight, 0.5f), v (B::Grit, 0.6f) }), -1, 0 },
         { "Metal",  with (base(), { v (B::Metal, 0.61f), v (B::Fold, 0.67f), v (B::Instability, 0.3f) }), -1, 0 },
         { "Glide",  with (base(), { v (B::Length, 1000.0f), v (B::Glide, 40.0f) }), -1, 1 },
+        // Edge with the G4 accent (Focus push) instead of the G3 one
+        { "Bite",   with (base(), { v (B::Metal, 0.026f), v (B::Fold, 0.208f), v (B::Instability, 0.362f), v (B::Focus, 0.534f), v (B::AccentFocus, 1.0f), v (B::AccentDecay, 150.0f) }), -1, 0 },
     };
     return presets;
 }
