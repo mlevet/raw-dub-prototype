@@ -2,12 +2,12 @@
 # fingerprint: juce=3ba67d4585e9 (JUCE v8.0.13); compiler=clang 21.0.0 (clang-2100.1.1.101); build=Release; flags=-O3 -DNDEBUG; platform=Mac OSX 26.3.2 64-bit
 # 44100 Hz, 60 s, error of each block size vs the 512-frame render
 # demo frames max_abs_diff rms_diff
-Rockers96 64 7.376181e-02 2.133409e-03
-Rockers96 256 7.376181e-02 1.632336e-03
-Rockers96 1024 7.157850e-02 2.279391e-03
+Rockers96 64 7.376181e-02 2.154343e-03
+Rockers96 256 7.376181e-02 1.604039e-03
+Rockers96 1024 7.157850e-02 2.275594e-03
 Roots76 64 0.000000e+00 0.000000e+00
 Roots76 256 0.000000e+00 0.000000e+00
-Roots76 1024 1.535419e-01 3.299297e-03
-Steppers149 64 8.046920e-02 1.790261e-03
-Steppers149 256 8.046920e-02 1.393599e-03
-Steppers149 1024 9.139974e-02 1.789066e-03
+Roots76 1024 1.537541e-01 3.300440e-03
+Steppers149 64 8.235984e-02 1.758866e-03
+Steppers149 256 8.235984e-02 1.373648e-03
+Steppers149 1024 9.143950e-02 1.776691e-03
