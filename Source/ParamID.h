@@ -2,6 +2,16 @@
 
 namespace RawDub
 {
+// "No curve, no override": what a resolved parameter value is when nothing
+// supplies it, so the engine's own knob is used. Unipolar parameters (every
+// range starts at 0 or above) have always tested `value >= 0`; that cannot
+// work for a bipolar one (SampleTune, -24..24), whose negative values are real.
+// This value lies below every parameter range, so `>= 0` still reads it as
+// unset, and isSetParam() is the test that is also right for a bipolar parameter.
+constexpr float unsetParam = -1.0e30f;
+constexpr bool isSetParam (float v) noexcept { return v > -1.0e29f; }
+constexpr float pickParam (float overrideValue, float knob) noexcept { return isSetParam (overrideValue) ? overrideValue : knob; }
+
 // Shared fixed cap on how many distinct paramIds any ONE instrument's
 // enum below can hold - sizes StepPattern::curves and AudioEngine::
 // OverrideSlots (both fixed std::arrays indexed directly by paramId,

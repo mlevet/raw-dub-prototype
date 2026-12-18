@@ -120,7 +120,7 @@ void KickSynth::trigger (int semitoneOffset, float levelGain, const KickVoicingO
 
     noise.setSeed (noiseSeed);
 
-    layers.trigger (levelGain, (float) pick (overrides.sampleLevel, layers.sampleLevel), (float) pick (overrides.sampleTune, layers.sampleTune),
+    layers.trigger (levelGain, (float) pick (overrides.sampleLevel, layers.sampleLevel), (float) pickParam (overrides.sampleTune, layers.sampleTune.load()),
                     (float) pick (overrides.synthLevel, layers.synthLevel), (float) pick (overrides.bits, layers.bits),
                     (float) pick (overrides.crushHz, layers.crushHz));
 

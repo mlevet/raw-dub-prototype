@@ -76,7 +76,7 @@ void PercSynth::trigger (float levelGain, const PercVoicingOverrides& overrides)
                   juce::jmax (0.002, (double) pick (overrides.ringMs, ringMs) / 1000.0), modalGain);
     crackBurst.strike (juce::jlimit (0.0, 1.0, (double) pick (overrides.crack, crack)));
 
-    layers.trigger (levelGain, pick (overrides.sampleLevel, layers.sampleLevel), pick (overrides.sampleTune, layers.sampleTune),
+    layers.trigger (levelGain, pick (overrides.sampleLevel, layers.sampleLevel), pickParam (overrides.sampleTune, layers.sampleTune.load()),
                     pick (overrides.synthLevel, layers.synthLevel), pick (overrides.bits, layers.bits), pick (overrides.crushHz, layers.crushHz));
 }
 
