@@ -173,6 +173,27 @@ target_link_libraries(RawDubDemo PRIVATE
     juce::juce_recommended_warning_flags
 )
 
+juce_add_console_app(RawDubBassParity
+    PRODUCT_NAME "RawDubBassParity"
+)
+juce_generate_juce_header(RawDubBassParity)
+target_sources(RawDubBassParity PRIVATE
+    Tools/RawDubBassParity.cpp
+    Source/AudioEngine.cpp
+    Source/ProjectIO.cpp
+    Source/KickSynth.cpp
+    Source/BassVoice.cpp
+    Source/SkankSynth.cpp
+    Source/SnareSynth.cpp
+    Source/HiHatSynth.cpp
+    Source/DubDelay.cpp
+    Source/Sampler.cpp
+    Source/PercSynth.cpp
+    Source/LeadSynth.cpp
+)
+target_compile_definitions(RawDubBassParity PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(RawDubBassParity PRIVATE juce::juce_audio_formats juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
 # Phase 0 safety net - see docs/DESIGN_REVIEW.md.
 # RawDubRegressions: DSP contract checks and known-failure reproductions.
 # RawDubBaseline: golden renders of demos/*.json and callback timing.
