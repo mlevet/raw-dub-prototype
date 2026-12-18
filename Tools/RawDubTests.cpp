@@ -3175,23 +3175,44 @@ static void testDrumLengthsC0 (const juce::File& file)
                 slot1 == 64 && slot9 == 16 && none == 16);
     }
 
-    // 5. loading: lengths outside 1..64 in a file
+    // 5. lengths outside 1..64: the setter and the loader clamp them (0 and negative -> 1, past 64 -> 64), and such a project plays
     {
+        StepPattern p (16);
+        p.setActiveLength (0);    expect ("setActiveLength (0) -> 1", p.getActiveLength() == 1);
+        p.setActiveLength (-3);   expect ("setActiveLength (-3) -> 1", p.getActiveLength() == 1);
+        p.setActiveLength (100);  expect ("setActiveLength (100) -> 64", p.getActiveLength() == StepPattern::maxLength);
+        p.setActiveLength (37);   expect ("setActiveLength (37) stays 37", p.getActiveLength() == 37);
+        StepPattern q (0), r (999);
+        expect ("the constructor clamps too", q.getActiveLength() == 1 && r.getActiveLength() == StepPattern::maxLength);
+
         AudioEngine e;
         e.stepsAt (VoiceId::Drum7, 0).setOn (0, true);
         ProjectIO::save (e, file);
-        auto text = file.loadFileAsString();
+        const auto text = file.loadFileAsString();
         for (int bad : { 0, -3, 100 })
         {
-            auto t = text;
-            // the first activeLength in the file belongs to the first voice; patch every occurrence of the default 16
-            t = t.replace ("\"activeLength\": 16", "\"activeLength\": " + juce::String (bad)).replace ("\"activeLength\":16", "\"activeLength\":" + juce::String (bad));
+            auto t = text.replace ("\"activeLength\": 16", "\"activeLength\": " + juce::String (bad)).replace ("\"activeLength\":16", "\"activeLength\":" + juce::String (bad));
+            expect ("the test file really contains the bad length " + juce::String (bad), t != text);
             file.replaceWithText (t);
             AudioEngine l;
-            const bool loaded = ProjectIO::load (l, file);
-            const int got = l.stepsAt (VoiceId::Kick, 0).getActiveLength();
-            std::cout << "  FINDING (pre-existing): a file with activeLength " << bad << " loads " << (loaded ? "and gives" : "(refused)") << " length " << got
-                      << (loaded && (got < 1 || got > StepPattern::maxLength) ? "  <- outside 1..64, the engine would take a modulo by it" : "") << "\n";
+            expect ("a project with length " + juce::String (bad) + " loads", ProjectIO::load (l, file));
+            const int want = juce::jlimit (1, StepPattern::maxLength, bad);
+            bool all = true;
+            for (int v = 0; v < numVoices; ++v)
+                all = all && l.stepsAt ((VoiceId) v, 0).getActiveLength() >= 1 && l.stepsAt ((VoiceId) v, 0).getActiveLength() <= StepPattern::maxLength;
+            expect ("every loaded length is within 1..64 (bad value " + juce::String (bad) + ")", all && l.stepsAt (VoiceId::Kick, 0).getActiveLength() == want);
+            l.prepare (48000.0, 64);
+            l.publishAllPatterns();
+            l.play();
+            juce::AudioBuffer<float> buf (2, 64);
+            bool finite = true;
+            for (int i = 0; i < 400; ++i)
+            {
+                buf.clear();
+                l.renderNextBlock (buf, 64);
+                for (int k = 0; k < 64; ++k) finite = finite && std::isfinite (buf.getSample (0, k));
+            }
+            expect ("and it plays without a crash or a non-finite sample (bad value " + juce::String (bad) + ")", finite);
         }
     }
 }

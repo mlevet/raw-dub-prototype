@@ -58,7 +58,7 @@ public:
     static constexpr int maxLength = 64;
 
     explicit StepPattern (int initialActiveLength)
-        : activeLength (initialActiveLength), on ((size_t) maxLength), levels ((size_t) maxLength), offsets ((size_t) maxLength),
+        : activeLength (juce::jlimit (1, maxLength, initialActiveLength)), on ((size_t) maxLength), levels ((size_t) maxLength), offsets ((size_t) maxLength),
           decayScales ((size_t) maxLength), rolls ((size_t) maxLength)
     {
         for (auto& d : decayScales)
@@ -97,7 +97,9 @@ public:
         return *this;
     }
 
-    void setActiveLength (int newLength) { activeLength.store (newLength, std::memory_order_relaxed); }
+    // 1..maxLength: the audio thread takes a modulo by this value and indexes the fixed storage with the result,
+    // so a value from a file or a caller can never be 0, negative or past the storage
+    void setActiveLength (int newLength) { activeLength.store (juce::jlimit (1, maxLength, newLength), std::memory_order_relaxed); }
     int getActiveLength() const { return activeLength.load (std::memory_order_relaxed); }
 
     void toggle (int step)
