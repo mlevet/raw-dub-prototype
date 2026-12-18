@@ -16,7 +16,9 @@ namespace RawDub
 // The UI sliders in MainComponent.cpp still carry their own copies of
 // these ranges (kept in sync by hand, "must match resolve*" comments);
 // a later stage can read them from here.
-enum class ParamRate  { trigger };   // resolved once per trigger/step, not per sample
+// trigger: resolved once per trigger/step. continuous: evaluated on the engine's
+// control grid (ControlGrid.h) and smoothed per sample; no parameter uses it yet.
+enum class ParamRate  { trigger, continuous };
 enum class ParamScope { engine, voice };  // engine: reset on engine change; voice: survives it
 
 struct ParamInfo

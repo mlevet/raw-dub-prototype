@@ -3,6 +3,22 @@ Everything below is uncommitted work since the last commit
 (fa74f21, "64-step Bass phrases via a 4-page editor").
 =======================================================================
 
+S11 (2026-12-18) - CONTROL GRID AND CONTINUOUS RATE (D5), NOT YET USED
+-----------------------------------------------------------------------
+New Source/ControlGrid.h: a grid of controlGridSize = 32 samples counted from
+the transport start (Play), and ContinuousLane (value at the period start,
+target, per-sample linear ramp). ParamRate gains `continuous`; no table row
+uses it. AudioEngine: addContinuousParam(voice, id) registers a lane (max 8,
+transport stopped), baseParamOf(), getLaneValues(lane) for a future synth,
+setLaneObserver() test seam. renderNextBlock keeps an integer transportSample
+and stepStartSample; with at least one lane, chunks also end at grid points,
+and at each grid point every lane is evaluated at the musical position
+((step + fraction of the step) / pattern length) from the curve or section
+override (the knob if neither), then ramps from the previous value over the
+next 32 samples. With no lane the render path is exactly what it was.
+Lanes are not read from the tables yet (nothing is continuous): a later stage
+calls addContinuousParam from prepare() for rows whose rate is continuous.
+
 S10 (2026-12-22) - EXPLICIT SECTION LENGTH, INDEPENDENT VOICE CYCLES (D4)
 -----------------------------------------------------------------------
 GlobalPattern::sectionLength (atomic, 0 = the longest playing pattern, which
