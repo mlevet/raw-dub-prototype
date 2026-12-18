@@ -1372,6 +1372,208 @@ static void testEditController (const juce::File& file)
     }
 }
 
+// ---- S7b: parameters and mixing through the EditController ----
+static void testEditControllerParams (const juce::File& file)
+{
+    std::cout << "\n== EditController (parameters, mixing, presets, delay)\n";
+    auto demo = juce::File (__FILE__).getParentDirectory().getParentDirectory().getChildFile ("demos/Roots76.json");
+
+    // every parameter cell the UI can write: knobs by id, engine/mode choices, toggles, faders, sends, delay
+    auto collectFloats = [] (AudioEngine& e)
+    {
+        std::vector<std::atomic<float>*> v;
+        auto add = [&v] (auto& synth, int count, auto asId)
+        {
+            for (int i = 0; i < count; ++i)
+                if (auto* p = synth.getParam (asId (i)))
+                    v.push_back (p);
+        };
+        add (e.kick,  (int) KickParamID::Count,  [] (int i) { return (KickParamID) i; });
+        add (e.bass,  (int) BassParamID::Count,  [] (int i) { return (BassParamID) i; });
+        add (e.skank, (int) SkankParamID::Count, [] (int i) { return (SkankParamID) i; });
+        add (e.snare, (int) SnareParamID::Count, [] (int i) { return (SnareParamID) i; });
+        add (e.perc,  (int) PercParamID::Count,  [] (int i) { return (PercParamID) i; });
+        add (e.lead,  (int) LeadParamID::Count,  [] (int i) { return (LeadParamID) i; });
+        add (e.hihat, (int) HiHatParamID::Count, [] (int i) { return (HiHatParamID) i; });
+        for (auto& m : e.mix) { v.push_back (&m.level); v.push_back (&m.sends[0]); v.push_back (&m.sends[1]); }
+        v.push_back (&e.delay.timeMs); v.push_back (&e.delay.feedback); v.push_back (&e.delay.toneHz);
+        v.push_back (&e.delay.drive);  v.push_back (&e.delay.wet);
+        v.push_back (&e.bass.amRatio);
+        return v;
+    };
+
+    // basics: one drag = one step, no-ops dropped, undo and redo exact
+    {
+        AudioEngine e;
+        expect ("demo loads", demo.existsAsFile() && ProjectIO::load (e, demo));
+        EditController c (e);
+        const auto start = projectHash (e, file);
+
+        c.beginGesture ("drag");
+        for (int i = 1; i <= 30; ++i)
+            c.setValue (e.mix[(size_t) VoiceId::Bass].level, 0.5f + 0.01f * (float) i);
+        c.endGesture();
+        expect ("a 30-write knob drag is one undo step", c.getNumUndoSteps() == 1);
+        const auto moved = projectHash (e, file);
+        expect ("the drag changed the project", moved != start);
+
+        const float before = e.delay.wet.load();
+        c.beginGesture ("there and back");
+        c.setValue (e.delay.wet, 0.9f);
+        c.setValue (e.delay.wet, before);
+        c.endGesture();
+        expect ("a drag that returns to its start leaves no step", c.getNumUndoSteps() == 1);
+
+        c.setValue (e.delay.bypass, ! e.delay.bypass.load());
+        c.setValue (e.delay.syncDivision, (e.delay.syncDivision.load() + 1) % DubDelay::numSyncDivisions);
+        c.setDelayLength (e.delayPattern.getActiveLength() == 16 ? 32 : 16);
+        c.setValue (e.skank.minorChord, ! e.skank.minorChord.load());
+        c.setValue (e.bass.engine, (e.bass.engine.load() + 1) % 3);
+        expect ("bypass, sync, delay length, chord default and engine are steps", c.getNumUndoSteps() == 6);
+        while (c.undo()) {}
+        expect ("undo everything restores the start", projectHash (e, file) == start);
+        while (c.redo()) {}
+        expect ("redo everything", c.getNumUndoSteps() == 6);
+    }
+
+    // presets: one gesture each, all six synths; undo restores every cell it wrote
+    {
+        AudioEngine e;
+        ProjectIO::load (e, demo);
+        EditController c (e);
+        const auto start = projectHash (e, file);
+        int steps = 0;
+        bool eachAtMostOne = true;
+        auto one = [&] { const int n = c.getNumUndoSteps(); eachAtMostOne = eachAtMostOne && n - steps <= 1; steps = n; };
+        c.applyPreset (e.kick,  kickPresets().back());  one();
+        c.applyPreset (e.bass,  bassPresets().back());  one();
+        c.applyPreset (e.skank, skankPresets().back()); one();
+        c.applyPreset (e.snare, snarePresets().back()); one();
+        c.applyPreset (e.perc,  percPresets().back());  one();
+        c.applyPreset (e.lead,  leadPresets().back());  one();
+        expect ("each preset is at most one undo step, most change something (" + juce::String (steps) + " of 6)", eachAtMostOne && steps >= 4);
+        const auto end = projectHash (e, file);
+        expect ("presets changed the project", end != start);
+        while (c.undo()) {}
+        expect ("undo of every preset restores the start byte-identically", projectHash (e, file) == start);
+        while (c.redo()) {}
+        expect ("redo of every preset", projectHash (e, file) == end);
+
+        // the same preset through the controller and directly gives the same state
+        AudioEngine a, b;
+        ProjectIO::load (a, demo);
+        ProjectIO::load (b, demo);
+        EditController ca (a);
+        ca.applyPreset (a.skank, skankPresets()[2]);
+        applyPreset (b.skank, skankPresets()[2]);
+        expect ("controller preset == direct preset", projectHash (a, file) == projectHash (b, file));
+    }
+
+    // mute goes through the live-event queue: undo queues the previous state
+    {
+        AudioEngine e;
+        ProjectIO::load (e, demo);
+        e.prepare (44100.0, 512);
+        juce::AudioBuffer<float> buf (2, 512);
+        EditController c (e);
+        const bool was = e.mix[(size_t) VoiceId::Snare].mute.load();
+        c.setMuted (VoiceId::Snare, ! was);
+        e.renderNextBlock (buf, 512);
+        expect ("mute lands at the next block", e.mix[(size_t) VoiceId::Snare].mute.load() == ! was);
+        c.undo();
+        e.renderNextBlock (buf, 512);
+        expect ("undo unmutes at the next block", e.mix[(size_t) VoiceId::Snare].mute.load() == was);
+        c.redo();
+        e.renderNextBlock (buf, 512);
+        expect ("redo mutes again", e.mix[(size_t) VoiceId::Snare].mute.load() == ! was);
+    }
+
+    // the property test: 500 random gestures over step data AND parameters, undo all, redo all
+    {
+        AudioEngine e;
+        ProjectIO::load (e, demo);
+        e.prepare (44100.0, 512);
+        juce::AudioBuffer<float> buf (2, 512);
+        EditController c (e, 1000);
+        auto cells = collectFloats (e);
+        juce::Random rnd (20261218);
+        std::vector<juce::String> hashes { projectHash (e, file) };
+        auto randomVoice = [&] { return (VoiceId) rnd.nextInt (numVoices); };
+
+        for (int g = 0; g < 500; ++g)
+        {
+            const auto v = randomVoice();
+            switch (rnd.nextInt (12))
+            {
+                case 0: c.toggleStep (v, rnd.nextInt (StepPattern::maxLength)); break;
+                case 1: c.setStepPitch (v, rnd.nextInt (StepPattern::maxLength), rnd.nextInt (25) - 12); break;
+                case 2: c.selectPattern (v, rnd.nextInt (AudioEngine::bankSize)); break;
+                case 3: c.makeUnique (v); break;
+                case 4: case 5: case 6:
+                    c.setValue (*cells[(size_t) rnd.nextInt ((int) cells.size())], rnd.nextFloat()); break;
+                case 7:   // a knob drag
+                {
+                    auto& cell = *cells[(size_t) rnd.nextInt ((int) cells.size())];
+                    c.beginGesture ("drag");
+                    for (int i = 0, n = 2 + rnd.nextInt (10); i < n; ++i)
+                        c.setValue (cell, rnd.nextFloat());
+                    c.endGesture();
+                    break;
+                }
+                case 8: c.setMuted (v, rnd.nextBool()); e.renderNextBlock (buf, 512); break;
+                case 9: switch (rnd.nextInt (3))
+                        {
+                            case 0: c.applyPreset (e.bass,  bassPresets()[(size_t) rnd.nextInt ((int) bassPresets().size())]); break;
+                            case 1: c.applyPreset (e.snare, snarePresets()[(size_t) rnd.nextInt ((int) snarePresets().size())]); break;
+                            default: c.applyPreset (e.lead, leadPresets()[(size_t) rnd.nextInt ((int) leadPresets().size())]); break;
+                        } break;
+                case 10: { const int lens[] = { 4, 16, 32, 64 }; c.setDelayLength (lens[rnd.nextInt (4)]); break; }
+                default:
+                    switch (rnd.nextInt (4))
+                    {
+                        case 0: c.setValue (e.delay.bypass, rnd.nextBool()); break;
+                        case 1: c.setValue (e.delay.syncDivision, rnd.nextInt (DubDelay::numSyncDivisions)); break;
+                        case 2: c.setValue (e.skank.openVoicing, rnd.nextBool()); break;
+                        default: c.setValue (e.snare.modeSet, rnd.nextInt (3)); break;
+                    }
+            }
+            const int steps = c.getNumUndoSteps();
+            auto h = projectHash (e, file);
+            expect ("op " + juce::String (g) + ": at most one new step", steps - ((int) hashes.size() - 1) <= 1);
+            if (steps > (int) hashes.size() - 1)
+                hashes.push_back (h);
+            else if (h != hashes.back())
+                expect ("op " + juce::String (g) + " changed the project without an undo step", false);
+        }
+        const int total = c.getNumUndoSteps();
+        expect ("500 random operations produced many undo steps (" + juce::String (total) + ")", total > 300);
+        const auto endHash = hashes.back();
+        expect ("end state differs from start", endHash != hashes.front());
+
+        int bad = 0, n = 0;
+        while (c.canUndo())
+        {
+            c.undo();
+            ++n;
+            e.renderNextBlock (buf, 512);      // lets queued mute events land
+            if (projectHash (e, file) != hashes[(size_t) (total - n)])
+                ++bad;
+        }
+        expect ("undo all: " + juce::String (n) + " steps, every intermediate state and the start byte-identical", n == total && bad == 0);
+        int redone = 0, badRedo = 0;
+        while (c.canRedo())
+        {
+            c.redo();
+            ++redone;
+            e.renderNextBlock (buf, 512);
+            if (projectHash (e, file) != hashes[(size_t) redone])
+                ++badRedo;
+        }
+        expect ("redo all: " + juce::String (redone) + " steps, every state and the end byte-identical",
+                redone == total && badRedo == 0 && projectHash (e, file) == endHash);
+    }
+}
+
 int main()
 {
     juce::TemporaryFile temp (".json");
@@ -1392,6 +1594,7 @@ int main()
     testLiveEvents();
     testVoiceScopeSends (temp.getFile());
     testEditController (temp.getFile());
+    testEditControllerParams (temp.getFile());
 
     std::cout << (failures == 0 ? "\nall tests passed\n" : "\n" + std::to_string (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;

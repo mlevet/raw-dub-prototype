@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "AudioEngine.h"
+#include "InstrumentPreset.h"
 #include <functional>
 #include <vector>
 
@@ -11,7 +12,10 @@ namespace RawDub
 // S7a covers step data and pattern operations: toggle, level, pitch, chord
 // quality, length, clear, paste, make-unique and pattern select. (Copy only
 // fills the scratch clipboard, which is not project state, so it makes no
-// undo step.) S7b adds parameters and mixing, S7c curves, sections and song.
+// undo step.) S7b adds parameters and mixing: every knob, engine/mode choice
+// and toggle (any std::atomic cell), presets, volume, mute, sends and the
+// delay settings. S7c adds curves, section overrides, sections and song.
+// Not undoable by decision: tempo and transport.
 //
 // A GESTURE is the unit of undo: mouse-down to mouse-up on a step, or one
 // whole pattern operation. beginGesture/endGesture nest and the outermost
@@ -110,6 +114,50 @@ public:
         current (v).clearAll();
     }
 
+    // ---- parameters and mixing (S7b) ----
+    // Any atomic cell of project state: knob, send, volume, engine choice,
+    // mode, toggle. Call it for every change of a drag; the whole drag is one
+    // step when the UI wraps it in a gesture (slider drag start / end).
+    template <typename T>
+    void setValue (std::atomic<T>& cell, typename std::atomic<T>::value_type value)
+    {
+        Gesture g (*this, "Parameter");
+        std::atomic<T>* p = &cell;
+        touchCell (p, (double) cell.load(), [p] (double d) { p->store ((T) d); });
+        cell.store (value);
+        noteAfter (p, (double) value);
+    }
+
+    // Mute goes through the live-event queue like a manual mute always did
+    // (it lands at the next block); undo queues the previous state the same way.
+    void setMuted (VoiceId v, bool muted)
+    {
+        Gesture g (*this, "Mute");
+        auto* key = &engine.mix[(size_t) v].mute;
+        touchCell (key, key->load() ? 1.0 : 0.0, [this, v] (double d) { engine.setMuted (v, d != 0.0); });
+        engine.setMuted (v, muted);
+        noteAfter (key, muted ? 1.0 : 0.0);
+    }
+
+    // Delay lane length (the delay lane is curves plus a length, no steps).
+    void setDelayLength (int length)
+    {
+        Gesture g (*this, "Delay length");
+        auto* e = &engine;
+        touchCell (&engine.delayPattern, (double) engine.delayPattern.getActiveLength(),
+                   [e] (double d) { e->delayPattern.setActiveLength ((int) d); });
+        engine.delayPattern.setActiveLength (length);
+        noteAfter (&engine.delayPattern, (double) length);
+    }
+
+    // A preset is one gesture over every cell it writes.
+    template <typename Synth>
+    void applyPreset (Synth& synth, const InstrumentPreset& preset)
+    {
+        Gesture g (*this, juce::String ("Preset ") + preset.name);
+        RawDub::applyPreset (synth, preset, [this] (auto& cell, auto value) { setValue (cell, value); });
+    }
+
     // ---- pattern operations ----
     void copyPattern (VoiceId v)    // clipboard only: no model change, no undo step
     {
@@ -188,12 +236,21 @@ private:
         bool usedBefore = false, usedAfter = false;
         std::array<int, numVoices> indexBefore {}, indexAfter {};
     };
+    // A parameter cell: how to put a value back, the value before the first
+    // touch in the gesture and the last value written.
+    struct CellRecord
+    {
+        const void* key;
+        std::function<void (double)> apply;
+        double before, after;
+    };
     struct Record
     {
+        std::vector<CellRecord> cells;
         std::vector<SlotRecord> slots;
         std::vector<IndexRecord> indices;
         std::vector<GlobalRecord> globals;
-        bool empty() const { return slots.empty() && indices.empty() && globals.empty(); }
+        bool empty() const { return cells.empty() && slots.empty() && indices.empty() && globals.empty(); }
     };
 
     class Action : public juce::UndoableAction
@@ -242,6 +299,20 @@ private:
     }
 
     // ---- first-touch capture of "before" ----
+    void touchCell (const void* key, double before, std::function<void (double)> apply)
+    {
+        for (auto& c : open.cells)
+            if (c.key == key)
+                return;
+        open.cells.push_back ({ key, std::move (apply), before, before });
+    }
+    void noteAfter (const void* key, double after)
+    {
+        for (auto& c : open.cells)
+            if (c.key == key)
+                c.after = after;
+    }
+
     void touchSlot (VoiceId v, int slot)
     {
         for (auto& r : open.slots)
@@ -281,6 +352,12 @@ private:
         open = {};
 
         // capture "after", drop what ended up unchanged
+        std::vector<CellRecord> cells;
+        for (auto& c : done.cells)
+            if (c.after != c.before)
+                cells.push_back (std::move (c));
+        done.cells = std::move (cells);
+
         std::vector<SlotRecord> slots;
         for (auto& r : done.slots)
         {
@@ -318,6 +395,8 @@ private:
 
     void restore (const Record& r, bool toAfter)
     {
+        for (auto& c : r.cells)
+            c.apply (toAfter ? c.after : c.before);
         for (auto& s : r.slots)
             restoreSlot (s.voice, s.slot, toAfter ? s.after : s.before);
         for (auto& i : r.indices)

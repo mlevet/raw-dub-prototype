@@ -10,6 +10,14 @@
 
 namespace RawDub
 {
+// How a preset writes a value. Plain apply stores directly; the
+// EditController passes its own setter so a preset is one undoable gesture.
+struct DirectSet
+{
+    template <typename T>
+    void operator() (std::atomic<T>& cell, T value) const { cell.store (value); }
+};
+
 // Factory presets: a name plus base-knob values by paramId. Applying one
 // only sets the instrument's base knobs - pattern curves and section
 // overrides still win over them during playback, exactly as they win over
@@ -112,15 +120,16 @@ inline const std::vector<InstrumentPreset>& bassPresets()
     return presets;
 }
 
-inline void applyPreset (BassSynth& bass, const InstrumentPreset& preset)
+template <typename Set = DirectSet>
+inline void applyPreset (BassSynth& bass, const InstrumentPreset& preset, Set set = {})
 {
     for (const auto& pv : preset.values)
         if (auto* param = bass.getParam ((BassParamID) pv.paramId))
-            param->store (pv.value);
+            set (*param, pv.value);
     if (preset.engine >= 0)
-        bass.engine.store (preset.engine);
+        set (bass.engine, preset.engine);
     if (preset.legato >= 0)
-        bass.legato.store (preset.legato != 0);
+        set (bass.legato, preset.legato != 0);
 }
 
 // Skank presets (SOUND_PLAN.txt Phase 5). Babylon (Classic) and Organ
@@ -149,15 +158,16 @@ inline const std::vector<InstrumentPreset>& skankPresets()
     return presets;
 }
 
-inline void applyPreset (SkankSynth& skank, const InstrumentPreset& preset)
+template <typename Set = DirectSet>
+inline void applyPreset (SkankSynth& skank, const InstrumentPreset& preset, Set set = {})
 {
     for (const auto& pv : preset.values)
         if (auto* param = skank.getParam ((SkankParamID) pv.paramId))
-            param->store (pv.value);
+            set (*param, pv.value);
     if (preset.engine >= 0)
-        skank.engine.store (preset.engine);
+        set (skank.engine, preset.engine);
     if (preset.voicing >= 0)
-        skank.openVoicing.store (preset.voicing != 0);
+        set (skank.openVoicing, preset.voicing != 0);
 }
 
 // Snare presets (SOUND_PLAN.txt Phase 6): the Modal engine fitted with
@@ -182,15 +192,16 @@ inline const std::vector<InstrumentPreset>& snarePresets()
     return presets;
 }
 
-inline void applyPreset (SnareSynth& snare, const InstrumentPreset& preset)
+template <typename Set = DirectSet>
+inline void applyPreset (SnareSynth& snare, const InstrumentPreset& preset, Set set = {})
 {
     for (const auto& pv : preset.values)
         if (auto* param = snare.getParam ((SnareParamID) pv.paramId))
-            param->store (pv.value);
+            set (*param, pv.value);
     if (preset.engine >= 0)
-        snare.engine.store (preset.engine);
+        set (snare.engine, preset.engine);
     if (preset.modeSet >= 0)
-        snare.modeSet.store (preset.modeSet);
+        set (snare.modeSet, preset.modeSet);
 }
 
 // Perc presets (SOUND_PLAN.txt Phase 6). Block = TNT Roots' tuned click on
@@ -217,13 +228,14 @@ inline const std::vector<InstrumentPreset>& percPresets()
     return presets;
 }
 
-inline void applyPreset (PercSynth& perc, const InstrumentPreset& preset)
+template <typename Set = DirectSet>
+inline void applyPreset (PercSynth& perc, const InstrumentPreset& preset, Set set = {})
 {
     for (const auto& pv : preset.values)
         if (auto* param = perc.getParam ((PercParamID) pv.paramId))
-            param->store (pv.value);
+            set (*param, pv.value);
     if (preset.modeSet >= 0)
-        perc.modeSet.store (preset.modeSet);
+        set (perc.modeSet, preset.modeSet);
 }
 
 // Lead presets (SOUND_PLAN.txt Phase 7). TNT and Jungle fitted with
@@ -257,21 +269,23 @@ inline const std::vector<InstrumentPreset>& leadPresets()
     return presets;
 }
 
-inline void applyPreset (LeadSynth& lead, const InstrumentPreset& preset)
+template <typename Set = DirectSet>
+inline void applyPreset (LeadSynth& lead, const InstrumentPreset& preset, Set set = {})
 {
     for (const auto& pv : preset.values)
         if (auto* param = lead.getParam ((LeadParamID) pv.paramId))
-            param->store (pv.value);
+            set (*param, pv.value);
     if (preset.engine >= 0)
-        lead.engine.store (preset.engine);
+        set (lead.engine, preset.engine);
     if (preset.legato >= 0)
-        lead.legato.store (preset.legato != 0);
+        set (lead.legato, preset.legato != 0);
 }
 
-inline void applyPreset (KickSynth& kick, const InstrumentPreset& preset)
+template <typename Set = DirectSet>
+inline void applyPreset (KickSynth& kick, const InstrumentPreset& preset, Set set = {})
 {
     for (const auto& pv : preset.values)
         if (auto* param = kick.getParam ((KickParamID) pv.paramId))
-            param->store (pv.value);
+            set (*param, pv.value);
 }
 }
