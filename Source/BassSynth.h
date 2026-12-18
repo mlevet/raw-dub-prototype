@@ -1,4 +1,5 @@
 #pragma once
+#include "MixStrip.h"
 #include <JuceHeader.h>
 #include <atomic>
 #include "ParamID.h"
@@ -72,7 +73,7 @@ class BassSynth
 public:
     void prepare (double sampleRate);
     void trigger (int semitoneOffset = 0, float levelGain = 1.0f, const BassVoicingOverrides& overrides = {});
-    void renderAdd (float* out, int numSamples);
+    void renderAdd (float* out, int numSamples, double vol = (double) defaultMixLevel (VoiceId::Bass));
     void resetToDefaults(); // for "New Project" - restores every param to its shipped default
 
     // One coherent voice, not two combined: sine oscillator -> saturation
@@ -116,17 +117,11 @@ public:
     // that, not a wide-open knob with a "safe zone."
     std::atomic<float> amRatio { 1.0f };
     std::atomic<float> amDepth { 0.8f }; // AM mode only, 0-1, safe at any value
-
-    std::atomic<float> volume { 1.0f }; // basic level balancing against Kick, 0-1, applied before the master limiter
-    // Mute - see KickSynth.h's comment for the full reasoning (same
-    // category as Volume, silences dry output AND Delay Send both).
-    std::atomic<bool> muted { false };
-    // Instrument-level send to DubDelay - "which instruments feed the
-    // delay," resolved once per instrument, not per-step/per-pattern
-    // yet (see AudioEngine::renderNextBlock and DELAY_FEEDBACK_LOOP_
-    // ANALYSIS.txt). Off by default - the whole point is choosing which
-    // instruments feed the loop, so nothing is routed there unopted-in.
-    std::atomic<float> delaySend { 0.0f };
+    // Fader level, mute and the delay send live in AudioEngine's MixStrip
+    // (MixStrip.h); renderAdd takes the gain. delaySendParam is only the
+    // engine-wired pointer to that strip's send-0 value, so getParam
+    // (DelaySend) keeps working for presets, project IO and the UI rows.
+    std::atomic<float>* delaySendParam = nullptr;
 
     // Transient Behaviour Experiment A - Pitch settling
     // (BASS_DUB_PRESSURE_ANALYSIS.txt section 6, "one musical phenomenon

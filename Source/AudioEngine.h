@@ -10,6 +10,7 @@
 #include "DubDelay.h"
 #include "ParamID.h"
 #include "PatternBank.h"
+#include "MixStrip.h"
 #include <tuple>
 #include "StepPattern.h"
 #include "SkankPatternSlot.h"
@@ -79,6 +80,12 @@ public:
 
     // every sample loaded by any instrument - see SampleStore (Sampler.h)
     SampleStore samples;
+
+    // Per-voice mix state (level, mute, sends to the FX returns), indexed
+    // by VoiceId. The synths hold none. Delay Send is resolved fresh every
+    // STEP into resolvedSends[0] (see resolveDelaySends); level and mute
+    // are read live every block.
+    std::array<MixStrip, numVoices> mix;
 
     KickSynth kick;
     BassSynth bass;
@@ -659,7 +666,7 @@ private:
     // separately-weighted DelaySend sum, and feeds that to delay.process
     // - shared by both renderNextBlock call sites (the chunked "playing"
     // loop and the "stopped but letting a manual hit ring out" branch).
-    void renderInstrumentsAndDelay (float* out, int numSamples);
+    void renderInstrumentsAndDelay (float* outL, float* outR, int numSamples);
 
     std::atomic<int> currentGlobalPatternSlot { 0 }; // always valid, defaults to Pattern 1
 
@@ -689,24 +696,10 @@ private:
     // renderNextBlock to whatever numSamples turns out to be, rather
     // than assumed from prepare()'s blockSize - JUCE doesn't guarantee
     // every callback matches the size it announced up front.
-    std::vector<float> kickScratch, bassScratch, skankScratch, snareScratch, hihatScratch, percScratch, leadScratch, sendScratch;
+    std::array<std::vector<float>, numVoices> voiceScratch;
+    std::vector<float> sendScratch;                          // weighted sum of the voices' sends to return 0
+    std::array<std::vector<float>, numReturns> returnScratch; // each return's mono output
+    std::vector<float> dummyRight;                            // right bus when the host buffer is mono
 
-public:
-    // Delay Send, resolved fresh every STEP (not just on-steps, not
-    // snapshotted per-note - a continuous mix-routing scalar, same
-    // granularity Volume already has) via curve/override/base, same as
-    // every other param - see ParamID.h's comment on why this works
-    // without touching any synth's trigger()/renderAdd(). Written by
-    // advanceStep() (audio thread only), read by renderInstrumentsAndDelay
-    // (also audio thread) - atomic only for the same reasoning every
-    // other cross-callback-boundary value here uses, not genuine cross-
-    // thread sharing.
-    std::atomic<float> resolvedKickSend { 0.0f };
-    std::atomic<float> resolvedBassSend { 0.0f };
-    std::atomic<float> resolvedSkankSend { 0.0f };
-    std::atomic<float> resolvedSnareSend { 0.0f };
-    std::atomic<float> resolvedHihatSend { 0.0f };
-    std::atomic<float> resolvedPercSend { 0.0f };
-    std::atomic<float> resolvedLeadSend { 0.0f };
 };
 }

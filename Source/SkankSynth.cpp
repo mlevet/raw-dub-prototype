@@ -26,9 +26,6 @@ void SkankSynth::resetToDefaults()
     decayMs.store (150.0f);
     drive.store (0.3f);
     minorChord.store (false);
-    volume.store (1.0f);
-    muted.store (false);
-    delaySend.store (0.0f);
     engine.store ((int) SkankEngine::Classic);
     openVoicing.store (false);
     cutoffHz.store (20000.0f);
@@ -44,7 +41,7 @@ std::atomic<float>* SkankSynth::getParam (SkankParamID id)
         case SkankParamID::Tune:      return &tuneHz;
         case SkankParamID::Decay:     return &decayMs;
         case SkankParamID::Drive:     return &drive;
-        case SkankParamID::DelaySend: return &delaySend;
+        case SkankParamID::DelaySend: return delaySendParam;
         case SkankParamID::SawMix:    return &sawMix;
         case SkankParamID::Cutoff:    return &cutoffHz;
         case SkankParamID::Resonance: return &resonance;
@@ -108,12 +105,11 @@ void SkankSynth::triggerChord (int semitoneOffset, float levelGain, float sawMix
     }
 }
 
-void SkankSynth::renderAdd (float* out, int numSamples)
+void SkankSynth::renderAdd (float* out, int numSamples, double vol)
 {
     if (! active)
         return;
 
-    const double vol = muted.load() ? 0.0 : (double) volume.load();
     if (engineSnapshot == (int) SkankEngine::Classic && numNotes == 3 && cutoffSnapshot >= filterOffHz)
         renderClassic (out, numSamples, vol);
     else

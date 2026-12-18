@@ -1,4 +1,5 @@
 #pragma once
+#include "MixStrip.h"
 #include <JuceHeader.h>
 #include <atomic>
 #include "ParamID.h"
@@ -40,7 +41,7 @@ class SnareSynth
 public:
     void prepare (double sampleRate);
     void trigger (float levelGain = 1.0f, const SnareVoicingOverrides& overrides = {});
-    void renderAdd (float* out, int numSamples);
+    void renderAdd (float* out, int numSamples, double vol = (double) defaultMixLevel (VoiceId::Snare));
     void resetToDefaults(); // for "New Project" - restores every param to its shipped default
     // the base knob for one continuous param, by id - see KickSynth::getParam
     std::atomic<float>* getParam (SnareParamID id);
@@ -51,15 +52,11 @@ public:
     std::atomic<float> resonance { 0.15f };  // filter resonance, 0-0.95
     std::atomic<float> decayMs   { 150.0f }; // single amplitude envelope, body and noise together
     std::atomic<float> drive     { 0.1f };   // saturation amount, applied after the filter
-    std::atomic<float> volume    { 0.8f };   // basic level balancing against the other voices, 0-1
-    // Mute - see KickSynth.h's comment for the full reasoning (same
-    // category as Volume, silences dry output AND Delay Send both).
-    std::atomic<bool> muted { false };
-    // Instrument-level send to DubDelay - same convention as Kick/Bass/
-    // Skank's delaySend (see those for the full reasoning). Off by
-    // default.
-    std::atomic<float> delaySend { 0.0f };
-    // Sample layer + Machine stage - see KickSynth::layers / Sampler.h.
+    // Fader level, mute and the delay send live in AudioEngine's MixStrip
+    // (MixStrip.h); renderAdd takes the gain. delaySendParam is only the
+    // engine-wired pointer to that strip's send-0 value, so getParam
+    // (DelaySend) keeps working for presets, project IO and the UI rows.
+    std::atomic<float>* delaySendParam = nullptr;
     DrumLayers layers;
 
     // Modal engine (Resonator.h, SOUND_PLAN.txt Phase 6): the tonal body

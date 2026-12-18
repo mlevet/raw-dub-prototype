@@ -1,4 +1,5 @@
 #pragma once
+#include "MixStrip.h"
 #include <JuceHeader.h>
 #include <atomic>
 #include "ParamID.h"
@@ -39,7 +40,7 @@ class PercSynth
 public:
     void prepare (double sampleRate);
     void trigger (float levelGain = 1.0f, const PercVoicingOverrides& overrides = {});
-    void renderAdd (float* out, int numSamples);
+    void renderAdd (float* out, int numSamples, double vol = (double) defaultMixLevel (VoiceId::Perc));
     void resetToDefaults();
     std::atomic<float>* getParam (PercParamID id);
 
@@ -51,9 +52,11 @@ public:
     std::atomic<float> drive    { 0.1f };
     std::atomic<float> cutoffHz { 20000.0f }; // 20000 = no filter
     std::atomic<int> modeSet { 3 };           // Block
-    std::atomic<float> volume { 0.8f };
-    std::atomic<bool> muted { false };
-    std::atomic<float> delaySend { 0.0f };
+    // Fader level, mute and the delay send live in AudioEngine's MixStrip
+    // (MixStrip.h); renderAdd takes the gain. delaySendParam is only the
+    // engine-wired pointer to that strip's send-0 value, so getParam
+    // (DelaySend) keeps working for presets, project IO and the UI rows.
+    std::atomic<float>* delaySendParam = nullptr;
     DrumLayers layers;
 
 private:

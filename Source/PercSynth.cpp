@@ -22,9 +22,6 @@ void PercSynth::resetToDefaults()
     drive.store (0.1f);
     cutoffHz.store (20000.0f);
     modeSet.store (3);
-    volume.store (0.8f);
-    muted.store (false);
-    delaySend.store (0.0f);
     layers.resetToDefaults();
 }
 
@@ -39,7 +36,7 @@ std::atomic<float>* PercSynth::getParam (PercParamID id)
         case PercParamID::Decay:       return &decayMs;
         case PercParamID::Drive:       return &drive;
         case PercParamID::Cutoff:      return &cutoffHz;
-        case PercParamID::DelaySend:   return &delaySend;
+        case PercParamID::DelaySend:   return delaySendParam;
         case PercParamID::SampleLevel: return &layers.sampleLevel;
         case PercParamID::SampleTune:  return &layers.sampleTune;
         case PercParamID::SynthLevel:  return &layers.synthLevel;
@@ -78,12 +75,11 @@ void PercSynth::trigger (float levelGain, const PercVoicingOverrides& overrides)
                     pick (overrides.synthLevel, layers.synthLevel), pick (overrides.bits, layers.bits), pick (overrides.crushHz, layers.crushHz));
 }
 
-void PercSynth::renderAdd (float* out, int numSamples)
+void PercSynth::renderAdd (float* out, int numSamples, double vol)
 {
     if (! active && ! layers.isRinging())
         return;
 
-    const double vol = muted.load() ? 0.0 : (double) volume.load();
     // same chunked synth -> layers -> Volume path as KickSynth::renderAdd
     for (int done = 0; done < numSamples;)
     {

@@ -3,6 +3,21 @@ Everything below is uncommitted work since the last commit
 (fa74f21, "64-step Bass phrases via a 4-page editor").
 =======================================================================
 
+S4 (2026-12-17) - MIX STRIPS, STEREO BUS, FX RETURNS (D9), SOUND UNCHANGED
+-----------------------------------------------------------------------
+New Source/MixStrip.h (+ Source/VoiceId.h split out of PatternBank.h):
+MixStrip { level, mute, sends[numReturns = 2], resolvedSends[2] } per
+voice, owned by AudioEngine::mix. Volume, mute and Delay Send no longer
+live in the synths: renderAdd (out, n, gain) takes the gain the engine
+computes from the strip (0 when muted, so the voice's sends go silent too).
+Voices stay mono and are summed in the old order onto a stereo bus
+(L = R today). Return 0 = DubDelay (mono in, output on L and R); return 1
+is reserved and inert. Master limiter processes L and R. Synth getParam
+(DelaySend) still works for presets/project IO/UI: it answers with the
+strip's send 0 via an engine-wired pointer (goes away with S6).
+Defaults live in MixStrip.h (defaultMixLevel / defaultSendToDelay).
+Project file format unchanged.
+
 S3 (2026-12-17) - SECTIONS AND OVERRIDES INDEXED BY VOICE, NO BEHAVIOUR CHANGE
 -----------------------------------------------------------------------
 GlobalPattern now holds std::array<int, numVoices> patternIndex and

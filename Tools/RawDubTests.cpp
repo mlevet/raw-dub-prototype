@@ -766,6 +766,133 @@ void testSectionsRoundTrip (const juce::File& file)
     expect ("referencing: slot 3 is Kick-referenced by global pattern 3", b.globalPatternsReferencing (VoiceId::Kick, 3) == std::vector<int> { 3 });
 }
 
+// S4: mix strips, stereo bus, FX returns.
+namespace
+{
+// Triggers every voice once and renders `blocks` blocks of 512 stereo
+// samples; returns both channels.
+struct StereoRender { std::vector<float> l, r; };
+
+StereoRender renderAllVoices (AudioEngine& e, int blocks)
+{
+    e.prepare (44100.0, 512);
+    StereoRender out;
+    juce::AudioBuffer<float> buf (2, 512);
+    e.requestManualKickTrigger();
+    e.requestManualBassTrigger();
+    e.requestManualSkankTrigger();
+    e.requestManualSnareTrigger();
+    e.requestManualHiHatTrigger();
+    e.requestManualPercTrigger();
+    e.requestManualLeadTrigger();
+    for (int b = 0; b < blocks; ++b)
+    {
+        e.renderNextBlock (buf, 512);
+        out.l.insert (out.l.end(), buf.getReadPointer (0), buf.getReadPointer (0) + 512);
+        out.r.insert (out.r.end(), buf.getReadPointer (1), buf.getReadPointer (1) + 512);
+    }
+    return out;
+}
+
+bool allZero (const std::vector<float>& v) { for (float x : v) if (x != 0.0f) return false; return true; }
+float peak (const std::vector<float>& v) { float p = 0; for (float x : v) p = std::max (p, std::abs (x)); return p; }
+}
+
+void testMixStrips()
+{
+    std::cout << "\n== MixStrip / stereo bus / FX returns\n";
+
+    // defaults match what the synths used to own
+    {
+        AudioEngine e;
+        expectNear ("kick level default", e.mix[(size_t) VoiceId::Kick].level.load(), 1.0);
+        expectNear ("hihat level default", e.mix[(size_t) VoiceId::HiHat].level.load(), 0.7);
+        expectNear ("snare level default", e.mix[(size_t) VoiceId::Snare].level.load(), 0.8);
+        expectNear ("lead send default", e.mix[(size_t) VoiceId::Lead].sends[0].load(), 0.25);
+        expectNear ("kick send default", e.mix[(size_t) VoiceId::Kick].sends[0].load(), 0.0);
+        expect ("getParam(DelaySend) is the strip's send", e.kick.getParam (KickParamID::DelaySend) == &e.mix[(size_t) VoiceId::Kick].sends[0]);
+    }
+
+    // reference: everything audible, delay on
+    auto setupDelay = [] (AudioEngine& e)
+    {
+        for (auto& m : e.mix)
+            m.sends[0].store (0.8f);
+        e.delay.wet.store (1.0f);
+    };
+
+    AudioEngine ref;
+    setupDelay (ref);
+    auto base = renderAllVoices (ref, 24);
+    expect ("reference render is audible", peak (base.l) > 0.01f);
+    expect ("stereo bus: L == R exactly", base.l == base.r);
+
+    // return 1 is inert: filling every voice's send 1 changes nothing, bit for bit
+    {
+        AudioEngine e;
+        setupDelay (e);
+        for (auto& m : e.mix)
+        {
+            m.sends[1].store (1.0f);
+            m.resolvedSends[1].store (1.0f);
+        }
+        auto r = renderAllVoices (e, 24);
+        expect ("return 1 output is exactly zero (render identical to sends[1] = 0, L)", r.l == base.l);
+        expect ("return 1 output is exactly zero (R)", r.r == base.r);
+    }
+
+    // mute silences the voice, including its delay send
+    {
+        AudioEngine e;
+        setupDelay (e);
+        for (auto& m : e.mix)
+            m.mute.store (true);
+        auto r = renderAllVoices (e, 24);
+        expect ("all voices muted (dry and sends): silence on L", allZero (r.l));
+        expect ("all voices muted (dry and sends): silence on R", allZero (r.r));
+    }
+    {
+        AudioEngine e;
+        setupDelay (e);
+        for (int v = 0; v < numVoices; ++v)
+            if (v != (int) VoiceId::Kick)
+                e.mix[(size_t) v].mute.store (true);
+        auto kickOnly = renderAllVoices (e, 24);
+        expect ("only kick unmuted: audible", peak (kickOnly.l) > 0.01f);
+
+        AudioEngine e2;
+        setupDelay (e2);
+        e2.mix[(size_t) VoiceId::Kick].level.store (0.0f);
+        for (int v = 1; v < numVoices; ++v)
+            e2.mix[(size_t) v].mute.store (true);
+        auto zeroLevel = renderAllVoices (e2, 24);
+        expect ("level 0 equals mute: silence (incl. send)", allZero (zeroLevel.l));
+    }
+
+    // volume scales the voice: half level, send off -> clearly quieter
+    {
+        AudioEngine a, b;
+        for (int v = 1; v < numVoices; ++v) { a.mix[(size_t) v].mute.store (true); b.mix[(size_t) v].mute.store (true); }
+        a.mix[0].sends[0].store (0.0f); b.mix[0].sends[0].store (0.0f);
+        b.mix[0].level.store (0.5f);
+        auto ra = renderAllVoices (a, 8);
+        auto rb = renderAllVoices (b, 8);
+        expect ("half level is quieter", peak (rb.l) < peak (ra.l) * 0.75f && peak (rb.l) > 0.0f);
+    }
+
+    // resetToDefaults restores strips
+    {
+        AudioEngine e;
+        e.mix[(size_t) VoiceId::Snare].level.store (0.1f);
+        e.mix[(size_t) VoiceId::Snare].mute.store (true);
+        e.mix[(size_t) VoiceId::Lead].sends[0].store (0.9f);
+        e.resetToDefaults();
+        expectNear ("reset: snare level", e.mix[(size_t) VoiceId::Snare].level.load(), 0.8);
+        expect ("reset: snare unmuted", ! e.mix[(size_t) VoiceId::Snare].mute.load());
+        expectNear ("reset: lead send", e.mix[(size_t) VoiceId::Lead].sends[0].load(), 0.25);
+    }
+}
+
 int main()
 {
     juce::TemporaryFile temp (".json");
@@ -782,6 +909,7 @@ int main()
     testParamInfo();
     testVoiceBanks();
     testSectionsRoundTrip (temp.getFile());
+    testMixStrips();
 
     std::cout << (failures == 0 ? "\nall tests passed\n" : "\n" + std::to_string (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;

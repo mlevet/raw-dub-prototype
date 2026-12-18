@@ -43,9 +43,6 @@ void KickSynth::resetToDefaults()
     clickLevel.store (0.07f);
     asym.store (0.12f);
     layers.resetToDefaults();
-    volume.store (1.0f);
-    muted.store (false);
-    delaySend.store (0.0f);
 }
 
 std::atomic<float>* KickSynth::getParam (KickParamID id)
@@ -56,7 +53,7 @@ std::atomic<float>* KickSynth::getParam (KickParamID id)
         case KickParamID::Punch:      return &punchMs;
         case KickParamID::Decay:      return &decayMs;
         case KickParamID::Drive:      return &drive;
-        case KickParamID::DelaySend:  return &delaySend;
+        case KickParamID::DelaySend:  return delaySendParam;
         case KickParamID::Cutoff:     return &cutoffHz;
         case KickParamID::Resonance:  return &resonance;
         case KickParamID::Sweep:      return &sweepSemitones;
@@ -141,7 +138,7 @@ void KickSynth::trigger (int semitoneOffset, float levelGain, const KickVoicingO
     svfBand = 0.0;
 }
 
-void KickSynth::renderAdd (float* out, int numSamples)
+void KickSynth::renderAdd (float* out, int numSamples, double vol)
 {
     if (! active && ! layers.isRinging())
         return;
@@ -149,7 +146,6 @@ void KickSynth::renderAdd (float* out, int numSamples)
     // read once per block, not per sample - Volume is a real-time mixing
     // control (unlike the voicing params, which only take effect on the
     // next trigger), but per-sample atomic reads would be wasteful
-    const double vol = muted.load() ? 0.0 : (double) volume.load();
 
     // synth into synthBuffer chunk by chunk, then sample layer + Machine
     // + Volume on the way out (Sampler.h, DrumLayers)

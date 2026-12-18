@@ -25,14 +25,11 @@ void BassSynth::resetToDefaults()
     useAMMode.store (false);
     amRatio.store (1.0f);
     amDepth.store (0.8f);
-    volume.store (1.0f);
-    muted.store (false);
     pitchEnvAmount.store (0.5f);
     pitchEnvDecayMs.store (100.0f);
     filterEnvAmount.store (300.0f);
     filterEnvDecayMs.store (60.0f);
     driveTransientAmount.store (0.06f);
-    delaySend.store (0.0f);
     engine.store ((int) BassEngine::Classic);
     warmth.store (0.12f);
     color.store (0.3f);
@@ -61,7 +58,7 @@ std::atomic<float>* BassSynth::getParam (BassParamID id)
         case BassParamID::FilterEnvAmount:      return &filterEnvAmount;
         case BassParamID::FilterEnvDecay:       return &filterEnvDecayMs;
         case BassParamID::DriveTransientAmount: return &driveTransientAmount;
-        case BassParamID::DelaySend:            return &delaySend;
+        case BassParamID::DelaySend:            return delaySendParam;
         case BassParamID::Warmth:               return &warmth;
         case BassParamID::Color:                return &color;
         case BassParamID::ColorEnv:             return &colorEnv;
@@ -197,7 +194,7 @@ double BassSynth::polyBlep (double ph, double inc) const
     return 0.0;
 }
 
-void BassSynth::renderAdd (float* out, int numSamples)
+void BassSynth::renderAdd (float* out, int numSamples, double vol)
 {
     if (! active)
         return;
@@ -206,7 +203,6 @@ void BassSynth::renderAdd (float* out, int numSamples)
     // read once per block, not per sample - Volume is a real-time mixing
     // control (unlike the voicing params, which only take effect on the
     // next trigger via applyTrigger's snapshots)
-    const double vol = muted.load() ? 0.0 : (double) volume.load();
     const auto eng = (BassEngine) engineSnapshot;
     const double glideCoeff = glideSecondsSnapshot > 0.0 ? 1.0 - std::exp (-dt / (glideSecondsSnapshot / 3.0)) : 1.0;
 

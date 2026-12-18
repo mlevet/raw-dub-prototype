@@ -20,9 +20,6 @@ void SnareSynth::resetToDefaults()
     resonance.store (0.15f);
     decayMs.store (150.0f);
     drive.store (0.1f);
-    volume.store (0.8f);
-    muted.store (false);
-    delaySend.store (0.0f);
     engine.store (0);
     modeSet.store (0);
     ringMs.store (150.0f);
@@ -40,7 +37,7 @@ std::atomic<float>* SnareSynth::getParam (SnareParamID id)
         case SnareParamID::Resonance: return &resonance;
         case SnareParamID::Decay: return &decayMs;
         case SnareParamID::Drive: return &drive;
-        case SnareParamID::DelaySend: return &delaySend;
+        case SnareParamID::DelaySend: return delaySendParam;
         case SnareParamID::Ring: return &ringMs;
         case SnareParamID::Crack: return &crack;
         case SnareParamID::SampleLevel: return &layers.sampleLevel;
@@ -112,12 +109,11 @@ void SnareSynth::trigger (float levelGain, const SnareVoicingOverrides& override
                     pick (overrides.synthLevel, layers.synthLevel), pick (overrides.bits, layers.bits), pick (overrides.crushHz, layers.crushHz));
 }
 
-void SnareSynth::renderAdd (float* out, int numSamples)
+void SnareSynth::renderAdd (float* out, int numSamples, double vol)
 {
     if (! active && ! layers.isRinging())
         return;
 
-    const double vol = muted.load() ? 0.0 : (double) volume.load();
 
     // same chunked synth -> layers -> Volume path as KickSynth::renderAdd
     for (int done = 0; done < numSamples;)

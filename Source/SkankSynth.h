@@ -1,4 +1,5 @@
 #pragma once
+#include "MixStrip.h"
 #include <JuceHeader.h>
 #include <atomic>
 #include <array>
@@ -62,7 +63,7 @@ public:
     // leaves this at -1 and gets the knob like every other manual hit.
     void triggerChord (int semitoneOffset = 0, float levelGain = 1.0f, float sawMixOverride = -1.0f,
                         const SkankVoicingOverrides& overrides = {}, int minorOverride = -1);
-    void renderAdd (float* out, int numSamples);
+    void renderAdd (float* out, int numSamples, double vol = (double) defaultMixLevel (VoiceId::Skank));
     void resetToDefaults(); // for "New Project" - restores every param to its shipped default
     // the base knob for one continuous param, by id - see KickSynth::getParam
     std::atomic<float>* getParam (SkankParamID id);
@@ -72,16 +73,11 @@ public:
     std::atomic<float> decayMs { 150.0f }; // short/choppy by design, no sustain stage
     std::atomic<float> drive   { 0.3f };   // tanh saturation, same shape as Kick/BassSynth
     std::atomic<bool>  minorChord { false }; // false = major triad, true = minor triad
-    std::atomic<float> volume  { 1.0f };    // basic level balancing against Kick/Bass, 0-1, applied before the master limiter
-    // Mute - see KickSynth.h's comment for the full reasoning (same
-    // category as Volume, silences dry output AND Delay Send both).
-    std::atomic<bool> muted { false };
-    // Instrument-level send to DubDelay - "which instruments feed the
-    // delay," resolved once per instrument, not per-step/per-pattern
-    // yet (see AudioEngine::renderNextBlock and DELAY_FEEDBACK_LOOP_
-    // ANALYSIS.txt). Off by default - the whole point is choosing which
-    // instruments feed the loop, so nothing is routed there unopted-in.
-    std::atomic<float> delaySend { 0.0f };
+    // Fader level, mute and the delay send live in AudioEngine's MixStrip
+    // (MixStrip.h); renderAdd takes the gain. delaySendParam is only the
+    // engine-wired pointer to that strip's send-0 value, so getParam
+    // (DelaySend) keeps working for presets, project IO and the UI rows.
+    std::atomic<float>* delaySendParam = nullptr;
 
     // --- engines (see SkankEngine above) ---
     std::atomic<int> engine { (int) SkankEngine::Classic };

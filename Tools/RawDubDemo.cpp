@@ -201,8 +201,8 @@ void trimMix (AudioEngine& engine, float dB)
     if (env.isNotEmpty())
         dB = env.getFloatValue();
     float gain = juce::Decibels::decibelsToGain (dB);
-    for (auto* volume : { &engine.kick.volume, &engine.bass.volume, &engine.skank.volume, &engine.snare.volume,
-                          &engine.hihat.volume, &engine.perc.volume, &engine.lead.volume })
+    for (auto* volume : { &engine.mix[(size_t) RawDub::VoiceId::Kick].level, &engine.mix[(size_t) RawDub::VoiceId::Bass].level, &engine.mix[(size_t) RawDub::VoiceId::Skank].level, &engine.mix[(size_t) RawDub::VoiceId::Snare].level,
+                          &engine.mix[(size_t) RawDub::VoiceId::HiHat].level, &engine.mix[(size_t) RawDub::VoiceId::Perc].level, &engine.mix[(size_t) RawDub::VoiceId::Lead].level })
         volume->store (volume->load() * gain);
 }
 
@@ -214,8 +214,8 @@ void commonDelay (AudioEngine& engine, int syncDivision, float feedback, float t
     engine.delay.drive.store (0.2f);
     engine.delay.wet.store (0.35f);
     // no blanket sends: every send is a throw curve on a pattern
-    for (auto* send : { &engine.kick.delaySend, &engine.bass.delaySend, &engine.skank.delaySend, &engine.snare.delaySend,
-                        &engine.hihat.delaySend, &engine.perc.delaySend, &engine.lead.delaySend })
+    for (auto* send : { &engine.mix[(size_t) RawDub::VoiceId::Kick].sends[0], &engine.mix[(size_t) RawDub::VoiceId::Bass].sends[0], &engine.mix[(size_t) RawDub::VoiceId::Skank].sends[0], &engine.mix[(size_t) RawDub::VoiceId::Snare].sends[0],
+                        &engine.mix[(size_t) RawDub::VoiceId::HiHat].sends[0], &engine.mix[(size_t) RawDub::VoiceId::Perc].sends[0], &engine.mix[(size_t) RawDub::VoiceId::Lead].sends[0] })
         send->store (0.0f);
 }
 
@@ -233,11 +233,11 @@ void buildSteppers (AudioEngine& engine)
     applyPreset (engine.lead, preset (leadPresets(), "Flute"));
     engine.lead.tuneHz.store (392.0f);
     commonDelay (engine, 5, 0.3f, 2200.0f); // dotted quarter
-    engine.perc.volume.store (0.35f);
-    engine.hihat.volume.store (0.35f);
-    engine.skank.volume.store (0.45f);
-    engine.snare.volume.store (0.45f);
-    engine.lead.volume.store (0.4f);
+    engine.mix[(size_t) RawDub::VoiceId::Perc].level.store (0.35f);
+    engine.mix[(size_t) RawDub::VoiceId::HiHat].level.store (0.35f);
+    engine.mix[(size_t) RawDub::VoiceId::Skank].level.store (0.45f);
+    engine.mix[(size_t) RawDub::VoiceId::Snare].level.store (0.45f);
+    engine.mix[(size_t) RawDub::VoiceId::Lead].level.store (0.4f);
 
     // kick: steppers, bar 4 drops beats 3-4 for the fill (slot 0); plain
     // four-to-the-floor (slot 1)
@@ -337,11 +337,11 @@ void buildRockers96 (AudioEngine& engine)
     applyPreset (engine.lead, preset (leadPresets(), "Horns"));
     engine.lead.tuneHz.store (220.0f);    // A3
     commonDelay (engine, 5, 0.3f, 2000.0f); // dotted quarter
-    engine.perc.volume.store (0.5f);
-    engine.hihat.volume.store (0.35f);
-    engine.skank.volume.store (0.4f);
-    engine.snare.volume.store (0.5f);
-    engine.lead.volume.store (0.5f);
+    engine.mix[(size_t) RawDub::VoiceId::Perc].level.store (0.5f);
+    engine.mix[(size_t) RawDub::VoiceId::HiHat].level.store (0.35f);
+    engine.mix[(size_t) RawDub::VoiceId::Skank].level.store (0.4f);
+    engine.mix[(size_t) RawDub::VoiceId::Snare].level.store (0.5f);
+    engine.mix[(size_t) RawDub::VoiceId::Lead].level.store (0.5f);
 
     // Drums written bar by bar (no 4-bar loop of one bar): what the isolated
     // drum stem of Nomadix's "What You Know You Don't Know" shows - 8th-note
@@ -436,11 +436,11 @@ void buildRoots (AudioEngine& engine)
     // at 76 BPM a bar lasts 3 s: one or two clear repeats per throw, and
     // few throws - echoes overlapping bar after bar read as a constant wash
     engine.delay.wet.store (0.6f);
-    engine.perc.volume.store (0.3f);
-    engine.hihat.volume.store (0.3f);
-    engine.skank.volume.store (0.4f);
-    engine.snare.volume.store (0.5f);
-    engine.lead.volume.store (0.4f);
+    engine.mix[(size_t) RawDub::VoiceId::Perc].level.store (0.3f);
+    engine.mix[(size_t) RawDub::VoiceId::HiHat].level.store (0.3f);
+    engine.mix[(size_t) RawDub::VoiceId::Skank].level.store (0.4f);
+    engine.mix[(size_t) RawDub::VoiceId::Snare].level.store (0.5f);
+    engine.mix[(size_t) RawDub::VoiceId::Lead].level.store (0.4f);
 
     // one-drop: kick + rim together on 3, nothing on 1
     hits (engine.bank<VoiceId::Kick>()[0], "........X....... ........X....... ........X....... ........X...x...");
@@ -527,13 +527,13 @@ int main (int argc, char* argv[])
         auto solo = juce::SystemStats::getEnvironmentVariable ("RAWDUB_DEMO_SOLO", {});
         if (solo.isNotEmpty())
         {
-            engine.kick.muted.store (solo != "kick");
-            engine.bass.muted.store (solo != "bass");
-            engine.skank.muted.store (solo != "skank");
-            engine.snare.muted.store (solo != "snare");
-            engine.hihat.muted.store (solo != "hihat");
-            engine.perc.muted.store (solo != "perc");
-            engine.lead.muted.store (solo != "lead");
+            engine.mix[(size_t) RawDub::VoiceId::Kick].mute.store (solo != "kick");
+            engine.mix[(size_t) RawDub::VoiceId::Bass].mute.store (solo != "bass");
+            engine.mix[(size_t) RawDub::VoiceId::Skank].mute.store (solo != "skank");
+            engine.mix[(size_t) RawDub::VoiceId::Snare].mute.store (solo != "snare");
+            engine.mix[(size_t) RawDub::VoiceId::HiHat].mute.store (solo != "hihat");
+            engine.mix[(size_t) RawDub::VoiceId::Perc].mute.store (solo != "perc");
+            engine.mix[(size_t) RawDub::VoiceId::Lead].mute.store (solo != "lead");
         }
         const double sampleRate = 44100.0;
         const int block = 512;

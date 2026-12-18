@@ -219,6 +219,17 @@ AudioEngine::AudioEngine()
              BankSpec { bankSize, numSteps,               numSteps },               // Perc
              BankSpec { bankSize, numSteps,               StepPattern::maxLength }) // Lead
 {
+    for (int v = 0; v < numVoices; ++v)
+        mix[(size_t) v].setShippedDefaults ((VoiceId) v);
+
+    // getParam (DelaySend) on each synth answers with its strip's send 0
+    kick.delaySendParam  = &mix[(size_t) VoiceId::Kick].sends[0];
+    bass.delaySendParam  = &mix[(size_t) VoiceId::Bass].sends[0];
+    skank.delaySendParam = &mix[(size_t) VoiceId::Skank].sends[0];
+    snare.delaySendParam = &mix[(size_t) VoiceId::Snare].sends[0];
+    hihat.delaySendParam = &mix[(size_t) VoiceId::HiHat].sends[0];
+    perc.delaySendParam  = &mix[(size_t) VoiceId::Perc].sends[0];
+    lead.delaySendParam  = &mix[(size_t) VoiceId::Lead].sends[0];
 }
 
 void AudioEngine::prepare (double newSampleRate, int blockSizeHint)
@@ -241,14 +252,12 @@ void AudioEngine::prepare (double newSampleRate, int blockSizeHint)
     // larger-than-announced callback some hosts/devices issue without
     // ever falling back.
     int scratchSize = juce::jmax (blockSizeHint, 512) * 2;
-    kickScratch.assign ((size_t) scratchSize, 0.0f);
-    bassScratch.assign ((size_t) scratchSize, 0.0f);
-    skankScratch.assign ((size_t) scratchSize, 0.0f);
-    snareScratch.assign ((size_t) scratchSize, 0.0f);
-    hihatScratch.assign ((size_t) scratchSize, 0.0f);
-    percScratch.assign ((size_t) scratchSize, 0.0f);
-    leadScratch.assign ((size_t) scratchSize, 0.0f);
+    for (auto& scratch : voiceScratch)
+        scratch.assign ((size_t) scratchSize, 0.0f);
     sendScratch.assign ((size_t) scratchSize, 0.0f);
+    for (auto& scratch : returnScratch)
+        scratch.assign ((size_t) scratchSize, 0.0f);
+    dummyRight.assign ((size_t) scratchSize, 0.0f);
 }
 
 void AudioEngine::play() { pendingCommand.store (TransportCmd::Play); }
@@ -297,6 +306,8 @@ void AudioEngine::resetToDefaults()
     hihat.resetToDefaults();
     perc.resetToDefaults();
     lead.resetToDefaults();
+    for (int v = 0; v < numVoices; ++v)
+        mix[(size_t) v].setShippedDefaults ((VoiceId) v);
     delay.resetToDefaults();
     // old audio energy must never linger into a freshly reset/loaded
     // project - see DubDelay::clearBuffer's comment
@@ -467,20 +478,20 @@ void AudioEngine::resolveDelaySends()
         return send >= 0.0f ? send : baseValue;
     };
 
-    resolvedKickSend.store (resolveSend (kickPattern(), info (KickParamID::DelaySend), (int) KickParamID::DelaySend, kickPattern().getActiveLength(),
-                                          findOverride (gp.overrides[(size_t) VoiceId::Kick], (int) KickParamID::DelaySend), kick.delaySend.load()));
-    resolvedBassSend.store (resolveSend (bassPattern(), info (BassParamID::DelaySend), (int) BassParamID::DelaySend, bassPattern().getActiveLength(),
-                                          findOverride (gp.overrides[(size_t) VoiceId::Bass], (int) BassParamID::DelaySend), bass.delaySend.load()));
-    resolvedSkankSend.store (resolveSend (skankPattern(), info (SkankParamID::DelaySend), (int) SkankParamID::DelaySend, skankPattern().getActiveLength(),
-                                           findOverride (gp.overrides[(size_t) VoiceId::Skank], (int) SkankParamID::DelaySend), skank.delaySend.load()));
-    resolvedSnareSend.store (resolveSend (snarePattern(), info (SnareParamID::DelaySend), (int) SnareParamID::DelaySend, snarePattern().getActiveLength(),
-                                           findOverride (gp.overrides[(size_t) VoiceId::Snare], (int) SnareParamID::DelaySend), snare.delaySend.load()));
-    resolvedHihatSend.store (resolveSend (hihatPattern(), info (HiHatParamID::DelaySend), (int) HiHatParamID::DelaySend, hihatPattern().getActiveLength(),
-                                           findOverride (gp.overrides[(size_t) VoiceId::HiHat], (int) HiHatParamID::DelaySend), hihat.delaySend.load()));
-    resolvedPercSend.store (resolveSend (percPattern(), info (PercParamID::DelaySend), (int) PercParamID::DelaySend, percPattern().getActiveLength(),
-                                          findOverride (gp.overrides[(size_t) VoiceId::Perc], (int) PercParamID::DelaySend), perc.delaySend.load()));
-    resolvedLeadSend.store (resolveSend (leadPattern(), info (LeadParamID::DelaySend), (int) LeadParamID::DelaySend, leadPattern().getActiveLength(),
-                                          findOverride (gp.overrides[(size_t) VoiceId::Lead], (int) LeadParamID::DelaySend), lead.delaySend.load()));
+    mix[(size_t) VoiceId::Kick].resolvedSends[0].store (resolveSend (kickPattern(), info (KickParamID::DelaySend), (int) KickParamID::DelaySend, kickPattern().getActiveLength(),
+                                          findOverride (gp.overrides[(size_t) VoiceId::Kick], (int) KickParamID::DelaySend), mix[(size_t) RawDub::VoiceId::Kick].sends[0].load()));
+    mix[(size_t) VoiceId::Bass].resolvedSends[0].store (resolveSend (bassPattern(), info (BassParamID::DelaySend), (int) BassParamID::DelaySend, bassPattern().getActiveLength(),
+                                          findOverride (gp.overrides[(size_t) VoiceId::Bass], (int) BassParamID::DelaySend), mix[(size_t) RawDub::VoiceId::Bass].sends[0].load()));
+    mix[(size_t) VoiceId::Skank].resolvedSends[0].store (resolveSend (skankPattern(), info (SkankParamID::DelaySend), (int) SkankParamID::DelaySend, skankPattern().getActiveLength(),
+                                           findOverride (gp.overrides[(size_t) VoiceId::Skank], (int) SkankParamID::DelaySend), mix[(size_t) RawDub::VoiceId::Skank].sends[0].load()));
+    mix[(size_t) VoiceId::Snare].resolvedSends[0].store (resolveSend (snarePattern(), info (SnareParamID::DelaySend), (int) SnareParamID::DelaySend, snarePattern().getActiveLength(),
+                                           findOverride (gp.overrides[(size_t) VoiceId::Snare], (int) SnareParamID::DelaySend), mix[(size_t) RawDub::VoiceId::Snare].sends[0].load()));
+    mix[(size_t) VoiceId::HiHat].resolvedSends[0].store (resolveSend (hihatPattern(), info (HiHatParamID::DelaySend), (int) HiHatParamID::DelaySend, hihatPattern().getActiveLength(),
+                                           findOverride (gp.overrides[(size_t) VoiceId::HiHat], (int) HiHatParamID::DelaySend), mix[(size_t) RawDub::VoiceId::HiHat].sends[0].load()));
+    mix[(size_t) VoiceId::Perc].resolvedSends[0].store (resolveSend (percPattern(), info (PercParamID::DelaySend), (int) PercParamID::DelaySend, percPattern().getActiveLength(),
+                                          findOverride (gp.overrides[(size_t) VoiceId::Perc], (int) PercParamID::DelaySend), mix[(size_t) RawDub::VoiceId::Perc].sends[0].load()));
+    mix[(size_t) VoiceId::Lead].resolvedSends[0].store (resolveSend (leadPattern(), info (LeadParamID::DelaySend), (int) LeadParamID::DelaySend, leadPattern().getActiveLength(),
+                                          findOverride (gp.overrides[(size_t) VoiceId::Lead], (int) LeadParamID::DelaySend), mix[(size_t) RawDub::VoiceId::Lead].sends[0].load()));
 }
 
 // Feedback/Tone/Drive/Wet, resolved fresh every render block against
@@ -507,8 +518,27 @@ void AudioEngine::resolveDelayParams (float& feedbackOut, float& toneOut, float&
     wetOut      = resolve1 (DelayParamID::Wet, findOverride (gp.delayOverrides, (int) DelayParamID::Wet),      delay.wet.load());
 }
 
-void AudioEngine::renderInstrumentsAndDelay (float* out, int numSamples)
+// Voices render mono into their own scratch buffers (gain = the voice's
+// MixStrip level, 0 when muted) and are summed, in the fixed order kick,
+// bass, skank, snare, hihat, perc, lead, onto a stereo bus. Today every
+// voice is centred, so L and R receive the identical sum.
+//
+// FX returns: each voice feeds return r with sends[r]. Return 0 is the
+// DubDelay (mono in, its output is placed on both L and R). Return 1 is
+// reserved and inert: no processing, zero output. Returns are processed in
+// index order; a future return-to-return send may only target a HIGHER
+// index (so a send chain can never loop). Comment only: there is no
+// routing code.
+void AudioEngine::renderInstrumentsAndDelay (float* outL, float* outR, int numSamples)
 {
+    auto& kickScratch  = voiceScratch[(size_t) VoiceId::Kick];
+    auto& bassScratch  = voiceScratch[(size_t) VoiceId::Bass];
+    auto& skankScratch = voiceScratch[(size_t) VoiceId::Skank];
+    auto& snareScratch = voiceScratch[(size_t) VoiceId::Snare];
+    auto& hihatScratch = voiceScratch[(size_t) VoiceId::HiHat];
+    auto& percScratch  = voiceScratch[(size_t) VoiceId::Perc];
+    auto& leadScratch  = voiceScratch[(size_t) VoiceId::Lead];
+
     // Fallback only - prepare() already pre-sizes these with headroom on
     // the message thread (see its own comment), so this should rarely if
     // ever trigger in practice. Kept because JUCE doesn't strictly
@@ -517,55 +547,48 @@ void AudioEngine::renderInstrumentsAndDelay (float* out, int numSamples)
     // would be worse than an occasional audio-thread allocation.
     if ((int) kickScratch.size() < numSamples)
     {
-        kickScratch.assign ((size_t) numSamples, 0.0f);
-        bassScratch.assign ((size_t) numSamples, 0.0f);
-        skankScratch.assign ((size_t) numSamples, 0.0f);
-        snareScratch.assign ((size_t) numSamples, 0.0f);
-        hihatScratch.assign ((size_t) numSamples, 0.0f);
-        percScratch.assign ((size_t) numSamples, 0.0f);
-        leadScratch.assign ((size_t) numSamples, 0.0f);
+        for (auto& scratch : voiceScratch)
+            scratch.assign ((size_t) numSamples, 0.0f);
         sendScratch.assign ((size_t) numSamples, 0.0f);
+        for (auto& scratch : returnScratch)
+            scratch.assign ((size_t) numSamples, 0.0f);
     }
     else
     {
-        std::fill (kickScratch.begin(), kickScratch.begin() + numSamples, 0.0f);
-        std::fill (bassScratch.begin(), bassScratch.begin() + numSamples, 0.0f);
-        std::fill (skankScratch.begin(), skankScratch.begin() + numSamples, 0.0f);
-        std::fill (snareScratch.begin(), snareScratch.begin() + numSamples, 0.0f);
-        std::fill (hihatScratch.begin(), hihatScratch.begin() + numSamples, 0.0f);
-        std::fill (percScratch.begin(), percScratch.begin() + numSamples, 0.0f);
-        std::fill (leadScratch.begin(), leadScratch.begin() + numSamples, 0.0f);
+        for (auto& scratch : voiceScratch)
+            std::fill (scratch.begin(), scratch.begin() + numSamples, 0.0f);
     }
 
     // each instrument renders into its OWN buffer first, rather than
-    // straight into the shared mix, so the DelaySend weighting below
+    // straight into the shared mix, so the send weighting below
     // never leaks into the dry mix itself
-    kick.renderAdd (kickScratch.data(), numSamples);
-    bass.renderAdd (bassScratch.data(), numSamples);
-    skank.renderAdd (skankScratch.data(), numSamples);
-    snare.renderAdd (snareScratch.data(), numSamples);
-    hihat.renderAdd (hihatScratch.data(), numSamples);
-    perc.renderAdd (percScratch.data(), numSamples);
-    lead.renderAdd (leadScratch.data(), numSamples);
+    kick.renderAdd (kickScratch.data(), numSamples, mix[(size_t) VoiceId::Kick].gain());
+    bass.renderAdd (bassScratch.data(), numSamples, mix[(size_t) VoiceId::Bass].gain());
+    skank.renderAdd (skankScratch.data(), numSamples, mix[(size_t) VoiceId::Skank].gain());
+    snare.renderAdd (snareScratch.data(), numSamples, mix[(size_t) VoiceId::Snare].gain());
+    hihat.renderAdd (hihatScratch.data(), numSamples, mix[(size_t) VoiceId::HiHat].gain());
+    perc.renderAdd (percScratch.data(), numSamples, mix[(size_t) VoiceId::Perc].gain());
+    lead.renderAdd (leadScratch.data(), numSamples, mix[(size_t) VoiceId::Lead].gain());
 
-    // instrument-level sends - "which instruments feed the delay," see
-    // DELAY_FEEDBACK_LOOP_ANALYSIS.txt and each synth's delaySend field.
-    // Curve/override-capable now (see ParamID.h's comment on Delay Send)
-    // - resolvedXSend is kept fresh every STEP by advanceStep(), read
-    // once per block here, not per sample, matching every other
-    // instrument's snapshot convention.
-    float kickSend = resolvedKickSend.load();
-    float bassSend = resolvedBassSend.load();
-    float skankSend = resolvedSkankSend.load();
-    float snareSend = resolvedSnareSend.load();
-    float hihatSend = resolvedHihatSend.load();
-    float percSend = resolvedPercSend.load();
-    float leadSend = resolvedLeadSend.load();
+    // sends to return 0 (the delay) - "which instruments feed the delay,"
+    // see DELAY_FEEDBACK_LOOP_ANALYSIS.txt. Curve/override-capable (see
+    // ParamID.h's comment on Delay Send) - resolvedSends[0] is kept fresh
+    // every STEP by resolveDelaySends(), read once per block here, not
+    // per sample, matching every other instrument's snapshot convention.
+    float kickSend  = mix[(size_t) VoiceId::Kick].resolvedSends[0].load();
+    float bassSend  = mix[(size_t) VoiceId::Bass].resolvedSends[0].load();
+    float skankSend = mix[(size_t) VoiceId::Skank].resolvedSends[0].load();
+    float snareSend = mix[(size_t) VoiceId::Snare].resolvedSends[0].load();
+    float hihatSend = mix[(size_t) VoiceId::HiHat].resolvedSends[0].load();
+    float percSend  = mix[(size_t) VoiceId::Perc].resolvedSends[0].load();
+    float leadSend  = mix[(size_t) VoiceId::Lead].resolvedSends[0].load();
 
     for (int i = 0; i < numSamples; ++i)
     {
-        out[i] += kickScratch[(size_t) i] + bassScratch[(size_t) i] + skankScratch[(size_t) i]
-                + snareScratch[(size_t) i] + hihatScratch[(size_t) i] + percScratch[(size_t) i] + leadScratch[(size_t) i];
+        const float dry = kickScratch[(size_t) i] + bassScratch[(size_t) i] + skankScratch[(size_t) i]
+                        + snareScratch[(size_t) i] + hihatScratch[(size_t) i] + percScratch[(size_t) i] + leadScratch[(size_t) i];
+        outL[i] += dry;
+        outR[i] += dry;
         sendScratch[(size_t) i] = kickScratch[(size_t) i] * kickSend
                                  + bassScratch[(size_t) i] * bassSend
                                  + skankScratch[(size_t) i] * skankSend
@@ -575,9 +598,20 @@ void AudioEngine::renderInstrumentsAndDelay (float* out, int numSamples)
                                  + leadScratch[(size_t) i] * leadSend;
     }
 
+    // Return 0: DubDelay. process() adds its wet signal onto the buffer it
+    // is given, so give it a silent one and put the result on L and R.
+    std::fill (returnScratch[0].begin(), returnScratch[0].begin() + numSamples, 0.0f);
     float delayFeedback, delayTone, delayDrive, delayWet;
     resolveDelayParams (delayFeedback, delayTone, delayDrive, delayWet);
-    delay.process (out, sendScratch.data(), numSamples, delayFeedback, delayTone, delayDrive, delayWet, resolveDelayTimeMs());
+    delay.process (returnScratch[0].data(), sendScratch.data(), numSamples, delayFeedback, delayTone, delayDrive, delayWet, resolveDelayTimeMs());
+    for (int i = 0; i < numSamples; ++i)
+    {
+        outL[i] += returnScratch[0][(size_t) i];
+        outR[i] += returnScratch[0][(size_t) i];
+    }
+
+    // Return 1: reserved, inert. Its output is exactly zero by construction
+    // (never processed, never added to the bus), whatever sends[1] holds.
 }
 
 // Free = the Time knob; otherwise the division's length in 16ths at the
@@ -676,7 +710,12 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
     if (manualLeadTriggerRequested.exchange (false))
         lead.trigger (0, stepLevelGain (StepLevel::Normal), resolveLeadVoicingOverrides (leadPattern(), manualGp, 0.0f));
 
-    auto* out = buffer.getWritePointer (0);
+    auto* outL = buffer.getWritePointer (0);
+    if ((int) dummyRight.size() < numSamples)
+        dummyRight.assign ((size_t) numSamples, 0.0f);
+    float* outR = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : dummyRight.data();
+    if (buffer.getNumChannels() <= 1)
+        std::fill (dummyRight.begin(), dummyRight.begin() + numSamples, 0.0f);
 
     if (playing.load())
     {
@@ -689,7 +728,7 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
             int samplesUntilNextStep = juce::jmax (1, (int) std::ceil (spStep - samplePositionInStep));
             int chunk = juce::jmin (remaining, samplesUntilNextStep);
 
-            renderInstrumentsAndDelay (out + offset, chunk);
+            renderInstrumentsAndDelay (outL + offset, outR + offset, chunk);
 
             samplePositionInStep += chunk;
             offset += chunk;
@@ -707,13 +746,18 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
     else
     {
         // let a manually-triggered hit ring out even while the transport is stopped
-        renderInstrumentsAndDelay (out, numSamples);
+        renderInstrumentsAndDelay (outL, outR, numSamples);
     }
 
+    // master limiter, per channel
     for (int i = 0; i < numSamples; ++i)
-        out[i] = (float) std::tanh (out[i] * 0.9);
+    {
+        outL[i] = (float) std::tanh (outL[i] * 0.9);
+        outR[i] = (float) std::tanh (outR[i] * 0.9);
+    }
 
-    for (int ch = 1; ch < buffer.getNumChannels(); ++ch)
+    // channels beyond the stereo pair repeat the left channel
+    for (int ch = 2; ch < buffer.getNumChannels(); ++ch)
         buffer.copyFrom (ch, 0, buffer, 0, 0, numSamples);
 }
 }
