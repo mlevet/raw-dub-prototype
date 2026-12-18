@@ -22,6 +22,8 @@ public:
     std::function<void (int, float)> onPointPositionChanged;
     std::function<int (float, float)> onAddPoint; // (position, value) -> new index, or -1 if at capacity
     std::function<void (int)> onRemovePoint;
+    std::function<void()> onGestureBegin;   // mouse down: one point drag (or add) = one edit gesture
+    std::function<void()> onGestureEnd;     // mouse up
 
     void setGridDivisions (int divisions) { gridDivisions = divisions; repaint(); }
 
@@ -96,6 +98,8 @@ public:
 
     void mouseDown (const juce::MouseEvent& e) override
     {
+        if (onGestureBegin)
+            onGestureBegin();
         int idx = findPointNear (e.position);
         if (idx >= 0)
         {
@@ -124,6 +128,8 @@ public:
     void mouseUp (const juce::MouseEvent&) override
     {
         draggingIndex = -1;
+        if (onGestureEnd)
+            onGestureEnd();
     }
 
     void mouseDoubleClick (const juce::MouseEvent& e) override

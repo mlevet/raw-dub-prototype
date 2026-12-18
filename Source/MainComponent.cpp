@@ -39,6 +39,7 @@ MainComponent::MainComponent()
         for (auto* row : allCurveableRows)
             refreshCurveRow (*row);
         refreshParamSlidersFromEngine();
+        refreshSongSection();
         refreshStepColours();
         refreshPatternSharingIndicators();
         refreshGlobalPatternButtons();
@@ -192,8 +193,7 @@ MainComponent::MainComponent()
         // was driving) steps aside rather than fighting the click, same
         // precedent as every other manual-always-wins control here.
         engine.disengageSongMode();
-        engine.setCurrentGlobalPatternSlot (slot);
-        if (engine.recallGlobalPattern (slot))
+        if (edit.recallGlobalPattern (slot))
         {
             kickViewPage = 0;
             bassViewPage = 0;
@@ -225,7 +225,7 @@ MainComponent::MainComponent()
     addAndMakeVisible (saveGlobalPatternButton);
     saveGlobalPatternButton.onClick = [this]
     {
-        engine.saveCurrentAsGlobalPattern (engine.getCurrentGlobalPatternSlot());
+        edit.saveCurrentAsGlobalPattern (engine.getCurrentGlobalPatternSlot());
         refreshGlobalPatternButtons();
     };
 
@@ -239,14 +239,8 @@ MainComponent::MainComponent()
         // override on the source pattern carries over too - it's part
         // of what's currently live (the slider shows it), so the
         // duplicate should actually sound like what you branched from.
-        int sourceSlot = engine.getCurrentGlobalPatternSlot();
-        int freeSlot = engine.findFirstEmptyGlobalPatternSlot (sourceSlot);
-        if (freeSlot < 0)
+        if (edit.duplicateGlobalPattern() < 0)
             return; // bank full - nothing to duplicate into
-
-        engine.saveCurrentAsGlobalPattern (freeSlot);
-        engine.copySectionVoicingOverrides (sourceSlot, freeSlot);
-        engine.setCurrentGlobalPatternSlot (freeSlot);
         refreshAllOverrideControls();
         refreshPatternSharingIndicators();
         refreshGlobalPatternButtons();
@@ -255,7 +249,7 @@ MainComponent::MainComponent()
     addAndMakeVisible (clearGlobalPatternButton);
     clearGlobalPatternButton.onClick = [this]
     {
-        engine.clearGlobalPattern (engine.getCurrentGlobalPatternSlot());
+        edit.clearCurrentGlobalPattern();
         refreshAllOverrideControls();
         refreshGlobalPatternButtons();
     };
@@ -1794,7 +1788,7 @@ MainComponent::MainComponent()
         // seeds the new row with whichever Global Pattern is currently
         // selected - never a jump to an arbitrary default, matches
         // "never a silent surprise" precedent used everywhere else.
-        engine.addSongSection (engine.getCurrentGlobalPatternSlot());
+        edit.addSongSection (engine.getCurrentGlobalPatternSlot());
         refreshSongSection();
         resized();
     };
@@ -1807,17 +1801,17 @@ MainComponent::MainComponent()
         auto& row = songSectionRows[(size_t) i];
 
         pageContent.addAndMakeVisible (row.upButton);
-        row.upButton.onClick = [this, i] { engine.moveSongSectionUp (i); refreshSongSection(); resized(); };
+        row.upButton.onClick = [this, i] { edit.moveSongSectionUp (i); refreshSongSection(); resized(); };
 
         pageContent.addAndMakeVisible (row.downButton);
-        row.downButton.onClick = [this, i] { engine.moveSongSectionDown (i); refreshSongSection(); resized(); };
+        row.downButton.onClick = [this, i] { edit.moveSongSectionDown (i); refreshSongSection(); resized(); };
 
         pageContent.addAndMakeVisible (row.labelEditor);
         row.labelEditor.setEditable (false, true, false); // double-click only, matches this app's "double-click to type an exact value" convention elsewhere
         row.labelEditor.setJustificationType (juce::Justification::centredLeft);
         row.labelEditor.onTextChange = [this, i]
         {
-            engine.songSectionAt (i).label = songSectionRows[(size_t) i].labelEditor.getText();
+            edit.setSongSectionLabel (i, songSectionRows[(size_t) i].labelEditor.getText());
         };
 
         pageContent.addAndMakeVisible (row.globalPatternSlider);
@@ -1825,10 +1819,11 @@ MainComponent::MainComponent()
         row.globalPatternSlider.setScrollWheelEnabled (false);
         row.globalPatternSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 50, 22);
         row.globalPatternSlider.setRange (1.0, (double) RawDub::AudioEngine::globalPatternBankSize, 1.0);
+        gestureOnDrag (row.globalPatternSlider);
         row.globalPatternSlider.onValueChange = [this, i]
         {
             // stored 0-indexed internally, shown 1-indexed - same convention as every Global Pattern button elsewhere
-            engine.songSectionAt (i).globalPatternSlot.store ((int) songSectionRows[(size_t) i].globalPatternSlider.getValue() - 1);
+            edit.setSongSectionPattern (i, (int) songSectionRows[(size_t) i].globalPatternSlider.getValue() - 1);
         };
 
         pageContent.addAndMakeVisible (row.repeatSlider);
@@ -1836,13 +1831,14 @@ MainComponent::MainComponent()
         row.repeatSlider.setScrollWheelEnabled (false);
         row.repeatSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 50, 22);
         row.repeatSlider.setRange (1.0, 99.0, 1.0);
+        gestureOnDrag (row.repeatSlider);
         row.repeatSlider.onValueChange = [this, i]
         {
-            engine.songSectionAt (i).repeatCount.store ((int) songSectionRows[(size_t) i].repeatSlider.getValue());
+            edit.setSongSectionRepeats (i, (int) songSectionRows[(size_t) i].repeatSlider.getValue());
         };
 
         pageContent.addAndMakeVisible (row.deleteButton);
-        row.deleteButton.onClick = [this, i] { engine.removeSongSection (i); refreshSongSection(); resized(); };
+        row.deleteButton.onClick = [this, i] { edit.removeSongSection (i); refreshSongSection(); resized(); };
     }
 
     // --- component groups for the instrument tabs (see switchInstrumentTab) ---
@@ -3865,7 +3861,7 @@ void MainComponent::setupCurveableParam (CurveableParamRow& row, const juce::Str
             row.curveExpanded = false;
             if (auto* curve = activeCurve (row))
                 if (curve->isFlat())
-                    removeActiveCurve (row);
+                    edit.removeActiveCurve (curveTarget (row));
         }
         else
         {
@@ -3879,7 +3875,7 @@ void MainComponent::setupCurveableParam (CurveableParamRow& row, const juce::Str
             // curve curveAvailableHere just promised was there.
             float v = (float) row.slider.getValue();
             float normalized = row.rangeMax > row.rangeMin ? (v - row.rangeMin) / (row.rangeMax - row.rangeMin) : 0.0f;
-            activeCurveOrCreate (row, normalized);
+            edit.createActiveCurve (curveTarget (row), normalized);
             row.curveExpanded = true;
         }
         refreshCurveRow (row);
@@ -3893,19 +3889,12 @@ void MainComponent::setupCurveableParam (CurveableParamRow& row, const juce::Str
     {
         if (! row.getOverrideSlots)
             return;
-        auto& ov = RawDub::AudioEngine::getOrCreateOverride (row.getOverrideSlots(), row.paramId);
-        bool newActive = ! ov.active.load();
-        // seed with the current base value so turning an override on
-        // never silently jumps the sound - it starts as a no-op. Any
-        // curve the override already owns (from a previous time it was
-        // active) is deliberately left alone either way - toggling off
-        // doesn't discard it, so toggling back on later picks up right
-        // where you left it, same as the flat value already does.
-        if (newActive)
-            ov.value.store (row.baseParam->load());
-        else
+        // turning it on seeds it with the current base value so nothing
+        // jumps - it starts as a no-op. Any curve the override already owns
+        // is deliberately left alone either way: toggling off doesn't
+        // discard it, so toggling back on picks up where you left it.
+        if (! edit.toggleOverride (curveTarget (row), row.baseParam->load()))
             row.curveExpanded = false; // leaving this row's curve scope - nothing to show open
-        ov.active.store (newActive);
         refreshOverrideControls (row);
         resized();
     };
@@ -3920,23 +3909,8 @@ void MainComponent::setupCurveableParam (CurveableParamRow& row, const juce::Str
     gestureOnDrag (row.slider);   // one drag of a knob = one undo step
     row.slider.onValueChange = [this, &row]
     {
-        float v = (float) row.slider.getValue();
-        if (row.getOverrideSlots)
+        if (edit.setRowValue (curveTarget (row), *row.baseParam, (float) row.slider.getValue()))
         {
-            auto& ov = RawDub::AudioEngine::getOrCreateOverride (row.getOverrideSlots(), row.paramId);
-            if (ov.active.load())
-                ov.value.store (v);
-            else
-                edit.setValue (*row.baseParam, v);
-        }
-        else
-        {
-            edit.setValue (*row.baseParam, v);
-        }
-
-        if (activeCurveExists (row))
-        {
-            removeActiveCurve (row);
             row.curveExpanded = false;
             refreshCurveRow (row);
             resized();
@@ -3949,32 +3923,24 @@ void MainComponent::setupCurveableParam (CurveableParamRow& row, const juce::Str
     // Point-value edits and removals can flatten a curve too (dragging
     // points together, or removing all but two equal-value anchors) -
     // same auto-removal rule as the slider, checked here via isFlat()
-    // since resetToValue() isn't involved on this path.
+    // since the curve is not reset on this path.
+    row.curveEditor.onGestureBegin = [this] { edit.beginGesture ("Curve edit"); };
+    row.curveEditor.onGestureEnd   = [this] { edit.endGesture(); };
     row.curveEditor.onPointValueChanged = [this, &row] (int i, float v)
     {
-        auto* c = activeCurve (row);
-        if (c == nullptr)
-            return;
-        c->setPointValue (i, v);
-        if (c->isFlat())
+        if (edit.setCurvePointValue (curveTarget (row), i, v))
         {
-            removeActiveCurve (row);
             row.curveExpanded = false;
             refreshCurveRow (row);
             resized();
         }
     };
-    row.curveEditor.onPointPositionChanged = [this, &row] (int i, float p) { if (auto* c = activeCurve (row)) c->setPointPosition (i, p); };
-    row.curveEditor.onAddPoint = [this, &row] (float p, float v) { auto* c = activeCurve (row); return c ? c->insertPoint (p, v) : -1; };
+    row.curveEditor.onPointPositionChanged = [this, &row] (int i, float p) { edit.setCurvePointPosition (curveTarget (row), i, p); };
+    row.curveEditor.onAddPoint = [this, &row] (float p, float v) { return edit.insertCurvePoint (curveTarget (row), p, v); };
     row.curveEditor.onRemovePoint = [this, &row] (int i)
     {
-        auto* c = activeCurve (row);
-        if (c == nullptr)
-            return;
-        c->removePoint (i);
-        if (c->isFlat())
+        if (edit.removeCurvePoint (curveTarget (row), i))
         {
-            removeActiveCurve (row);
             row.curveExpanded = false;
             refreshCurveRow (row);
             resized();
@@ -3993,37 +3959,20 @@ bool MainComponent::rowOverrideActive (const CurveableParamRow& row) const
     return ov != nullptr && ov->active.load();
 }
 
-RawDub::PointCurve* MainComponent::activeCurve (CurveableParamRow& row)
+RawDub::EditController::CurveTarget MainComponent::curveTarget (CurveableParamRow& row)
 {
-    if (rowOverrideActive (row))
-    {
-        auto* ov = RawDub::AudioEngine::findOverride (row.getOverrideSlots(), row.paramId);
-        return (ov != nullptr && ov->hasCurve.load()) ? &ov->curve : nullptr;
-    }
-    return row.getPattern().findCurve (row.paramId);
+    RawDub::EditController::CurveTarget t;
+    t.pattern = &row.getPattern();
+    t.overrides = row.getOverrideSlots ? &row.getOverrideSlots() : nullptr;
+    t.paramId = row.paramId;
+    t.inOverride = rowOverrideActive (row);
+    return t;
 }
 
-RawDub::PointCurve& MainComponent::activeCurveOrCreate (CurveableParamRow& row, float seedNormalized)
+// Read access only: every curve mutation goes through edit.* (S7c).
+RawDub::PointCurve* MainComponent::activeCurve (CurveableParamRow& row)
 {
-    if (rowOverrideActive (row))
-    {
-        auto& ov = RawDub::AudioEngine::getOrCreateOverride (row.getOverrideSlots(), row.paramId);
-        if (! ov.hasCurve.load())
-        {
-            // seed from the pattern's own curve shape if it has one -
-            // "start editing under Override" begins from what you were
-            // already hearing, not a silent jump to flat - otherwise
-            // start flat, same "never a silent jump" rule as everywhere
-            // else a curve gets created.
-            if (auto* patternCurve = row.getPattern().findCurve (row.paramId))
-                ov.curve.copyFrom (*patternCurve);
-            else
-                ov.curve.resetToValue (seedNormalized);
-            ov.hasCurve.store (true);
-        }
-        return ov.curve;
-    }
-    return row.getPattern().getOrCreateCurve (row.paramId, seedNormalized);
+    return RawDub::EditController::activeCurve (curveTarget (row));
 }
 
 bool MainComponent::activeCurveExists (const CurveableParamRow& row) const
@@ -4034,19 +3983,6 @@ bool MainComponent::activeCurveExists (const CurveableParamRow& row) const
         return ov != nullptr && ov->hasCurve.load();
     }
     return row.getPattern().hasCurve (row.paramId);
-}
-
-void MainComponent::removeActiveCurve (CurveableParamRow& row)
-{
-    if (rowOverrideActive (row))
-    {
-        if (auto* ov = RawDub::AudioEngine::findOverride (row.getOverrideSlots(), row.paramId))
-            ov->hasCurve.store (false);
-    }
-    else
-    {
-        row.getPattern().removeCurve (row.paramId);
-    }
 }
 
 bool MainComponent::curveAvailableHere (const CurveableParamRow& row) const

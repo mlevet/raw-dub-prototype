@@ -3,6 +3,8 @@
 #include "AudioEngine.h"
 #include "InstrumentPreset.h"
 #include <functional>
+#include <memory>
+#include <optional>
 #include <vector>
 
 namespace RawDub
@@ -14,8 +16,10 @@ namespace RawDub
 // fills the scratch clipboard, which is not project state, so it makes no
 // undo step.) S7b adds parameters and mixing: every knob, engine/mode choice
 // and toggle (any std::atomic cell), presets, volume, mute, sends and the
-// delay settings. S7c adds curves, section overrides, sections and song.
-// Not undoable by decision: tempo and transport.
+// delay settings. S7c adds DRAW and arrangement: curve edits (pattern and
+// section-override curves, one gesture per drag), section overrides, section
+// save / recall / duplicate / clear and song edits.
+// Not undoable by decision: tempo, transport and sample loading.
 //
 // A GESTURE is the unit of undo: mouse-down to mouse-up on a step, or one
 // whole pattern operation. beginGesture/endGesture nest and the outermost
@@ -158,6 +162,247 @@ public:
         RawDub::applyPreset (synth, preset, [this] (auto& cell, auto value) { setValue (cell, value); });
     }
 
+    // ---- DRAW: curves and section overrides (S7c) ----
+    // Where a row's curve and override live. inOverride says which of the two
+    // is the row's active scope right now (an active section override owns the
+    // row's curve and value; otherwise the pattern does).
+    struct CurveTarget
+    {
+        StepPattern* pattern = nullptr;
+        AudioEngine::OverrideSlots* overrides = nullptr;   // null: the row has no override mechanism
+        int paramId = 0;
+        bool inOverride = false;
+    };
+
+    static PointCurve* activeCurve (const CurveTarget& t)
+    {
+        if (t.inOverride)
+        {
+            auto* ov = AudioEngine::findOverride (*t.overrides, t.paramId);
+            return (ov != nullptr && ov->hasCurve.load()) ? &ov->curve : nullptr;
+        }
+        return t.pattern->findCurve (t.paramId);
+    }
+
+    // The active scope's curve, created (flat at the seed) if missing. An
+    // override that has none yet starts from the pattern's own curve.
+    PointCurve& createActiveCurve (const CurveTarget& t, float seedNormalized)
+    {
+        Gesture g (*this, "Create curve");
+        touchTarget (t);
+        if (t.inOverride)
+        {
+            auto& ov = AudioEngine::getOrCreateOverride (*t.overrides, t.paramId);
+            if (! ov.hasCurve.load())
+            {
+                if (auto* patternCurve = t.pattern->findCurve (t.paramId))
+                    ov.curve.copyFrom (*patternCurve);
+                else
+                    ov.curve.resetToValue (seedNormalized);
+                ov.hasCurve.store (true);
+            }
+            return ov.curve;
+        }
+        return t.pattern->getOrCreateCurve (t.paramId, seedNormalized);
+    }
+
+    void removeActiveCurve (const CurveTarget& t)
+    {
+        Gesture g (*this, "Remove curve");
+        touchTarget (t);
+        if (t.inOverride)
+        {
+            if (auto* ov = AudioEngine::findOverride (*t.overrides, t.paramId))
+                ov->hasCurve.store (false);
+        }
+        else
+        {
+            t.pattern->removeCurve (t.paramId);
+        }
+    }
+
+    // Point edits. A curve that ends up flat is the same as no curve, so it is
+    // removed; the return value says it was (the UI then collapses the row).
+    bool setCurvePointValue (const CurveTarget& t, int index, float value)
+    {
+        auto* c = activeCurve (t);
+        if (c == nullptr)
+            return false;
+        Gesture g (*this, "Curve point");
+        touchTarget (t);
+        c->setPointValue (index, value);
+        return removeIfFlat (t, *c);
+    }
+
+    void setCurvePointPosition (const CurveTarget& t, int index, float position)
+    {
+        if (auto* c = activeCurve (t))
+        {
+            Gesture g (*this, "Curve point");
+            touchTarget (t);
+            c->setPointPosition (index, position);
+        }
+    }
+
+    int insertCurvePoint (const CurveTarget& t, float position, float value)
+    {
+        auto* c = activeCurve (t);
+        if (c == nullptr)
+            return -1;
+        Gesture g (*this, "Add curve point");
+        touchTarget (t);
+        return c->insertPoint (position, value);
+    }
+
+    bool removeCurvePoint (const CurveTarget& t, int index)
+    {
+        auto* c = activeCurve (t);
+        if (c == nullptr)
+            return false;
+        Gesture g (*this, "Remove curve point");
+        touchTarget (t);
+        c->removePoint (index);
+        return removeIfFlat (t, *c);
+    }
+
+    // The row's slider: edits the active override's value if there is one,
+    // else the base parameter. An active curve is then removed (a flat curve
+    // is no curve). Returns true if a curve was removed.
+    bool setRowValue (const CurveTarget& t, std::atomic<float>& baseParam, float value)
+    {
+        Gesture g (*this, "Parameter");
+        if (t.overrides != nullptr)
+        {
+            touchTarget (t);    // before getOrCreateOverride, which marks the slot everTouched
+            auto& ov = AudioEngine::getOrCreateOverride (*t.overrides, t.paramId);
+            if (ov.active.load())
+            {
+                ov.value.store (value);
+            }
+            else
+            {
+                setValue (baseParam, value);
+            }
+        }
+        else
+        {
+            setValue (baseParam, value);
+        }
+        if (activeCurve (t) != nullptr)
+        {
+            removeActiveCurve (t);
+            return true;
+        }
+        return false;
+    }
+
+    // Value-box click: turns the row's section override on or off. Turning it
+    // on seeds it with the base value so nothing jumps. Returns the new state.
+    bool toggleOverride (const CurveTarget& t, float baseValue)
+    {
+        Gesture g (*this, "Section override");
+        touchTarget (t);
+        auto& ov = AudioEngine::getOrCreateOverride (*t.overrides, t.paramId);
+        const bool newActive = ! ov.active.load();
+        if (newActive)
+            ov.value.store (baseValue);
+        ov.active.store (newActive);
+        return newActive;
+    }
+
+    // ---- sections (Global Patterns) ----
+    // Selects a section and, if it has content, recalls its pattern indices.
+    bool recallGlobalPattern (int slot)
+    {
+        Gesture g (*this, "Recall section");
+        touchCurrentGlobalSlot();
+        for (int v = 0; v < numVoices; ++v)
+            touchIndex ((VoiceId) v);
+        touchGlobal (slot);
+        engine.setCurrentGlobalPatternSlot (slot);
+        noteAfter (&engine.globalPatterns, (double) slot);
+        return engine.recallGlobalPattern (slot);
+    }
+
+    void saveCurrentAsGlobalPattern (int slot)
+    {
+        Gesture g (*this, "Save section");
+        touchGlobal (slot);
+        engine.saveCurrentAsGlobalPattern (slot);
+    }
+
+    // Branches the live state into the next free section (overrides carry
+    // over) and selects it. Returns the slot, or -1 if the bank is full.
+    int duplicateGlobalPattern()
+    {
+        const int source = engine.getCurrentGlobalPatternSlot();
+        const int freeSlot = engine.findFirstEmptyGlobalPatternSlot (source);
+        if (freeSlot < 0)
+            return -1;
+        Gesture g (*this, "Duplicate section");
+        touchCurrentGlobalSlot();
+        touchGlobal (freeSlot);
+        touchAllOverrides (freeSlot);
+        engine.saveCurrentAsGlobalPattern (freeSlot);
+        engine.copySectionVoicingOverrides (source, freeSlot);
+        engine.setCurrentGlobalPatternSlot (freeSlot);
+        noteAfter (&engine.globalPatterns, (double) freeSlot);
+        return freeSlot;
+    }
+
+    void clearCurrentGlobalPattern()
+    {
+        const int slot = engine.getCurrentGlobalPatternSlot();
+        Gesture g (*this, "Clear section");
+        touchGlobal (slot);
+        touchAllOverrides (slot);
+        engine.clearGlobalPattern (slot);
+    }
+
+    // ---- song ----
+    void addSongSection (int globalPatternSlot)
+    {
+        Gesture g (*this, "Add song section");
+        touchSong();
+        engine.addSongSection (globalPatternSlot);
+    }
+    void removeSongSection (int index)
+    {
+        Gesture g (*this, "Remove song section");
+        touchSong();
+        engine.removeSongSection (index);
+    }
+    void moveSongSectionUp (int index)
+    {
+        Gesture g (*this, "Move song section");
+        touchSong();
+        engine.moveSongSectionUp (index);
+    }
+    void moveSongSectionDown (int index)
+    {
+        Gesture g (*this, "Move song section");
+        touchSong();
+        engine.moveSongSectionDown (index);
+    }
+    void setSongSectionLabel (int index, const juce::String& label)
+    {
+        Gesture g (*this, "Song label");
+        touchSong();
+        engine.songSectionAt (index).label = label;
+    }
+    void setSongSectionPattern (int index, int globalPatternSlot)
+    {
+        Gesture g (*this, "Song section pattern");
+        touchSong();
+        engine.songSectionAt (index).globalPatternSlot.store (globalPatternSlot);
+    }
+    void setSongSectionRepeats (int index, int repeats)
+    {
+        Gesture g (*this, "Song section repeats");
+        touchSong();
+        engine.songSectionAt (index).repeatCount.store (repeats);
+    }
+
     // ---- pattern operations ----
     void copyPattern (VoiceId v)    // clipboard only: no model change, no undo step
     {
@@ -224,9 +469,11 @@ public:
 private:
     struct SlotRecord
     {
-        SlotRecord (VoiceId v, int s) : voice (v), slot (s), before (StepPattern::maxLength), after (StepPattern::maxLength) {}
+        SlotRecord (VoiceId v, int s, bool delay = false)
+            : voice (v), slot (s), delayLane (delay), before (StepPattern::maxLength), after (StepPattern::maxLength) {}
         VoiceId voice;
         int slot;
+        bool delayLane;                    // the delay lane (curves + length), outside the banks
         SkankPatternSlot before, after;    // a Skank slot holds any voice's step data
     };
     struct IndexRecord  { VoiceId voice; int before = 0, after = 0; };
@@ -236,6 +483,28 @@ private:
         bool usedBefore = false, usedAfter = false;
         std::array<int, numVoices> indexBefore {}, indexAfter {};
     };
+    // One section's override map for one voice (voice numVoices = the delay).
+    struct OverrideRecord
+    {
+        int slot, voice;
+        std::unique_ptr<AudioEngine::OverrideSlots> before, after;
+    };
+    struct SongSnap
+    {
+        int length = 0;
+        std::array<int, AudioEngine::maxSongSections> pattern {}, repeats {};
+        std::array<juce::String, AudioEngine::maxSongSections> label;
+        bool operator== (const SongSnap& o) const
+        {
+            if (length != o.length)
+                return false;
+            for (size_t i = 0; i < pattern.size(); ++i)
+                if (pattern[i] != o.pattern[i] || repeats[i] != o.repeats[i] || label[i] != o.label[i])
+                    return false;
+            return true;
+        }
+    };
+
     // A parameter cell: how to put a value back, the value before the first
     // touch in the gesture and the last value written.
     struct CellRecord
@@ -250,7 +519,9 @@ private:
         std::vector<SlotRecord> slots;
         std::vector<IndexRecord> indices;
         std::vector<GlobalRecord> globals;
-        bool empty() const { return cells.empty() && slots.empty() && indices.empty() && globals.empty(); }
+        std::vector<OverrideRecord> overrides;
+        std::optional<SongSnap> songBefore, songAfter;
+        bool empty() const { return cells.empty() && slots.empty() && indices.empty() && globals.empty() && overrides.empty() && ! songBefore; }
     };
 
     class Action : public juce::UndoableAction
@@ -274,6 +545,23 @@ private:
     static void fromSnapshot (StepPattern& s, const SkankPatternSlot& snap)     { s.copyFrom (snap.steps); }
     static void fromSnapshot (SkankPatternSlot& s, const SkankPatternSlot& snap) { s.copyFrom (snap); }
 
+    static bool sameOverrides (const AudioEngine::OverrideSlots& a, const AudioEngine::OverrideSlots& b)
+    {
+        auto same = [] (const AudioEngine::ParamOverride& x, const AudioEngine::ParamOverride& y)
+        {
+            return x.everTouched.load() == y.everTouched.load() && x.active.load() == y.active.load()
+                && x.value.load() == y.value.load() && x.hasCurve.load() == y.hasCurve.load()
+                && (! x.hasCurve.load() || x.curve.contentEquals (y.curve));
+        };
+        for (size_t i = 0; i < a.engine.size(); ++i)
+            if (! same (a.engine[i], b.engine[i]))
+                return false;
+        for (size_t i = 0; i < a.voice.size(); ++i)
+            if (! same (a.voice[i], b.voice[i]))
+                return false;
+        return true;
+    }
+
     static bool sameSlot (const SkankPatternSlot& a, const SkankPatternSlot& b)
     {
         if (! a.steps.contentEquals (b.steps))
@@ -284,6 +572,20 @@ private:
         return true;
     }
 
+    void snapshotSlot (const SlotRecord& r, SkankPatternSlot& into)
+    {
+        if (r.delayLane)
+            toSnapshot (into, engine.delayPattern);
+        else
+            snapshotSlot (r.voice, r.slot, into);
+    }
+    void restoreSlot (const SlotRecord& r, const SkankPatternSlot& from)
+    {
+        if (r.delayLane)
+            fromSnapshot (engine.delayPattern, from);
+        else
+            restoreSlot (r.voice, r.slot, from);
+    }
     void snapshotSlot (VoiceId v, int slot, SkankPatternSlot& into)
     {
         engine.withBank (v, [&] (auto& b) { toSnapshot (into, b[(size_t) slot]); });
@@ -332,9 +634,8 @@ private:
                 return;
         open.indices.push_back ({ v, engine.withBank (v, [] (auto& b) { return b.getCurrentIndex(); }), 0 });
     }
-    void touchGlobal()
+    void touchGlobal (int slot)
     {
-        const int slot = engine.getCurrentGlobalPatternSlot();
         for (auto& r : open.globals)
             if (r.slot == slot)
                 return;
@@ -343,6 +644,112 @@ private:
         r.usedBefore = engine.globalPatterns[(size_t) slot].used;
         r.indexBefore = engine.globalPatterns[(size_t) slot].patternIndex;
         open.globals.push_back (r);
+    }
+    void touchGlobal() { touchGlobal (engine.getCurrentGlobalPatternSlot()); }
+
+    // the selected section is a cell of its own (undo selects the old one)
+    void touchCurrentGlobalSlot()
+    {
+        auto* e = &engine;
+        touchCell (&engine.globalPatterns, (double) engine.getCurrentGlobalPatternSlot(),
+                   [e] (double d) { e->setCurrentGlobalPatternSlot ((int) d); });
+    }
+
+    static AudioEngine::OverrideSlots& overridesOf (AudioEngine& e, int slot, int voice)
+    {
+        auto& gp = e.globalPatterns[(size_t) slot];
+        return voice == numVoices ? gp.delayOverrides : gp.overrides[(size_t) voice];
+    }
+    void touchOverrides (int slot, int voice)
+    {
+        for (auto& r : open.overrides)
+            if (r.slot == slot && r.voice == voice)
+                return;
+        OverrideRecord r { slot, voice, std::make_unique<AudioEngine::OverrideSlots>(), std::make_unique<AudioEngine::OverrideSlots>() };
+        AudioEngine::copyOverrideMap (*r.before, overridesOf (engine, slot, voice));
+        open.overrides.push_back (std::move (r));
+    }
+    void touchAllOverrides (int slot)
+    {
+        for (int v = 0; v <= numVoices; ++v)
+            touchOverrides (slot, v);
+    }
+    void touchSong()
+    {
+        if (open.songBefore)
+            return;
+        open.songBefore = readSong();
+    }
+    SongSnap readSong() const
+    {
+        SongSnap s;
+        s.length = engine.getSongLength();
+        for (int i = 0; i < AudioEngine::maxSongSections; ++i)
+        {
+            const auto& sec = engine.songSectionAt (i);
+            s.pattern[(size_t) i] = sec.globalPatternSlot.load();
+            s.repeats[(size_t) i] = sec.repeatCount.load();
+            s.label[(size_t) i] = sec.label;
+        }
+        return s;
+    }
+    void writeSong (const SongSnap& s)
+    {
+        for (int i = 0; i < AudioEngine::maxSongSections; ++i)
+        {
+            auto& sec = engine.songSectionAt (i);
+            sec.globalPatternSlot.store (s.pattern[(size_t) i]);
+            sec.repeatCount.store (s.repeats[(size_t) i]);
+            sec.label = s.label[(size_t) i];
+        }
+        engine.setSongLength (s.length);
+    }
+
+    // Which bank slot / override map a reference points into, so the UI can
+    // hand over the object it edits instead of an id.
+    void touchPattern (StepPattern& p)
+    {
+        if (&p == &engine.delayPattern)
+        {
+            for (auto& r : open.slots)
+                if (r.delayLane)
+                    return;
+            open.slots.emplace_back (VoiceId::Kick, -1, true);
+            snapshotSlot (open.slots.back(), open.slots.back().before);
+            return;
+        }
+        for (int v = 0; v < numVoices; ++v)
+            for (int i = 0; i < AudioEngine::bankSize; ++i)
+                if (&engine.stepsAt ((VoiceId) v, i) == &p)
+                {
+                    touchSlot ((VoiceId) v, i);
+                    return;
+                }
+        jassertfalse;   // not a pattern of this engine
+    }
+    void touchOverrideMap (AudioEngine::OverrideSlots& o)
+    {
+        for (int s = 0; s < AudioEngine::globalPatternBankSize; ++s)
+            for (int v = 0; v <= numVoices; ++v)
+                if (&overridesOf (engine, s, v) == &o)
+                {
+                    touchOverrides (s, v);
+                    return;
+                }
+        jassertfalse;
+    }
+    void touchTarget (const CurveTarget& t)
+    {
+        touchPattern (*t.pattern);
+        if (t.overrides != nullptr)
+            touchOverrideMap (*t.overrides);
+    }
+    bool removeIfFlat (const CurveTarget& t, PointCurve& c)
+    {
+        if (! c.isFlat())
+            return false;
+        removeActiveCurve (t);
+        return true;
     }
 
     // ---- commit and restore ----
@@ -361,7 +768,7 @@ private:
         std::vector<SlotRecord> slots;
         for (auto& r : done.slots)
         {
-            snapshotSlot (r.voice, r.slot, r.after);
+            snapshotSlot (r, r.after);
             if (! sameSlot (r.before, r.after))
                 slots.push_back (std::move (r));
         }
@@ -386,6 +793,22 @@ private:
         }
         done.globals = std::move (globals);
 
+        std::vector<OverrideRecord> overrides;
+        for (auto& r : done.overrides)
+        {
+            AudioEngine::copyOverrideMap (*r.after, overridesOf (engine, r.slot, r.voice));
+            if (! sameOverrides (*r.before, *r.after))
+                overrides.push_back (std::move (r));
+        }
+        done.overrides = std::move (overrides);
+
+        if (done.songBefore)
+        {
+            done.songAfter = readSong();
+            if (*done.songBefore == *done.songAfter)
+                done.songBefore.reset(), done.songAfter.reset();
+        }
+
         if (done.empty())
             return;
 
@@ -398,9 +821,13 @@ private:
         for (auto& c : r.cells)
             c.apply (toAfter ? c.after : c.before);
         for (auto& s : r.slots)
-            restoreSlot (s.voice, s.slot, toAfter ? s.after : s.before);
+            restoreSlot (s, toAfter ? s.after : s.before);
         for (auto& i : r.indices)
             engine.withBank (i.voice, [&] (auto& b) { b.setCurrentIndex (toAfter ? i.after : i.before); });
+        for (auto& o : r.overrides)
+            AudioEngine::copyOverrideMap (overridesOf (engine, o.slot, o.voice), toAfter ? *o.after : *o.before);
+        if (r.songBefore)
+            writeSong (toAfter ? *r.songAfter : *r.songBefore);
         for (auto& g : r.globals)
         {
             auto& gp = engine.globalPatterns[(size_t) g.slot];

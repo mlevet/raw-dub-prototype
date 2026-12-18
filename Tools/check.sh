@@ -76,13 +76,22 @@ else
     summary+=("PASS  edit-path guard (step data and pattern operations)")
 fi
 # S7b: parameters and mixing. Any atomic store, mute or preset applied from
-# the UI must be an EditController call. Still direct until S7c, and so the
-# only lines allowed to match: section overrides (ov.*) and song sections.
-if grep -nE '\.store \(|->store \(|setMuted \(|applyPreset \(' Source/MainComponent.cpp | grep -vE 'edit\.|[^A-Za-z]ov(\.|->)|songSectionAt' >"$LOG"; then
+# the UI must be an EditController call.
+if grep -nE '\.store \(|->store \(|setMuted \(|applyPreset \(' Source/MainComponent.cpp | grep -vE 'edit\.' >"$LOG"; then
     summary+=("FAIL  edit-path guard: direct parameter/mixing writes in MainComponent.cpp (use EditController):"); fail=1
     while IFS= read -r l; do summary+=("        $l"); done <"$LOG"
 else
     summary+=("PASS  edit-path guard (parameters, presets, volume, mute, sends, delay)")
+fi
+# S7c: DRAW and arrangement. Curve and override mutators, section save/recall/
+# duplicate/clear and song edits. With S7c every covered category is guarded:
+# MainComponent.cpp writes engine state only through EditController (tempo,
+# transport and sample loading excepted by decision).
+if grep -nE 'setPointValue|setPointPosition|insertPoint|removePoint|removeCurve|getOrCreateCurve|getOrCreateOverride|removeOverride|resetToValue|engine\.(recallGlobalPattern|saveCurrentAsGlobalPattern|copySectionVoicingOverrides|clearGlobalPattern|addSongSection|removeSongSection|moveSongSection)|songSectionAt \(.*\)\.(label|globalPatternSlot|repeatCount)' Source/MainComponent.cpp | grep -vE 'edit\.' >"$LOG"; then
+    summary+=("FAIL  edit-path guard: direct curve/section/song writes in MainComponent.cpp (use EditController):"); fail=1
+    while IFS= read -r l; do summary+=("        $l"); done <"$LOG"
+else
+    summary+=("PASS  edit-path guard (curves, section overrides, sections, song)")
 fi
 
 step "golden renders ($GOLDEN)" "$B" check "$DEMOS" "$GOLDEN"
