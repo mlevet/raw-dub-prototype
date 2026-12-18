@@ -28,8 +28,8 @@ struct BassLaneView
 // Bass V2 voice (P3): asymmetric shaped sine at a fixed 8x, polyphase decimation, one-cycle correlation Sub Lock and a 4th-order 25 Hz high-pass compensation
 // (Source/BassV2Dsp.h, validated in Tools/bench against the offline prototype), followed by the note envelope and the step level.
 // Gains are applied AFTER the lock (the lock must see the unscaled signal). One 32-sample tick of control, the same grid the lanes use.
-// P3 reads the continuous knobs once per tick (live) unless the note resolved a curve/override value; Settle, Speed and the accent amounts are stored
-// but have no effect yet (P5), and the lanes (DRAW) arrive in P6.
+// The six continuous rows come from the control-grid lanes (DRAW, P4), else the per-note curve/override value, else the live knob. Settle/Speed (pitch
+// settle) and the accent amounts/decay (P5) are per-note values.
 class BassVoice
 {
 public:
@@ -64,7 +64,7 @@ public:
 
 private:
     static constexpr double attackTau = 0.003, releaseTau = 0.1, chokeTau = 0.008;
-    void applyTrigger (int semitoneOffset, float levelGain, const BassVoicingOverrides& ov);
+    void applyTrigger (int semitoneOffset, float levelGain, const BassVoicingOverrides& ov, bool accent);
     void snapshot (int semitoneOffset, float levelGain, const BassVoicingOverrides& ov);
     // lane (this call) > the per-note curve/override value > the live knob
     float knob (BassParamID id) const
@@ -90,6 +90,12 @@ private:
     double freq = 55.0, glideFreq = 55.0, glideSeconds = 0.0, driftCents = 0.0, driftTarget = 0, driftValue = 0, driftCountdown = 0;
     double ratio = 1.41;
     uint64_t rng = 0x2545F4914F6CDD1Dull;
-    int pendingSemitone = 0; float pendingLevel = 1.0f; BassVoicingOverrides pendingOv;
+    int pendingSemitone = 0; float pendingLevel = 1.0f; bool pendingAccent = false; BassVoicingOverrides pendingOv;
+    // P5: pitch settle (per note) and the accent push (carried over between notes, D7 preference: it keeps decaying through the next notes)
+    double settleCents = 0, settleTau = 0.1, noteAge = 0;
+    bool accentOn = false; double accentAge = 0, accentTau = 0.15; float accentMF = 0, accentF = 0;
+    // G3 (Metal + Fold) and G4 (Focus) pushes at amount 1, in the voice's internal units (E9): Metal index +0.25 and Fold depth +0.08; Focus depth +0.20
+    static constexpr float kAccentMetal = 0.25f, kAccentFold = 0.08f, kAccentFocus = 0.20f;
+    void startAccent();
 };
 }

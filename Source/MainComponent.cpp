@@ -696,10 +696,6 @@ MainComponent::MainComponent()
         for (size_t i = 0; i < std::size (specs); ++i)
             setupCurveableParam (bassCurveRows[i], specs[i].name, *engine.bass.getParam (specs[i].id), specs[i].minV, specs[i].maxV, specs[i].step, (int) specs[i].id, 1, bassPattern, bassOverrides);
         setupCurveableParam (bassCurveRows[(size_t) BassParamID::Count], "Delay Send", engine.mix[(size_t) RawDub::VoiceId::Bass].sends[0], 0.0, 1.0, 0.01, RawDub::voiceParamId (RawDub::VoiceParamID::Send0), 1, bassPattern, bassOverrides);
-        // stored and curve-capable, but not audible before P5 (articulation): hidden until they do something
-        for (auto id : { BassParamID::Settle, BassParamID::Speed, BassParamID::AccentMetalFold, BassParamID::AccentFocus, BassParamID::AccentDecay })
-            bassCurveRows[(size_t) id].hidden = true;
-
         for (auto* heading : { &bassSoundHeading, &bassMotionHeading })
         {
             pageContent.addAndMakeVisible (*heading);
@@ -2391,7 +2387,7 @@ int MainComponent::layoutBassSection (juce::Rectangle<int> area)
     // this became curveable.
     auto layoutCurveRow = [&] (CurveableParamRow& row)
     {
-        // hidden rows (Bass articulation, before P5) take no space
+        // hidden rows take no space
         row.label.setVisible (! row.hidden && currentInstrumentTab == 1);
         row.slider.setVisible (! row.hidden && currentInstrumentTab == 1);
         if (row.hidden)

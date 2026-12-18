@@ -2468,6 +2468,70 @@ static void testLanesLeaveOtherVoicesAlone()
     expect ("everything but the bass renders bit-identically with the Bass lanes present (48 kHz, 8 s)", withLanes == without);
 }
 
+// P5: Settle/Speed (pitch settle) and the accents (G3 Metal+Fold push, G4 Focus push, Decay; carried over between notes, D7 preference).
+static void testBassArticulation()
+{
+    std::cout << "\n== Bass V2 articulation (P5): Settle, Speed, accents\n";
+    const double fs = 44100.0;
+    auto renderNotes = [&] (std::initializer_list<std::pair<BassParamID, float>> set, std::initializer_list<std::pair<int, bool>> notes, int gap, int total)
+    {
+        BassVoice v; v.prepare (fs);
+        v.getParam (BassParamID::Length)->store (1500.0f);
+        for (auto& kv : set) v.getParam (kv.first)->store (kv.second);
+        std::vector<float> out ((size_t) total, 0.0f);
+        int pos = 0;
+        for (auto& n : notes)
+        {
+            v.trigger (n.first, 1.0f, {}, n.second);
+            const int len = std::min (gap, total - pos);
+            for (int i = 0; i < len; i += 512) v.renderAdd (out.data() + pos + i, std::min (512, len - i), 1.0);
+            pos += len;
+        }
+        if (pos < total) for (int i = pos; i < total; i += 512) v.renderAdd (out.data() + i, std::min (512, total - i), 1.0);
+        return out;
+    };
+
+    // Settle: +100 cents decaying with Speed 100 ms; the fundamental's phase ends up ahead by the integral of the extra frequency
+    {
+        const double f0 = 110.0, tau = 0.1, cents = 100.0;
+        auto ref = renderNotes ({ { BassParamID::Tune, (float) f0 } }, { { 0, false } }, 44100, 44100 * 2);
+        auto set = renderNotes ({ { BassParamID::Tune, (float) f0 }, { BassParamID::Settle, (float) cents }, { BassParamID::Speed, (float) (tau * 1000) } }, { { 0, false } }, 44100, 44100 * 2);
+        auto phase = [&] (const std::vector<float>& y) { double re = 0, im = 0; for (int n = 44100; n < 44100 * 2 - 1000; ++n) { re += y[(size_t) n] * std::cos (2 * juce::MathConstants<double>::pi * f0 * n / fs); im -= y[(size_t) n] * std::sin (2 * juce::MathConstants<double>::pi * f0 * n / fs); } return std::atan2 (im, re); };
+        double extraCycles = 0;
+        for (int n = 0; n < 44100 * 2; ++n) extraCycles += f0 * (std::pow (2.0, cents * std::exp (-(n / fs) / tau) / 1200.0) - 1.0) / fs;
+        double expected = 2 * juce::MathConstants<double>::pi * extraCycles, measured = phase (set) - phase (ref);
+        double diff = std::remainder (measured - expected, 2 * juce::MathConstants<double>::pi);
+        std::cout << "  info: Settle +100 cents, Speed 100 ms at 110 Hz: expected extra phase " << expected * 180 / juce::MathConstants<double>::pi << " deg, measured " << measured * 180 / juce::MathConstants<double>::pi << " deg\n";
+        expect ("Settle: the pitch slides in from above and the accumulated phase matches the integral of the extra frequency (within 6 degrees)", std::abs (diff) < 6.0 * juce::MathConstants<double>::pi / 180.0);
+        expectNear ("Settle: the settled fundamental keeps its level (within 0.05 dB)", 20 * std::log10 (bassH1 (set, 44100, 44100 * 2 - 1000, f0, fs) / bassH1 (ref, 44100, 44100 * 2 - 1000, f0, fs)), 0.0, 0.05);
+    }
+    // defaults: Settle 0 and zero accent amounts change nothing (an Accent step plays as a Normal one)
+    {
+        auto a = renderNotes ({}, { { 0, true } }, 44100, 44100), b = renderNotes ({}, { { 0, false } }, 44100, 44100);
+        expect ("accent amounts default to zero: an Accent step renders exactly like a normal one", a == b);
+    }
+    // accents: G3 pushes Metal + Fold, decaying with AccentDecay; G4 pushes Focus
+    for (int kind = 0; kind < 2; ++kind)
+    {
+        const BassParamID id = kind == 0 ? BassParamID::AccentMetalFold : BassParamID::AccentFocus;
+        auto acc = renderNotes ({ { id, 1.0f }, { BassParamID::AccentDecay, 150.0f } }, { { 0, true } }, 44100, 44100 * 2);
+        auto plain = renderNotes ({ { id, 1.0f }, { BassParamID::AccentDecay, 150.0f } }, { { 0, false } }, 44100, 44100 * 2);
+        const double early = bandShare (acc, 200, 3000, fs) - bandShare (plain, 200, 3000, fs);
+        const double late = bandShare (acc, 44100, 44100 * 2 - 2000, fs) - bandShare (plain, 44100, 44100 * 2 - 2000, fs);
+        std::cout << "  info: " << (kind == 0 ? "G3 (Metal+Fold)" : "G4 (Focus)") << " accent: high-frequency share re a normal note, first 60 ms " << early << " dB, after 1 s " << late << " dB\n";
+        expect (juce::String (kind == 0 ? "G3" : "G4") + " accent: the attack is brighter than a normal note by 6 dB or more", early > 6.0);
+        expect (juce::String (kind == 0 ? "G3" : "G4") + " accent: it decays back (within 0.5 dB after 1 s = 6.7 time constants)", std::abs (late) < 0.5);
+    }
+    // carry-over: a normal note retriggered 100 ms after an accent still carries the decaying push, and a LONGER decay carries further
+    {
+        auto carried = renderNotes ({ { BassParamID::AccentMetalFold, 1.0f }, { BassParamID::AccentDecay, 600.0f } }, { { 0, true }, { 0, false } }, 4410, 44100);
+        auto none = renderNotes ({ { BassParamID::AccentMetalFold, 1.0f }, { BassParamID::AccentDecay, 600.0f } }, { { 0, false }, { 0, false } }, 4410, 44100);
+        const double d = bandShare (carried, 4410 + 600, 4410 + 4000, fs) - bandShare (none, 4410 + 600, 4410 + 4000, fs);
+        std::cout << "  info: carry-over: the following normal note's attack is " << d << " dB brighter than without the accent before it\n";
+        expect ("accent carry-over: the next note keeps the decaying push (3 dB or more brighter 100 ms later with a 600 ms decay)", d > 3.0);
+    }
+}
+
 static void testControlGrid()
 {
     std::cout << "\n== control grid and continuous rate (D5)\n";
@@ -2977,6 +3041,7 @@ int main()
     testBassLegatoLevelChange();
     testBassLowNotes();
     testBassDraw();
+    testBassArticulation();
     testLanesLeaveOtherVoicesAlone();
     testDrumEngineChange (temp.getFile());
     testHitAtEngineSwitch();

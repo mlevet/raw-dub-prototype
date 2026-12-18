@@ -11,6 +11,7 @@ void BassVoice::resetToDefaults()
     legato.store (false);
     noteOv.fill (unsetParam);
     active = choking = false;
+    accentOn = false;
     tickPos = bassv2::kTick;
     driftValue = driftTarget = driftCountdown = 0.0;
     rng = 0x2545F4914F6CDD1Dull;
@@ -30,7 +31,16 @@ double BassVoice::nextUni()
     return ((rng >> 11) + 0.5) * (1.0 / 9007199254740992.0);
 }
 
-void BassVoice::trigger (int semitoneOffset, float levelGain, const BassVoicingOverrides& overrides, bool /*accent: P5*/)
+void BassVoice::startAccent()
+{
+    accentOn = true;
+    accentAge = 0.0;
+    accentMF = std::clamp (knob (BassParamID::AccentMetalFold), 0.0f, 1.0f);
+    accentF = std::clamp (knob (BassParamID::AccentFocus), 0.0f, 1.0f);
+    accentTau = std::max (0.005, (double) knob (BassParamID::AccentDecay) / 1000.0);
+}
+
+void BassVoice::trigger (int semitoneOffset, float levelGain, const BassVoicingOverrides& overrides, bool accent)
 {
     if (active)
     {
@@ -42,6 +52,8 @@ void BassVoice::trigger (int semitoneOffset, float levelGain, const BassVoicingO
                 t = attackTau;                     // restart the hold; a retrigger inside the attack keeps its place (no envelope jump)
             // the step level moves to its new value over the attack time: an instant switch is a gain step inside a held waveform (audible click)
             gainStep = (triggerGain - gainNow) / (attackTau * sampleRate);
+            if (accent)
+                startAccent();
             return;
         }
         // monophonic stop-then-start: choke the current note out, start the new one when it is silent (values remembered now, not re-read later)
@@ -51,12 +63,13 @@ void BassVoice::trigger (int semitoneOffset, float levelGain, const BassVoicingO
         pendingSemitone = semitoneOffset;
         pendingLevel = levelGain;
         pendingOv = overrides;
+        pendingAccent = accent;
         return;
     }
-    applyTrigger (semitoneOffset, levelGain, overrides);
+    applyTrigger (semitoneOffset, levelGain, overrides, accent);
 }
 
-void BassVoice::applyTrigger (int semitoneOffset, float levelGain, const BassVoicingOverrides& ov)
+void BassVoice::applyTrigger (int semitoneOffset, float levelGain, const BassVoicingOverrides& ov, bool accent)
 {
     active = true;
     choking = false;
@@ -64,6 +77,9 @@ void BassVoice::applyTrigger (int semitoneOffset, float levelGain, const BassVoi
     voice.reset();            // fresh lock state per note, as in the offline renders
     tickPos = bassv2::kTick;
     snapshot (semitoneOffset, levelGain, ov);
+    noteAge = 0.0;
+    if (accent)
+        startAccent();
     gainNow = triggerGain;
     gainStep = 0.0;
     glideFreq = freq;         // a fresh note starts on its pitch: Glide is for legato only
@@ -78,6 +94,8 @@ void BassVoice::snapshot (int semitoneOffset, float levelGain, const BassVoicing
     glideSeconds = std::max (0.0, (double) knob (BassParamID::Glide) / 1000.0);
     driftCents = std::clamp ((double) knob (BassParamID::Drift), 0.0, 100.0);
     ratio = std::clamp ((double) knob (BassParamID::MetalRatio), 1.0, 8.0);
+    settleCents = std::clamp ((double) knob (BassParamID::Settle), -100.0, 100.0);
+    settleTau = std::max (0.005, (double) knob (BassParamID::Speed) / 1000.0);
     triggerGain = (double) levelGain;
 }
 
@@ -87,6 +105,9 @@ void BassVoice::runTick()
     if (glideFreq != freq)
         glideFreq += (freq - glideFreq) * (glideSeconds > 0.0 ? 1.0 - std::exp (-dt / (glideSeconds / 3.0)) : 1.0);
     double f0 = glideFreq;
+    if (settleCents != 0.0)
+        f0 *= std::pow (2.0, settleCents * std::exp (-noteAge / settleTau) / 1200.0);
+    noteAge += dt;
     if (driftCents > 0.0)
     {
         driftCountdown -= dt;
@@ -103,6 +124,15 @@ void BassVoice::runTick()
     tg.I = bassv2::metalIndex (knob (BassParamID::Metal));
     tg.sigma = bassv2::instability (knob (BassParamID::Instability));
     tg.R = (float) ratio;
+    if (accentOn)
+    {
+        const float d = (float) std::exp (-accentAge / accentTau);
+        tg.I += kAccentMetal * accentMF * d;
+        tg.w += kAccentFold * accentMF * d;
+        tg.f += kAccentFocus * accentF * d;
+        accentAge += dt;
+        if (d < 1.0e-4f) accentOn = false;
+    }
     voice.tick (tg, tickBuf);
     tickPos = 0;
 }
@@ -112,6 +142,8 @@ void BassVoice::renderAdd (float* out, int numSamples, double vol, const BassLan
     if (! active)
     {
         lanesNow = nullptr;
+        if (accentOn)                                   // the accent keeps decaying through silence (carry-over)
+            accentAge += (double) numSamples / sampleRate;
         return;
     }
     lanesNow = lanes;
@@ -133,7 +165,7 @@ void BassVoice::renderAdd (float* out, int numSamples, double vol, const BassLan
             chokeT += dt;
             if (chokeT >= chokeTau)
             {
-                applyTrigger (pendingSemitone, pendingLevel, pendingOv);
+                applyTrigger (pendingSemitone, pendingLevel, pendingOv, pendingAccent);
                 lanesNow = lanes;                  // applyTrigger -> snapshot cleared it
             }
             continue;
