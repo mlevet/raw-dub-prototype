@@ -2,7 +2,7 @@
 # Tools/check.sh - the gate for every stage (IMPLEMENTATION_PLAN.md §2). Release build.
 #
 #   build -> RawDubTests -> contract regressions -> known failures (ceiling + per-ID list)
-#         -> audio-thread allocation check (demos) -> golden renders -> block-size error vs baseline
+#         -> audio-thread allocation check (demos) -> launch smoke (Tools/launch-smoke.sh) -> golden renders -> block-size error vs baseline
 #
 # Goldens and block sizes run on the TRACKED demos only (git ls-files 'demos/*.json',
 # copied to a temporary directory), so untracked local demos in demos/ (for example
@@ -41,6 +41,15 @@ step "build" cmake --build "$ART" --target RawDubPrototype RawDubTests RawDubReg
 step "RawDubTests" "$T"
 step "RawDubRegressions (contract)" "$R"
 step "audio-thread allocations: zero while rendering the demos" "$R" realtime "$DEMOS"
+
+echo "== launch smoke (the app starts and keeps running)"
+"$(dirname "$0")/launch-smoke.sh" >"$LOG" 2>&1; rc=$?
+cat "$LOG"
+case $rc in
+    0)  summary+=("PASS  launch smoke: the app starts and keeps running") ;;
+    77) summary+=("SKIP  launch smoke: $(head -1 "$LOG")") ;;
+    *)  summary+=("FAIL  launch smoke: the app crashed or exited at startup"); fail=1 ;;
+esac
 
 echo "== RawDubRegressions known-failures (identified one by one)"
 "$R" known-failures >"$LOG" 2>&1

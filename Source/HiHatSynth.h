@@ -16,7 +16,7 @@ struct HiHatVoicingOverrides
     float decayMs = -1.0f;
     float drive = -1.0f;
     float sampleLevel = -1.0f;
-    float sampleTune = -1.0f;
+    float sampleTune = unsetParam;   // bipolar: -1 is a real value
     float synthLevel = -1.0f;
     float bits = -1.0f;
     float crushHz = -1.0f;

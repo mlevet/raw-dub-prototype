@@ -2392,6 +2392,61 @@ static void testHitAtEngineSwitch()
     }
 }
 
+// The "unset" value used to be -1 and every pick tested `>= 0`, so a bipolar parameter
+// (SampleTune, -24..24) lost its negative curve and override values to the knob.
+static void testBipolarUnset (const juce::File& file)
+{
+    std::cout << "\n== bipolar parameter: a negative curve value is used, not the knob\n";
+    auto dir = file.getParentDirectory().getChildFile ("bipolar-sample");
+    dir.createDirectory();
+    {
+        std::vector<float> saw (22050);
+        for (size_t i = 0; i < saw.size(); ++i) saw[i] = 0.5f * (float) std::sin (0.05 * (double) i * (1.0 + 0.0001 * (double) i));
+        writeWav (dir.getChildFile ("Bip C3.wav"), saw, 44100.0);
+    }
+    // the kick slot with its sample alone (synth muted), tuned by the knob, a curve, or an override
+    enum class Via { knob, curve, overrideValue };
+    auto render = [&] (Via via, float semitones)
+    {
+        AudioEngine e;
+        e.prepare (48000.0, 256);
+        e.kick.layers.loadSample (e.samples, dir.getChildFile ("Bip C3.wav"));
+        e.kick.layers.sampleLevel.store (1.0f);
+        e.kick.layers.synthLevel.store (0.0f);
+        e.kick.layers.sampleTune.store (via == Via::knob ? semitones : 0.0f);
+        const float norm = (semitones + 24.0f) / 48.0f;
+        if (via == Via::curve)
+            e.stepsAt (VoiceId::Kick, 0).getOrCreateCurve (voiceParamId (VoiceParamID::SampleTune), norm).resetToValue (norm);
+        e.publishAllPatterns();
+        if (via == Via::overrideValue)
+        {
+            auto& ov = AudioEngine::getOrCreateOverride (e.globalPatterns[(size_t) e.getCurrentGlobalPatternSlot()].overrides[(size_t) VoiceId::Kick],
+                                                         voiceParamId (VoiceParamID::SampleTune));
+            ov.value.store (semitones);
+            ov.hasCurve.store (false);
+            ov.active.store (true);
+        }
+        e.requestManualKickTrigger();
+        juce::AudioBuffer<float> buf (2, 256);
+        std::vector<float> out;
+        for (int b = 0; b < 6; ++b)
+        {
+            buf.clear();
+            e.renderNextBlock (buf, 256);
+            out.insert (out.end(), buf.getReadPointer (0), buf.getReadPointer (0) + 256);
+        }
+        return out;
+    };
+    for (float st : { -18.0f, -6.0f, 12.0f })   // exact in the normalised curve range
+    {
+        const auto viaKnob = render (Via::knob, st);
+        const juce::String n = " (" + juce::String (st) + " semitones)";
+        expect ("a curve value tunes exactly like the knob" + n, render (Via::curve, st) == viaKnob);
+        expect ("a section override tunes exactly like the knob" + n, render (Via::overrideValue, st) == viaKnob);
+        expect ("the tune is audible and differs from the untuned render" + n, viaKnob != render (Via::knob, 0.0f));
+    }
+}
+
 // S13: step decay scale and rolls (D3).
 static void testStepRolls (const juce::File& file)
 {
@@ -2626,6 +2681,7 @@ int main()
     testControlGrid();
     testDrumEngineChange (temp.getFile());
     testHitAtEngineSwitch();
+    testBipolarUnset (temp.getFile());
     testStepRolls (temp.getFile());
     testSixteenDrumSlots (temp.getFile());
 

@@ -37,7 +37,7 @@ float resolveParam (const StepPattern& pattern, int paramId, float stepFraction,
     }
     if (const auto* curve = pattern.findCurve (paramId))
         return rangeMin + curve->sample (stepFraction) * (rangeMax - rangeMin);
-    return -1.0f;
+    return unsetParam;
 }
 
 // One convenience overload per instrument, so call sites read `resolve
@@ -457,7 +457,7 @@ void AudioEngine::evaluateLanes (double spStep)
         const auto* range = paramInfoOf (lane.voice, lane.paramId, getDrumEngine (lane.voice));
         float value = resolveParam (pattern, lane.paramId, position, range->min, range->max,
                                     AudioEngine::findOverride (gp.overrides[(size_t) lane.voice], lane.paramId));
-        if (value < 0.0f)
+        if (! isSetParam (value))
             value = baseParamOf (lane.voice, lane.paramId)->load();   // no curve, no override: the knob
         lane.setTarget (value);
     }
