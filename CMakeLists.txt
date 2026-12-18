@@ -125,6 +125,7 @@ target_compile_definitions(RawDubTests PUBLIC
 
 target_link_libraries(RawDubTests PRIVATE
     juce::juce_audio_formats
+    juce::juce_data_structures   # UndoManager (EditController)
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags
 )

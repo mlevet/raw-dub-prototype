@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "AudioEngine.h"
+#include "EditController.h"
 #include "BWLookAndFeel.h"
 #include "StepButton.h"
 #include "CurveLaneEditor.h"
@@ -25,6 +26,7 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    bool keyPressed (const juce::KeyPress&) override;
 
 private:
     void timerCallback() override;
@@ -36,7 +38,7 @@ private:
     // shared between Kick and Bass: changing length resets the view to
     // page 1; resized() recomputes page-button visibility from the new
     // active length
-    void setVoiceLength (RawDub::StepPattern& pattern, int newLength, int& viewPage);
+    void setVoiceLength (RawDub::VoiceId voice, int newLength, int& viewPage);
     void layoutStepRow (juce::Rectangle<int> stepRow, std::array<RawDub::StepButton, RawDub::numSteps>& buttons,
                         int activeLength, int viewPage);
 
@@ -90,7 +92,7 @@ private:
     int bassPitchEdgeScrollStepIndex = -1;
     int skankPitchEdgeScrollDirection = 0;
     int skankPitchEdgeScrollStepIndex = -1;
-    static void tickPitchEdgeScroll (RawDub::StepPattern& pattern, int& viewportMin, int direction, int stepIndex);
+    void tickPitchEdgeScroll (RawDub::VoiceId voice, int& viewportMin, int direction, int stepIndex);
 
     // Wheel/trackpad deltas are usually well under 1.0 per event - an
     // accumulator carries the fractional remainder across events so a
@@ -105,6 +107,7 @@ private:
     juce::Label skankPitchRangeLabel;
 
     RawDub::AudioEngine engine;
+    RawDub::EditController edit { engine };   // D10: every covered edit goes through here
     RawDub::BWLookAndFeel lookAndFeel;
 
     juce::TextButton playStopButton { "Play" };

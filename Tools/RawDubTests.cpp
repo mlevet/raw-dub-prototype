@@ -16,6 +16,7 @@
 #include "../Source/LeadSynth.h"
 #include "../Source/ParamInfo.h"
 #include "../Source/DubDelay.h"
+#include "../Source/EditController.h"
 
 #include <iostream>
 
@@ -1165,6 +1166,212 @@ void testVoiceScopeSends (const juce::File& file)
     }
 }
 
+// ---- S7a: EditController (D10) ----
+static juce::String projectHash (AudioEngine& e, const juce::File& file)
+{
+    ProjectIO::save (e, file);
+    // 64-bit hash plus length of the saved bytes: enough to tell two project
+    // files apart without keeping 500 copies
+    const auto text = file.loadFileAsString();
+    return juce::String (text.hashCode64()) + ":" + juce::String (text.length());
+}
+
+static void testEditController (const juce::File& file)
+{
+    std::cout << "\n== EditController (single edit path, gesture undo)\n";
+
+    // start from a real project: the tracked Roots76 demo
+    auto demo = juce::File (__FILE__).getParentDirectory().getParentDirectory().getChildFile ("demos/Roots76.json");
+    auto loadStart = [&] (AudioEngine& e) { return demo.existsAsFile() && ProjectIO::load (e, demo); };
+
+    // ---- basic undo and redo of each category, one gesture each ----
+    {
+        AudioEngine e;
+        expect ("demo loads for the edit tests", loadStart (e));
+        EditController c (e);
+        const auto start = projectHash (e, file);
+
+        c.toggleStep (VoiceId::Kick, 5);
+        expect ("toggle: one undo step", c.getNumUndoSteps() == 1);
+        const auto h1 = projectHash (e, file);
+        expect ("toggle changed the project", h1 != start);
+        expect ("undo toggle", c.undo() && projectHash (e, file) == start);
+        expect ("redo toggle", c.redo() && projectHash (e, file) == h1);
+        expect ("nothing more to redo", ! c.canRedo());
+        c.undo();
+
+        // values that cannot already be in the demo: flip each one relative to its current state
+        auto& snare = e.snarePattern();
+        c.setStepLevel (VoiceId::Snare, 3, snare.getLevel (3) == StepLevel::Accent ? StepLevel::Ghost : StepLevel::Accent);
+        c.setStepPitch (VoiceId::Bass, 2, e.bassPattern().getSemitoneOffset (2) == 7 ? -7 : 7);
+        c.setSkankChordMinor (4, ! e.skankPatternSlot().getChordIsMinor (4));
+        c.setPatternLength (VoiceId::Lead, e.leadPattern().getActiveLength() == 16 ? 32 : 16);
+        c.pastePattern (VoiceId::Perc);                   // no clipboard yet: nothing happens
+        expect ("paste without clipboard is no edit", c.getNumUndoSteps() == 4);
+        c.copyPattern (VoiceId::Kick);
+        expect ("copy is not an undo step", c.getNumUndoSteps() == 4);
+        c.pastePattern (VoiceId::Kick);                   // same content: dropped as a no-op
+        expect ("paste of identical content is dropped", c.getNumUndoSteps() == 4);
+        c.selectPattern (VoiceId::HiHat, (e.getCurrentHiHatPatternIndex() + 1) % AudioEngine::bankSize);
+        c.toggleStep (VoiceId::Kick, 7);             // the demo's current kick slot is empty: put something in first
+        c.clearPattern (VoiceId::Kick);
+        expect ("select, toggle and clear are steps", c.getNumUndoSteps() == 7 && e.kickPattern().isEmpty());
+        while (c.undo()) {}
+        expect ("undo everything restores the start", projectHash (e, file) == start);
+    }
+
+    // ---- one drag = one undo step; a gesture that changes nothing leaves none ----
+    {
+        AudioEngine e;
+        loadStart (e);
+        EditController c (e);
+        const auto start = projectHash (e, file);
+
+        c.beginGesture ("drag");
+        for (int i = 0; i < 12; ++i)
+            c.setStepPitch (VoiceId::Bass, 1, i - 6);
+        c.setStepLevel (VoiceId::Bass, 1, StepLevel::Ghost);
+        c.endGesture();
+        expect ("a 13-write drag is one undo step", c.getNumUndoSteps() == 1);
+
+        c.beginGesture ("there and back");
+        c.toggleStep (VoiceId::Perc, 9);
+        c.toggleStep (VoiceId::Perc, 9);
+        c.endGesture();
+        expect ("a gesture that nets to nothing leaves no step", c.getNumUndoSteps() == 1);
+
+        c.beginGesture ("open");
+        c.toggleStep (VoiceId::Kick, 0);
+        expect ("undo refused while a gesture is open", ! c.undo() && ! c.canUndo());
+        c.endGesture();
+
+        expect ("one undo reverts the whole drag", c.undo() && c.getNumUndoSteps() == 1 && projectHash (e, file) != start);
+        c.undo();
+        expect ("then back to the start", projectHash (e, file) == start);
+    }
+
+    // ---- Make Unique: the new slot, the selection and the global pattern all come back ----
+    {
+        AudioEngine e;
+        loadStart (e);
+        EditController c (e);
+        const auto start = projectHash (e, file);
+        const int before = e.getCurrentKickPatternIndex();
+        int slot = c.makeUnique (VoiceId::Kick);
+        expect ("make unique returns a slot", slot >= 0 && slot != before && e.getCurrentKickPatternIndex() == slot);
+        c.toggleStep (VoiceId::Kick, 11);
+        expect ("make unique + edit are two steps", c.getNumUndoSteps() == 2);
+        c.undo();
+        c.undo();
+        expect ("undo make unique restores slot, selection and global pattern", projectHash (e, file) == start
+                && e.getCurrentKickPatternIndex() == before);
+    }
+
+    // ---- the property test: 500 random gestures, undo all, redo all ----
+    {
+        AudioEngine e;
+        loadStart (e);
+        EditController c (e, 1000);
+        juce::Random rnd (20261217);
+        std::vector<juce::String> hashes { projectHash (e, file) };
+
+        auto randomVoice = [&] { return (VoiceId) rnd.nextInt (numVoices); };
+        auto randomStep = [&] { return rnd.nextInt (StepPattern::maxLength); };
+        auto randomLevel = [&] { return (StepLevel) rnd.nextInt (3); };
+        for (int g = 0; g < 500; ++g)
+        {
+            const auto v = randomVoice();
+            switch (rnd.nextInt (10))
+            {
+                case 0: c.toggleStep (v, randomStep()); break;
+                case 1: c.setStepLevel (v, randomStep(), randomLevel()); break;
+                case 2: c.setStepPitch (v, randomStep(), rnd.nextInt (25) - 12); break;
+                case 3: c.setSkankChordMinor (randomStep(), rnd.nextBool()); break;
+                case 4: { const int lens[] = { 4, 16, 32, 64 }; c.setPatternLength (v, lens[rnd.nextInt (4)]); break; }
+                case 5: if (rnd.nextInt (4) == 0) c.clearPattern (v); else c.toggleStep (v, randomStep()); break;
+                case 6: if (rnd.nextBool()) c.copyPattern (v); else c.pastePattern (v); break;
+                case 7: c.makeUnique (v); break;
+                case 8: c.selectPattern (v, rnd.nextInt (AudioEngine::bankSize)); break;
+                default:    // a drag: several writes, one gesture
+                {
+                    c.beginGesture ("drag");
+                    const int step = randomStep();
+                    for (int i = 0, n = 3 + rnd.nextInt (6); i < n; ++i)
+                    {
+                        c.setStepLevel (v, step, randomLevel());
+                        c.setStepPitch (v, step, rnd.nextInt (25) - 12);
+                    }
+                    if (rnd.nextBool())
+                        c.toggleStep (v, step);
+                    c.endGesture();
+                    break;
+                }
+            }
+            // every operation above is exactly one gesture, or none
+            const int steps = c.getNumUndoSteps();
+            auto h = projectHash (e, file);
+            expect ("op " + juce::String (g) + ": at most one new step", steps - ((int) hashes.size() - 1) <= 1);
+            if (steps > (int) hashes.size() - 1)
+                hashes.push_back (h);
+            else if (h != hashes.back())
+                expect ("op " + juce::String (g) + " changed the project without an undo step", false);
+        }
+        const int total = c.getNumUndoSteps();
+        expect ("500 random operations produced many undo steps (" + juce::String (total) + ")", total > 300);
+        const auto endHash = hashes.back();
+        expect ("end state differs from start", endHash != hashes.front());
+
+        int badUndo = 0, n = 0;
+        while (c.canUndo())
+        {
+            c.undo();
+            ++n;
+            if (projectHash (e, file) != hashes[(size_t) (total - n)])
+                ++badUndo;
+        }
+        expect ("undo all: " + juce::String (n) + " steps, every intermediate state and the start byte-identical", n == total && badUndo == 0
+                && projectHash (e, file) == hashes.front());
+
+        int redone = 0;
+        int badRedo = 0;
+        while (c.canRedo())
+        {
+            c.redo();
+            ++redone;
+            if (projectHash (e, file) != hashes[(size_t) redone])
+                ++badRedo;
+        }
+        expect ("redo all: " + juce::String (redone) + " steps, every state and the end byte-identical", redone == total
+                && badRedo == 0 && projectHash (e, file) == endHash);
+    }
+
+    // ---- depth is bounded ----
+    {
+        AudioEngine e;
+        EditController c (e);   // default depth
+        for (int i = 0; i < 150; ++i)
+            c.setStepLevel (VoiceId::Kick, i % 64, (i / 64) % 2 ? StepLevel::Ghost : StepLevel::Accent);
+        expect ("history is bounded at " + juce::String (EditController::defaultMaxGestures) + " gestures",
+                c.getNumUndoSteps() == EditController::defaultMaxGestures);
+        int n = 0;
+        while (c.undo()) ++n;
+        expect ("exactly the bound can be undone", n == EditController::defaultMaxGestures);
+    }
+
+    // ---- a new edit after undo discards the redo branch ----
+    {
+        AudioEngine e;
+        EditController c (e);
+        c.toggleStep (VoiceId::Kick, 0);
+        c.undo();
+        expect ("redo available after undo", c.canRedo());
+        c.toggleStep (VoiceId::Kick, 1);
+        expect ("a new edit clears redo", ! c.canRedo());
+        c.clearHistory();
+        expect ("clearHistory empties the stack", ! c.canUndo() && ! c.canRedo());
+    }
+}
+
 int main()
 {
     juce::TemporaryFile temp (".json");
@@ -1184,6 +1391,7 @@ int main()
     testMixStrips();
     testLiveEvents();
     testVoiceScopeSends (temp.getFile());
+    testEditController (temp.getFile());
 
     std::cout << (failures == 0 ? "\nall tests passed\n" : "\n" + std::to_string (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;

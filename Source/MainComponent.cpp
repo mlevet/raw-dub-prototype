@@ -16,6 +16,35 @@ MainComponent::MainComponent()
 {
     setLookAndFeel (&lookAndFeel);
 
+    // Cmd-Z / Shift-Cmd-Z (D10). After an undo or redo the model changed
+    // under the UI, so redo what a fresh edit would refresh.
+    setWantsKeyboardFocus (true);
+    edit.onModelChanged = [this]
+    {
+        // a restored pattern may be shorter than the page being viewed
+        auto clampPage = [this] (RawDub::VoiceId v, int& page)
+        {
+            if (page * RawDub::numSteps >= edit.currentSteps (v).getActiveLength())
+                page = 0;
+        };
+        clampPage (RawDub::VoiceId::Kick, kickViewPage);
+        clampPage (RawDub::VoiceId::Bass, bassViewPage);
+        clampPage (RawDub::VoiceId::Skank, skankViewPage);
+        clampPage (RawDub::VoiceId::Snare, snareViewPage);
+        clampPage (RawDub::VoiceId::Perc, percViewPage);
+        clampPage (RawDub::VoiceId::Lead, leadViewPage);
+        clampPage (RawDub::VoiceId::HiHat, hihatViewPage);
+        refreshBassPitchViewport (true);
+        refreshSkankPitchViewport (true);
+        for (auto* row : allCurveableRows)
+            refreshCurveRow (*row);
+        refreshStepColours();
+        refreshPatternSharingIndicators();
+        refreshGlobalPatternButtons();
+        refreshCopyPasteButtons();
+        resized();
+    };
+
     addAndMakeVisible (playStopButton);
     playStopButton.onClick = [this]
     {
@@ -90,6 +119,7 @@ MainComponent::MainComponent()
 
                 if (RawDub::ProjectIO::load (engine, file))
                 {
+                    edit.clearHistory();
                     currentProjectFile = file;
                     kickViewPage = 0;
                     bassViewPage = 0;
@@ -125,6 +155,7 @@ MainComponent::MainComponent()
                     return;
 
                 engine.resetToDefaults();
+                edit.clearHistory();
                 currentProjectFile = juce::File();
                 kickViewPage = 0;
                 bassViewPage = 0;
@@ -255,7 +286,7 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (kickClearButton);
     kickClearButton.onClick = [this]
     {
-        engine.kickPattern().clearAll();
+        edit.clearPattern (RawDub::VoiceId::Kick);
         refreshStepColours();
     };
 
@@ -271,18 +302,20 @@ MainComponent::MainComponent()
     for (int s = 0; s < RawDub::numSteps; ++s)
     {
         auto& btn = kickStepButtons[(size_t) s];
+        btn.onGestureBegin = [this] { grabKeyboardFocus(); edit.beginGesture ("Step edit"); };
+        btn.onGestureEnd   = [this] { edit.endGesture(); };
         pageContent.addAndMakeVisible (btn);
         // local slot s maps to (kickViewPage*numSteps + s) in the pattern -
         // read kickViewPage fresh each click, not captured, so it always
         // reflects whichever page is showing
         btn.onToggle = [this, s]
         {
-            engine.kickPattern().toggle (kickViewPage * RawDub::numSteps + s);
+            edit.toggleStep (RawDub::VoiceId::Kick, kickViewPage * RawDub::numSteps + s);
             refreshStepColours();
         };
         btn.onLevelDrag = [this, s] (RawDub::StepLevel lvl)
         {
-            engine.kickPattern().setLevel (kickViewPage * RawDub::numSteps + s, lvl);
+            edit.setStepLevel (RawDub::VoiceId::Kick, kickViewPage * RawDub::numSteps + s, lvl);
         };
     }
 
@@ -292,7 +325,7 @@ MainComponent::MainComponent()
         auto& btn = kickLengthButtons[(size_t) i];
         btn.setButtonText (juce::String (lengthOptions[i]));
         pageContent.addAndMakeVisible (btn);
-        btn.onClick = [this, i] { setVoiceLength (engine.kickPattern(), lengthOptions[i], kickViewPage); };
+        btn.onClick = [this, i] { setVoiceLength (RawDub::VoiceId::Kick, lengthOptions[i], kickViewPage); };
     }
 
     for (int p = 0; p < maxPages; ++p)
@@ -315,7 +348,7 @@ MainComponent::MainComponent()
         pageContent.addAndMakeVisible (btn);
         btn.onClick = [this, i]
         {
-            engine.setCurrentKickPatternIndex (i);
+            edit.selectPattern (RawDub::VoiceId::Kick, i);
             kickViewPage = 0;
             refreshStepColours();
             refreshPatternSharingIndicators();
@@ -327,7 +360,7 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (kickMakeUniqueButton);
     kickMakeUniqueButton.onClick = [this]
     {
-        engine.makeKickPatternUnique();
+        edit.makeUnique (RawDub::VoiceId::Kick);
         refreshPatternSharingIndicators();
         refreshGlobalPatternButtons();
     };
@@ -335,13 +368,13 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (kickCopyButton);
     kickCopyButton.onClick = [this]
     {
-        engine.copyCurrentKickPattern();
+        edit.copyPattern (RawDub::VoiceId::Kick);
         refreshCopyPasteButtons();
     };
     pageContent.addAndMakeVisible (kickPasteButton);
     kickPasteButton.onClick = [this]
     {
-        engine.pasteToCurrentKickPattern();
+        edit.pastePattern (RawDub::VoiceId::Kick);
         refreshStepColours();
         for (auto& row : kickCurveRows)
             refreshCurveRow (row);
@@ -442,7 +475,7 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (bassClearButton);
     bassClearButton.onClick = [this]
     {
-        engine.bassPattern().clearAll(); // also clears this pattern's curves - see StepPattern::clearAll
+        edit.clearPattern (RawDub::VoiceId::Bass); // also clears this pattern's curves - see StepPattern::clearAll
         refreshBassPitchViewport (true); // nothing left to show - back to the default center
         refreshStepColours();
         for (auto& row : bassCurveRows)
@@ -462,17 +495,19 @@ MainComponent::MainComponent()
     for (int s = 0; s < RawDub::numSteps; ++s)
     {
         auto& btn = bassStepButtons[(size_t) s];
+        btn.onGestureBegin = [this] { grabKeyboardFocus(); edit.beginGesture ("Step edit"); };
+        btn.onGestureEnd   = [this] { edit.endGesture(); };
         btn.setHasPitch (true);
         pageContent.addAndMakeVisible (btn);
         btn.onToggle = [this, s]
         {
             int stepIndex = bassViewPage * RawDub::numSteps + s;
-            engine.bassPattern().toggle (stepIndex);
+            edit.toggleStep (RawDub::VoiceId::Bass, stepIndex);
             // newly activated steps default to wherever you're currently
             // looking, not always the root - matches the existing
             // precedent that toggling on already resets level to Normal
             if (engine.bassPattern().isOn (stepIndex))
-                engine.bassPattern().setSemitoneOffset (stepIndex, bassPitchViewportMin + pitchViewportSize / 2);
+                edit.setStepPitch (RawDub::VoiceId::Bass, stepIndex, bassPitchViewportMin + pitchViewportSize / 2);
             refreshStepColours();
         };
         btn.onPitchDrag = [this, s] (int offset, int edgeDirection)
@@ -491,7 +526,7 @@ MainComponent::MainComponent()
             }
             bassPitchEdgeScrollDirection = 0;
 
-            engine.bassPattern().setSemitoneOffset (stepIndex, offset);
+            edit.setStepPitch (RawDub::VoiceId::Bass, stepIndex, offset);
             refreshBassGuideLines(); // reflect the live-updated pitch as you drag
 
             // fallback for a fast/coalesced move that jumps straight past
@@ -535,7 +570,7 @@ MainComponent::MainComponent()
         };
         btn.onLevelDrag = [this, s] (RawDub::StepLevel lvl)
         {
-            engine.bassPattern().setLevel (bassViewPage * RawDub::numSteps + s, lvl);
+            edit.setStepLevel (RawDub::VoiceId::Bass, bassViewPage * RawDub::numSteps + s, lvl);
         };
     }
 
@@ -545,7 +580,7 @@ MainComponent::MainComponent()
         auto& btn = bassLengthButtons[(size_t) i];
         btn.setButtonText (juce::String (lengthOptions[i]));
         pageContent.addAndMakeVisible (btn);
-        btn.onClick = [this, i] { setVoiceLength (engine.bassPattern(), lengthOptions[i], bassViewPage); };
+        btn.onClick = [this, i] { setVoiceLength (RawDub::VoiceId::Bass, lengthOptions[i], bassViewPage); };
     }
 
     for (int p = 0; p < maxPages; ++p)
@@ -571,7 +606,7 @@ MainComponent::MainComponent()
         pageContent.addAndMakeVisible (btn);
         btn.onClick = [this, i]
         {
-            engine.setCurrentBassPatternIndex (i);
+            edit.selectPattern (RawDub::VoiceId::Bass, i);
             bassViewPage = 0;
             refreshBassPitchViewport (true);
             refreshStepColours();
@@ -590,7 +625,7 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (bassMakeUniqueButton);
     bassMakeUniqueButton.onClick = [this]
     {
-        engine.makeBassPatternUnique();
+        edit.makeUnique (RawDub::VoiceId::Bass);
         refreshBassPitchViewport (true);
         refreshPatternSharingIndicators();
         refreshGlobalPatternButtons();
@@ -602,13 +637,13 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (bassCopyButton);
     bassCopyButton.onClick = [this]
     {
-        engine.copyCurrentBassPattern();
+        edit.copyPattern (RawDub::VoiceId::Bass);
         refreshCopyPasteButtons();
     };
     pageContent.addAndMakeVisible (bassPasteButton);
     bassPasteButton.onClick = [this]
     {
-        engine.pasteToCurrentBassPattern();
+        edit.pastePattern (RawDub::VoiceId::Bass);
         refreshBassPitchViewport (true);
         refreshStepColours();
         for (auto& row : bassCurveRows)
@@ -771,7 +806,7 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (skankClearButton);
     skankClearButton.onClick = [this]
     {
-        engine.skankPattern().clearAll();
+        edit.clearPattern (RawDub::VoiceId::Skank);
         refreshSkankPitchViewport (true); // nothing left to show - back to the default center
         refreshStepColours();
     };
@@ -788,20 +823,22 @@ MainComponent::MainComponent()
     for (int s = 0; s < RawDub::numSteps; ++s)
     {
         auto& btn = skankStepButtons[(size_t) s];
+        btn.onGestureBegin = [this] { grabKeyboardFocus(); edit.beginGesture ("Step edit"); };
+        btn.onGestureEnd   = [this] { edit.endGesture(); };
         btn.setHasPitch (true); // transposes the whole chord's root - see SkankSynth::triggerChord
         pageContent.addAndMakeVisible (btn);
         btn.onToggle = [this, s]
         {
             int stepIndex = skankViewPage * RawDub::numSteps + s;
-            engine.skankPattern().toggle (stepIndex);
+            edit.toggleStep (RawDub::VoiceId::Skank, stepIndex);
             if (engine.skankPattern().isOn (stepIndex))
             {
                 // newly activated steps are seeded with the current global
                 // chord-quality default (see skankChordQualityButtons/
                 // skankMajorButton) and default to wherever you're
                 // currently looking pitch-wise, not always the root
-                engine.skankPatternSlot().setChordIsMinor (stepIndex, engine.skank.minorChord.load());
-                engine.skankPattern().setSemitoneOffset (stepIndex, skankPitchViewportMin + pitchViewportSize / 2);
+                edit.setSkankChordMinor (stepIndex, engine.skank.minorChord.load());
+                edit.setStepPitch (RawDub::VoiceId::Skank, stepIndex, skankPitchViewportMin + pitchViewportSize / 2);
             }
             refreshStepColours();
         };
@@ -818,7 +855,7 @@ MainComponent::MainComponent()
             }
             skankPitchEdgeScrollDirection = 0;
 
-            engine.skankPattern().setSemitoneOffset (stepIndex, offset);
+            edit.setStepPitch (RawDub::VoiceId::Skank, stepIndex, offset);
             refreshSkankGuideLines();
 
             if (offset < skankPitchViewportMin)
@@ -853,7 +890,7 @@ MainComponent::MainComponent()
         };
         btn.onLevelDrag = [this, s] (RawDub::StepLevel lvl)
         {
-            engine.skankPattern().setLevel (skankViewPage * RawDub::numSteps + s, lvl);
+            edit.setStepLevel (RawDub::VoiceId::Skank, skankViewPage * RawDub::numSteps + s, lvl);
         };
     }
 
@@ -866,7 +903,7 @@ MainComponent::MainComponent()
         {
             int stepIndex = skankViewPage * RawDub::numSteps + s;
             bool minor = engine.skankPatternSlot().getChordIsMinor (stepIndex);
-            engine.skankPatternSlot().setChordIsMinor (stepIndex, ! minor);
+            edit.setSkankChordMinor (stepIndex, ! minor);
             refreshStepColours();
         };
     }
@@ -877,7 +914,7 @@ MainComponent::MainComponent()
         auto& btn = skankLengthButtons[(size_t) i];
         btn.setButtonText (juce::String (lengthOptions[i]));
         pageContent.addAndMakeVisible (btn);
-        btn.onClick = [this, i] { setVoiceLength (engine.skankPattern(), lengthOptions[i], skankViewPage); };
+        btn.onClick = [this, i] { setVoiceLength (RawDub::VoiceId::Skank, lengthOptions[i], skankViewPage); };
     }
 
     for (int p = 0; p < maxPages; ++p)
@@ -903,7 +940,7 @@ MainComponent::MainComponent()
         pageContent.addAndMakeVisible (btn);
         btn.onClick = [this, i]
         {
-            engine.setCurrentSkankPatternIndex (i);
+            edit.selectPattern (RawDub::VoiceId::Skank, i);
             skankViewPage = 0;
             refreshSkankPitchViewport (true);
             refreshStepColours();
@@ -923,7 +960,7 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (skankMakeUniqueButton);
     skankMakeUniqueButton.onClick = [this]
     {
-        engine.makeSkankPatternUnique();
+        edit.makeUnique (RawDub::VoiceId::Skank);
         refreshSkankPitchViewport (true);
         refreshPatternSharingIndicators();
         refreshGlobalPatternButtons();
@@ -935,13 +972,13 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (skankCopyButton);
     skankCopyButton.onClick = [this]
     {
-        engine.copyCurrentSkankPattern();
+        edit.copyPattern (RawDub::VoiceId::Skank);
         refreshCopyPasteButtons();
     };
     pageContent.addAndMakeVisible (skankPasteButton);
     skankPasteButton.onClick = [this]
     {
-        engine.pasteToCurrentSkankPattern();
+        edit.pastePattern (RawDub::VoiceId::Skank);
         refreshSkankPitchViewport (true);
         refreshStepColours();
         for (auto& row : skankCurveRows)
@@ -1044,7 +1081,7 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (snareClearButton);
     snareClearButton.onClick = [this]
     {
-        engine.snarePattern().clearAll();
+        edit.clearPattern (RawDub::VoiceId::Snare);
         refreshStepColours();
     };
 
@@ -1060,15 +1097,17 @@ MainComponent::MainComponent()
     for (int s = 0; s < RawDub::numSteps; ++s)
     {
         auto& btn = snareStepButtons[(size_t) s];
+        btn.onGestureBegin = [this] { grabKeyboardFocus(); edit.beginGesture ("Step edit"); };
+        btn.onGestureEnd   = [this] { edit.endGesture(); };
         pageContent.addAndMakeVisible (btn);
         btn.onToggle = [this, s]
         {
-            engine.snarePattern().toggle (snareViewPage * RawDub::numSteps + s);
+            edit.toggleStep (RawDub::VoiceId::Snare, snareViewPage * RawDub::numSteps + s);
             refreshStepColours();
         };
         btn.onLevelDrag = [this, s] (RawDub::StepLevel lvl)
         {
-            engine.snarePattern().setLevel (snareViewPage * RawDub::numSteps + s, lvl);
+            edit.setStepLevel (RawDub::VoiceId::Snare, snareViewPage * RawDub::numSteps + s, lvl);
         };
     }
 
@@ -1078,7 +1117,7 @@ MainComponent::MainComponent()
         auto& btn = snareLengthButtons[(size_t) i];
         btn.setButtonText (juce::String (lengthOptions[i]));
         pageContent.addAndMakeVisible (btn);
-        btn.onClick = [this, i] { setVoiceLength (engine.snarePattern(), lengthOptions[i], snareViewPage); };
+        btn.onClick = [this, i] { setVoiceLength (RawDub::VoiceId::Snare, lengthOptions[i], snareViewPage); };
     }
 
     for (int p = 0; p < maxPages; ++p)
@@ -1101,7 +1140,7 @@ MainComponent::MainComponent()
         pageContent.addAndMakeVisible (btn);
         btn.onClick = [this, i]
         {
-            engine.setCurrentSnarePatternIndex (i);
+            edit.selectPattern (RawDub::VoiceId::Snare, i);
             snareViewPage = 0;
             refreshStepColours();
             refreshPatternSharingIndicators();
@@ -1113,7 +1152,7 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (snareMakeUniqueButton);
     snareMakeUniqueButton.onClick = [this]
     {
-        engine.makeSnarePatternUnique();
+        edit.makeUnique (RawDub::VoiceId::Snare);
         refreshPatternSharingIndicators();
         refreshGlobalPatternButtons();
     };
@@ -1121,13 +1160,13 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (snareCopyButton);
     snareCopyButton.onClick = [this]
     {
-        engine.copyCurrentSnarePattern();
+        edit.copyPattern (RawDub::VoiceId::Snare);
         refreshCopyPasteButtons();
     };
     pageContent.addAndMakeVisible (snarePasteButton);
     snarePasteButton.onClick = [this]
     {
-        engine.pasteToCurrentSnarePattern();
+        edit.pastePattern (RawDub::VoiceId::Snare);
         refreshStepColours();
         for (auto& row : snareCurveRows)
             refreshCurveRow (row);
@@ -1207,7 +1246,7 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (percClearButton);
     percClearButton.onClick = [this]
     {
-        engine.percPattern().clearAll();
+        edit.clearPattern (RawDub::VoiceId::Perc);
         refreshStepColours();
     };
 
@@ -1223,15 +1262,17 @@ MainComponent::MainComponent()
     for (int s = 0; s < RawDub::numSteps; ++s)
     {
         auto& btn = percStepButtons[(size_t) s];
+        btn.onGestureBegin = [this] { grabKeyboardFocus(); edit.beginGesture ("Step edit"); };
+        btn.onGestureEnd   = [this] { edit.endGesture(); };
         pageContent.addAndMakeVisible (btn);
         btn.onToggle = [this, s]
         {
-            engine.percPattern().toggle (percViewPage * RawDub::numSteps + s);
+            edit.toggleStep (RawDub::VoiceId::Perc, percViewPage * RawDub::numSteps + s);
             refreshStepColours();
         };
         btn.onLevelDrag = [this, s] (RawDub::StepLevel lvl)
         {
-            engine.percPattern().setLevel (percViewPage * RawDub::numSteps + s, lvl);
+            edit.setStepLevel (RawDub::VoiceId::Perc, percViewPage * RawDub::numSteps + s, lvl);
         };
     }
 
@@ -1241,7 +1282,7 @@ MainComponent::MainComponent()
         auto& btn = percLengthButtons[(size_t) i];
         btn.setButtonText (juce::String (lengthOptions[i]));
         pageContent.addAndMakeVisible (btn);
-        btn.onClick = [this, i] { setVoiceLength (engine.percPattern(), lengthOptions[i], percViewPage); };
+        btn.onClick = [this, i] { setVoiceLength (RawDub::VoiceId::Perc, lengthOptions[i], percViewPage); };
     }
 
     for (int p = 0; p < maxPages; ++p)
@@ -1264,7 +1305,7 @@ MainComponent::MainComponent()
         pageContent.addAndMakeVisible (btn);
         btn.onClick = [this, i]
         {
-            engine.setCurrentPercPatternIndex (i);
+            edit.selectPattern (RawDub::VoiceId::Perc, i);
             percViewPage = 0;
             refreshStepColours();
             refreshPatternSharingIndicators();
@@ -1276,7 +1317,7 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (percMakeUniqueButton);
     percMakeUniqueButton.onClick = [this]
     {
-        engine.makePercPatternUnique();
+        edit.makeUnique (RawDub::VoiceId::Perc);
         refreshPatternSharingIndicators();
         refreshGlobalPatternButtons();
     };
@@ -1284,13 +1325,13 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (percCopyButton);
     percCopyButton.onClick = [this]
     {
-        engine.copyCurrentPercPattern();
+        edit.copyPattern (RawDub::VoiceId::Perc);
         refreshCopyPasteButtons();
     };
     pageContent.addAndMakeVisible (percPasteButton);
     percPasteButton.onClick = [this]
     {
-        engine.pasteToCurrentPercPattern();
+        edit.pastePattern (RawDub::VoiceId::Perc);
         refreshStepColours();
         for (auto& row : percCurveRows)
             refreshCurveRow (row);
@@ -1363,7 +1404,7 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (leadClearButton);
     leadClearButton.onClick = [this]
     {
-        engine.leadPattern().clearAll();
+        edit.clearPattern (RawDub::VoiceId::Lead);
         refreshStepColours();
     };
 
@@ -1379,21 +1420,23 @@ MainComponent::MainComponent()
     for (int s = 0; s < RawDub::numSteps; ++s)
     {
         auto& btn = leadStepButtons[(size_t) s];
+        btn.onGestureBegin = [this] { grabKeyboardFocus(); edit.beginGesture ("Step edit"); };
+        btn.onGestureEnd   = [this] { edit.endGesture(); };
         btn.setHasPitch (true); // fixed +/-12 view, StepButton's default viewport
         pageContent.addAndMakeVisible (btn);
         btn.onToggle = [this, s]
         {
-            engine.leadPattern().toggle (leadViewPage * RawDub::numSteps + s);
+            edit.toggleStep (RawDub::VoiceId::Lead, leadViewPage * RawDub::numSteps + s);
             refreshStepColours();
         };
         btn.onPitchDrag = [this, s] (int offset, int)
         {
-            engine.leadPattern().setSemitoneOffset (leadViewPage * RawDub::numSteps + s, juce::jlimit (-12, 12, offset));
+            edit.setStepPitch (RawDub::VoiceId::Lead, leadViewPage * RawDub::numSteps + s, juce::jlimit (-12, 12, offset));
             refreshStepColours();
         };
         btn.onLevelDrag = [this, s] (RawDub::StepLevel lvl)
         {
-            engine.leadPattern().setLevel (leadViewPage * RawDub::numSteps + s, lvl);
+            edit.setStepLevel (RawDub::VoiceId::Lead, leadViewPage * RawDub::numSteps + s, lvl);
         };
     }
 
@@ -1403,7 +1446,7 @@ MainComponent::MainComponent()
         auto& btn = leadLengthButtons[(size_t) i];
         btn.setButtonText (juce::String (lengthOptions[i]));
         pageContent.addAndMakeVisible (btn);
-        btn.onClick = [this, i] { setVoiceLength (engine.leadPattern(), lengthOptions[i], leadViewPage); };
+        btn.onClick = [this, i] { setVoiceLength (RawDub::VoiceId::Lead, lengthOptions[i], leadViewPage); };
     }
 
     for (int p = 0; p < maxPages; ++p)
@@ -1426,7 +1469,7 @@ MainComponent::MainComponent()
         pageContent.addAndMakeVisible (btn);
         btn.onClick = [this, i]
         {
-            engine.setCurrentLeadPatternIndex (i);
+            edit.selectPattern (RawDub::VoiceId::Lead, i);
             leadViewPage = 0;
             refreshStepColours();
             refreshPatternSharingIndicators();
@@ -1438,7 +1481,7 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (leadMakeUniqueButton);
     leadMakeUniqueButton.onClick = [this]
     {
-        engine.makeLeadPatternUnique();
+        edit.makeUnique (RawDub::VoiceId::Lead);
         refreshPatternSharingIndicators();
         refreshGlobalPatternButtons();
     };
@@ -1446,13 +1489,13 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (leadCopyButton);
     leadCopyButton.onClick = [this]
     {
-        engine.copyCurrentLeadPattern();
+        edit.copyPattern (RawDub::VoiceId::Lead);
         refreshCopyPasteButtons();
     };
     pageContent.addAndMakeVisible (leadPasteButton);
     leadPasteButton.onClick = [this]
     {
-        engine.pasteToCurrentLeadPattern();
+        edit.pastePattern (RawDub::VoiceId::Lead);
         refreshStepColours();
         for (auto& row : leadCurveRows)
             refreshCurveRow (row);
@@ -1531,7 +1574,7 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (hihatClearButton);
     hihatClearButton.onClick = [this]
     {
-        engine.hihatPattern().clearAll();
+        edit.clearPattern (RawDub::VoiceId::HiHat);
         refreshStepColours();
     };
 
@@ -1547,15 +1590,17 @@ MainComponent::MainComponent()
     for (int s = 0; s < RawDub::numSteps; ++s)
     {
         auto& btn = hihatStepButtons[(size_t) s];
+        btn.onGestureBegin = [this] { grabKeyboardFocus(); edit.beginGesture ("Step edit"); };
+        btn.onGestureEnd   = [this] { edit.endGesture(); };
         pageContent.addAndMakeVisible (btn);
         btn.onToggle = [this, s]
         {
-            engine.hihatPattern().toggle (hihatViewPage * RawDub::numSteps + s);
+            edit.toggleStep (RawDub::VoiceId::HiHat, hihatViewPage * RawDub::numSteps + s);
             refreshStepColours();
         };
         btn.onLevelDrag = [this, s] (RawDub::StepLevel lvl)
         {
-            engine.hihatPattern().setLevel (hihatViewPage * RawDub::numSteps + s, lvl);
+            edit.setStepLevel (RawDub::VoiceId::HiHat, hihatViewPage * RawDub::numSteps + s, lvl);
         };
     }
 
@@ -1565,7 +1610,7 @@ MainComponent::MainComponent()
         auto& btn = hihatLengthButtons[(size_t) i];
         btn.setButtonText (juce::String (lengthOptions[i]));
         pageContent.addAndMakeVisible (btn);
-        btn.onClick = [this, i] { setVoiceLength (engine.hihatPattern(), lengthOptions[i], hihatViewPage); };
+        btn.onClick = [this, i] { setVoiceLength (RawDub::VoiceId::HiHat, lengthOptions[i], hihatViewPage); };
     }
 
     for (int p = 0; p < maxPages; ++p)
@@ -1588,7 +1633,7 @@ MainComponent::MainComponent()
         pageContent.addAndMakeVisible (btn);
         btn.onClick = [this, i]
         {
-            engine.setCurrentHiHatPatternIndex (i);
+            edit.selectPattern (RawDub::VoiceId::HiHat, i);
             hihatViewPage = 0;
             refreshStepColours();
             refreshPatternSharingIndicators();
@@ -1600,7 +1645,7 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (hihatMakeUniqueButton);
     hihatMakeUniqueButton.onClick = [this]
     {
-        engine.makeHiHatPatternUnique();
+        edit.makeUnique (RawDub::VoiceId::HiHat);
         refreshPatternSharingIndicators();
         refreshGlobalPatternButtons();
     };
@@ -1608,13 +1653,13 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (hihatCopyButton);
     hihatCopyButton.onClick = [this]
     {
-        engine.copyCurrentHiHatPattern();
+        edit.copyPattern (RawDub::VoiceId::HiHat);
         refreshCopyPasteButtons();
     };
     pageContent.addAndMakeVisible (hihatPasteButton);
     hihatPasteButton.onClick = [this]
     {
-        engine.pasteToCurrentHiHatPattern();
+        edit.pastePattern (RawDub::VoiceId::HiHat);
         refreshStepColours();
         for (auto& row : hihatCurveRows)
             refreshCurveRow (row);
@@ -2042,6 +2087,20 @@ MainComponent::~MainComponent()
     stopTimer();
     setLookAndFeel (nullptr);
     shutdownAudio();
+}
+
+bool MainComponent::keyPressed (const juce::KeyPress& key)
+{
+    const auto mods = key.getModifiers();
+    if (mods.isCommandDown() && (key.getKeyCode() == 'Z' || key.getKeyCode() == 'z'))
+    {
+        if (mods.isShiftDown())
+            edit.redo();
+        else
+            edit.undo();
+        return true;
+    }
+    return false;
 }
 
 void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRate)
@@ -3076,13 +3135,13 @@ void MainComponent::timerCallback()
     // bassPitchEdgeScrollDirection/StepButton::edgeZonePx
     if (bassPitchEdgeScrollDirection != 0)
     {
-        tickPitchEdgeScroll (engine.bassPattern(), bassPitchViewportMin, bassPitchEdgeScrollDirection, bassPitchEdgeScrollStepIndex);
+        tickPitchEdgeScroll (RawDub::VoiceId::Bass, bassPitchViewportMin, bassPitchEdgeScrollDirection, bassPitchEdgeScrollStepIndex);
         refreshBassPitchViewport (false);
         refreshStepColours();
     }
     if (skankPitchEdgeScrollDirection != 0)
     {
-        tickPitchEdgeScroll (engine.skankPattern(), skankPitchViewportMin, skankPitchEdgeScrollDirection, skankPitchEdgeScrollStepIndex);
+        tickPitchEdgeScroll (RawDub::VoiceId::Skank, skankPitchViewportMin, skankPitchEdgeScrollDirection, skankPitchEdgeScrollStepIndex);
         refreshSkankPitchViewport (false);
         refreshStepColours();
     }
@@ -4159,9 +4218,9 @@ void MainComponent::refreshSongSection()
     }
 }
 
-void MainComponent::setVoiceLength (RawDub::StepPattern& pattern, int newLength, int& viewPage)
+void MainComponent::setVoiceLength (RawDub::VoiceId voice, int newLength, int& viewPage)
 {
-    pattern.setActiveLength (newLength);
+    edit.setPatternLength (voice, newLength);
     viewPage = 0;
     refreshStepColours();
     resized();
@@ -4253,11 +4312,13 @@ void MainComponent::refreshSkankPitchViewport (bool autoCenter)
 // shared by both instruments' timerCallback ticks - advances the
 // dragged step's pitch by one semitone and scrolls the viewport to
 // match, for as long as the edge zone is held (see StepButton::edgeZonePx)
-void MainComponent::tickPitchEdgeScroll (RawDub::StepPattern& pattern, int& viewportMin, int direction, int stepIndex)
+void MainComponent::tickPitchEdgeScroll (RawDub::VoiceId voice, int& viewportMin, int direction, int stepIndex)
 {
+    // runs while the pitch drag's gesture is still open (mouse held), so
+    // it is part of that drag's single undo step
     int newOffset = juce::jlimit (-RawDub::StepPattern::maxSemitoneOffset, RawDub::StepPattern::maxSemitoneOffset,
-                                   pattern.getSemitoneOffset (stepIndex) + direction);
-    pattern.setSemitoneOffset (stepIndex, newOffset);
+                                   edit.currentSteps (voice).getSemitoneOffset (stepIndex) + direction);
+    edit.setStepPitch (voice, stepIndex, newOffset);
     viewportMin = juce::jlimit (-RawDub::StepPattern::maxSemitoneOffset, RawDub::StepPattern::maxSemitoneOffset - pitchViewportSize,
                                  viewportMin + direction);
 }

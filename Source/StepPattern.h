@@ -227,6 +227,32 @@ public:
 
     void removeCurve (int paramId) { slotFor (paramId).active.store (false); }
 
+    // Same musical content: length, every step, and every ACTIVE curve (an
+    // inactive curve's stored points are invisible to playback and to the
+    // project file, so they don't count).
+    bool contentEquals (const StepPattern& other) const
+    {
+        if (getActiveLength() != other.getActiveLength())
+            return false;
+        for (size_t i = 0; i < (size_t) maxLength; ++i)
+            if (on[i].load (std::memory_order_relaxed) != other.on[i].load (std::memory_order_relaxed)
+                || levels[i].load (std::memory_order_relaxed) != other.levels[i].load (std::memory_order_relaxed)
+                || offsets[i].load (std::memory_order_relaxed) != other.offsets[i].load (std::memory_order_relaxed))
+                return false;
+        auto curvesEqual = [] (const auto& a, const auto& b)
+        {
+            for (size_t i = 0; i < a.size(); ++i)
+            {
+                if (a[i].active.load() != b[i].active.load())
+                    return false;
+                if (a[i].active.load() && ! a[i].curve.contentEquals (b[i].curve))
+                    return false;
+            }
+            return true;
+        };
+        return curvesEqual (curves, other.curves) && curvesEqual (voiceCurves, other.voiceCurves);
+    }
+
     // Vectors of atomics aren't copy-assignable via a plain `=` (same
     // reason PointCurve needs an explicit move constructor - see
     // PointCurve.h), so an explicit field-by-field copy is needed here

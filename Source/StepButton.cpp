@@ -118,6 +118,8 @@ void StepButton::paintAccentMarker (juce::Graphics& g, juce::Rectangle<float> ba
 
 void StepButton::mouseDown (const juce::MouseEvent& e)
 {
+    if (onGestureBegin)
+        onGestureBegin();
     dragStartX = e.getScreenX();
     dragStartY = e.getScreenY();
     dragStartOffset = semitoneOffset;
@@ -238,6 +240,9 @@ void StepButton::mouseUp (const juce::MouseEvent&)
     inEdgeZone = false;
     dragging = false;
     draggingVertical = false;
+
+    if (onGestureEnd)
+        onGestureEnd();
 }
 
 void StepButton::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& wheel)

@@ -28,6 +28,8 @@ namespace RawDub
 class StepButton : public juce::Component
 {
 public:
+    std::function<void()> onGestureBegin;           // mouse down: start of one edit gesture (one undo step)
+    std::function<void()> onGestureEnd;             // end of mouseUp, after any toggle/drag callbacks
     std::function<void()> onToggle;                // click without drag: flip on/off
     // vertical drag while on (pitch-capable steps only). offset is the
     // usual absolute semitone value. edgeZoneDirection is 0 normally;
