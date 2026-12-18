@@ -4,6 +4,7 @@
 //   RawDubBaseline render <demosDir> [out.txt]   render, print, optionally write a baseline
 //   RawDubBaseline check  <demosDir> <baseline>  render again and compare
 //   RawDubBaseline timing <demosDir> [lanes]           per-callback render time
+//   RawDubBaseline worst-case <demosDir>               S14: 16 drum slots, heaviest engine, x8 rolls, delay on; memory
 //   RawDubBaseline blocks <demosDir> [baseline]  block-size invariance (64/256/1024 vs 512): max and RMS
 //                                                sample error; with a baseline, fails if an error grew
 //   RawDubBaseline blocks-record <demosDir> <out> write the block-size error baseline
@@ -31,6 +32,7 @@
 // or trigger, so identical builds give identical hashes.
 
 #include <JuceHeader.h>
+#include <malloc/malloc.h>
 #include "../Source/AudioEngine.h"
 #include "../Source/ProjectIO.h"
 
@@ -396,6 +398,119 @@ int timing (const juce::File& dir, int lanes)
     }
     return 0;
 }
+
+// ---- S14: capacity of 16 drum slots ----
+
+std::size_t heapInUse()
+{
+    malloc_statistics_t st {};
+    malloc_zone_statistics (nullptr, &st);
+    return st.size_in_use;
+}
+
+struct CallbackTimes { double mean, p99, worst; };
+
+CallbackTimes timeBlocks (AudioEngine& engine, int frames, double sr, double seconds)
+{
+    juce::AudioBuffer<float> buffer (2, frames);
+    std::vector<double> us;
+    const int blocks = (int) (seconds * sr / frames);
+    us.reserve ((size_t) blocks);
+    for (int b = 0; b < blocks; ++b)
+    {
+        buffer.clear();
+        auto t0 = std::chrono::steady_clock::now();
+        engine.renderNextBlock (buffer, frames);
+        us.push_back (std::chrono::duration<double, std::micro> (std::chrono::steady_clock::now() - t0).count());
+    }
+    std::vector<double> sorted (us);
+    std::sort (sorted.begin(), sorted.end());
+    double mean = 0.0;
+    for (double v : us) mean += v;
+    return { mean / (double) us.size(), sorted[(size_t) (0.99 * (double) (sorted.size() - 1))], sorted.back() };
+}
+
+// every drum slot on `eng`, every step on and accented with a x8 roll, all
+// sending to the delay, delay on; bass, skank and lead as in the demo
+void configureWorstCase (AudioEngine& engine, DrumEngine eng, int slots)
+{
+    for (int slot = 0; slot < slots; ++slot)
+    {
+        const auto v = drumSlotVoice (slot);
+        engine.setDrumEngine (v, eng);
+        for (int bankSlot = 0; bankSlot < AudioEngine::bankSize; ++bankSlot)   // whatever section the song is in
+        {
+            auto& p = engine.stepsAt (v, bankSlot);
+            p.clearAll();
+            p.setActiveLength (16);
+            for (int step = 0; step < 16; ++step)
+            {
+                p.setOn (step, true);
+                p.setRoll (step, 8);
+                p.setLevel (step, StepLevel::Accent);
+            }
+        }
+        engine.mix[(size_t) v].sends[0].store (1.0f);
+        engine.mix[(size_t) v].resolvedSends[0].store (1.0f);
+        engine.mix[(size_t) v].mute.store (false);
+    }
+    engine.delay.bypass.store (false);
+    engine.delay.wet.store (0.5f);
+    engine.publishAllPatterns();
+}
+
+int worstCase (const juce::File& dir)
+{
+    auto file = dir.getChildFile ("Rockers96.json");
+    const double sr = 48000.0;
+    std::cout << "S14 worst case @ 48000 Hz, offline on " << juce::SystemStats::getOperatingSystemName() << " (" << juce::SystemStats::getCpuModel() << ")\n";
+
+    // memory
+    const auto heap0 = heapInUse();
+    auto engine = std::make_unique<AudioEngine>();
+    const auto heap1 = heapInUse();
+    engine->prepare (sr, 1024);
+    const auto heap2 = heapInUse();
+    std::cout << "memory: sizeof(AudioEngine) " << sizeof (AudioEngine) / 1024 << " KiB; heap after construction +" << (heap1 - heap0) / 1024
+              << " KiB, after prepare +" << (heap2 - heap1) / 1024 << " KiB; total " << (heap2 - heap0) / 1024 << " KiB ("
+              << juce::String ((double) (heap2 - heap0) / 1048576.0, 2) << " MiB, " << numDrumSlots << " drum slots)\n"
+              << "  of which one drum slot: sizeof " << sizeof (DrumVoice) << " B + pattern bank " << AudioEngine::bankSize << " x StepPattern ("
+              << sizeof (StepPattern) << " B + heap) ; one section (GlobalPattern) " << sizeof (AudioEngine::GlobalPattern) / 1024 << " KiB x " << AudioEngine::globalPatternBankSize << "\n";
+    engine.reset();
+
+    // which engine is heaviest: one slot at a time, x8 rolls, 4 slots
+    DrumEngine heaviest = DrumEngine::Kick;
+    double heaviestMean = -1.0;
+    for (int e = 0; e < numDrumEngines; ++e)
+    {
+        AudioEngine probe;
+        if (! loadDemo (probe, file, sr, 256)) { std::cerr << "cannot load " << file.getFullPathName() << "\n"; return 1; }
+        configureWorstCase (probe, (DrumEngine) e, 4);
+        probe.play();
+        const auto t = timeBlocks (probe, 256, sr, 8.0);
+        std::cout << "  engine " << e << " on 4 slots: mean " << juce::String (t.mean, 1) << " us @ 256\n";
+        if (t.mean > heaviestMean) { heaviestMean = t.mean; heaviest = (DrumEngine) e; }
+    }
+    std::cout << "heaviest drum engine: " << (int) heaviest << " (0 Kick, 1 Snare, 2 HiHat, 3 Perc)\n";
+
+    for (int slots : { 4, 16 })
+    {
+        std::cout << (slots == 4 ? "reference, 4 slots rolling x8 on the heaviest engine (today's four voices):\n" : "worst case, 16 slots rolling x8 on the heaviest engine, delay on:\n");
+        for (int frames : { 64, 256, 1024 })
+        {
+            AudioEngine e;
+            if (! loadDemo (e, file, sr, frames)) { std::cerr << "cannot load " << file.getFullPathName() << "\n"; return 1; }
+            configureWorstCase (e, heaviest, slots);
+            e.play();
+            const auto t = timeBlocks (e, frames, sr, 30.0);
+            const double budget = 1e6 * frames / sr;
+            std::cout << "  " << juce::String (frames).paddedLeft (' ', 4) << " frames: budget " << juce::String (budget, 0) << " us, mean " << juce::String (t.mean, 1)
+                      << " us (" << juce::String (100.0 * t.mean / budget, 1) << "%), p99 " << juce::String (t.p99, 1) << " us (" << juce::String (100.0 * t.p99 / budget, 1)
+                      << "%), worst " << juce::String (t.worst, 1) << " us (" << juce::String (100.0 * t.worst / budget, 1) << "%)\n";
+        }
+    }
+    return 0;
+}
 }
 
 int main (int argc, char** argv)
@@ -436,6 +551,8 @@ int main (int argc, char** argv)
     }
     if (mode == "check" && argc > 3)
         return check (dir, juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]));
+    if (mode == "worst-case")
+        return worstCase (dir);
     if (mode == "timing")
         return timing (dir, argc > 3 ? juce::String (argv[3]).getIntValue() : 0);
     if (mode == "blocks")

@@ -522,17 +522,7 @@ public:
         touchSlot (v, freeSlot);
         touchIndex (v);
         touchGlobal();
-        int slot = -1;
-        switch (v)
-        {
-            case VoiceId::Kick:  slot = engine.makeKickPatternUnique(); break;
-            case VoiceId::Bass:  slot = engine.makeBassPatternUnique(); break;
-            case VoiceId::Skank: slot = engine.makeSkankPatternUnique(); break;
-            case VoiceId::Snare: slot = engine.makeSnarePatternUnique(); break;
-            case VoiceId::HiHat: slot = engine.makeHiHatPatternUnique(); break;
-            case VoiceId::Perc:  slot = engine.makePercPatternUnique(); break;
-            case VoiceId::Lead:  slot = engine.makeLeadPatternUnique(); break;
-        }
+        const int slot = AudioEngine::visitVoice (v, [this] (auto id) { return engine.makeUnique<decltype (id)::value>(); });
         engine.publishPattern (v);
         return slot;
     }

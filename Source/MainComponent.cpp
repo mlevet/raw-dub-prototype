@@ -3443,7 +3443,7 @@ void MainComponent::updatePlayButtonText()
 // allCurveableRows) - only the plain (non-curveable) rows and the
 // handful of non-slider controls (AM mode/ratio, chord quality, delay
 // bypass) need touching individually here.
-std::array<MainComponent::StepRow, RawDub::numVoices> MainComponent::stepRows()
+std::array<MainComponent::StepRow, RawDub::numLegacyVoices> MainComponent::stepRows()
 {
     using V = RawDub::VoiceId;
     return { { { V::Kick, &kickStepButtons, &kickViewPage }, { V::Bass, &bassStepButtons, &bassViewPage },

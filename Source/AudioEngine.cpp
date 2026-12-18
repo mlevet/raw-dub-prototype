@@ -218,7 +218,19 @@ AudioEngine::AudioEngine()
              BankSpec { bankSize, numSteps,               numSteps },               // Snare
              BankSpec { bankSize, numSteps,               numSteps },               // HiHat
              BankSpec { bankSize, numSteps,               numSteps },               // Perc
-             BankSpec { bankSize, numSteps,               StepPattern::maxLength }) // Lead
+             BankSpec { bankSize, numSteps,               StepPattern::maxLength }, // Lead
+             BankSpec { bankSize, numSteps,               numSteps },
+             BankSpec { bankSize, numSteps,               numSteps },
+             BankSpec { bankSize, numSteps,               numSteps },
+             BankSpec { bankSize, numSteps,               numSteps },
+             BankSpec { bankSize, numSteps,               numSteps },
+             BankSpec { bankSize, numSteps,               numSteps },
+             BankSpec { bankSize, numSteps,               numSteps },
+             BankSpec { bankSize, numSteps,               numSteps },
+             BankSpec { bankSize, numSteps,               numSteps },
+             BankSpec { bankSize, numSteps,               numSteps },
+             BankSpec { bankSize, numSteps,               numSteps },
+             BankSpec { bankSize, numSteps,               numSteps })
 {
     for (int v = 0; v < numVoices; ++v)
         mix[(size_t) v].setShippedDefaults ((VoiceId) v);
@@ -265,13 +277,7 @@ void AudioEngine::resetToDefaults()
     stop();
     tempoBpm.store (120.0);
 
-    bank<VoiceId::Kick>().resetToDefaults();
-    bank<VoiceId::Bass>().resetToDefaults();
-    bank<VoiceId::Skank>().resetToDefaults();
-    bank<VoiceId::Snare>().resetToDefaults();
-    bank<VoiceId::HiHat>().resetToDefaults();
-    bank<VoiceId::Perc>().resetToDefaults();
-    bank<VoiceId::Lead>().resetToDefaults();
+    forEachVoice ([this] (auto id) { bank<decltype (id)::value>().resetToDefaults(); });
     delayPattern.clearAll();
     delayPattern.setActiveLength (numSteps);
 
@@ -538,6 +544,10 @@ void AudioEngine::advanceStep()
                                   juce::jmax (playingSteps<VoiceId::Snare>().getActiveLength(),
                                   juce::jmax (playingSteps<VoiceId::HiHat>().getActiveLength(),
                                   juce::jmax (playingSteps<VoiceId::Perc>().getActiveLength(), playingSteps<VoiceId::Lead>().getActiveLength()))))));
+        // drum slots 4..15 count only once they hold a note, so an unused slot never sets the cycle
+        for (int v = numLegacyVoices; v < numVoices; ++v)
+            if (! playingStepsOf ((VoiceId) v).isEmpty())
+                cycleLength = juce::jmax (cycleLength, playingStepsOf ((VoiceId) v).getActiveLength());
     // after a song switch the new section starts at step 0, whatever length
     // the old one had
     globalStep = sectionRestart ? 0 : (globalStep + 1) % cycleLength;
@@ -627,7 +637,7 @@ void AudioEngine::triggerStepHit (VoiceId v, int step, const GlobalPattern& gp)
     };
     switch (v)
     {
-        case VoiceId::Kick: case VoiceId::Snare: case VoiceId::HiHat: case VoiceId::Perc:
+        default:   // the drum slots
             triggerDrum (v, gain, semitones, fraction, gp, scale);
             break;
         case VoiceId::Lead:
@@ -695,6 +705,9 @@ void AudioEngine::resolveDelaySends()
                                           findOverride (gp.overrides[(size_t) VoiceId::Perc], send0), mix[(size_t) VoiceId::Perc].sends[0].load()));
     mix[(size_t) VoiceId::Lead].resolvedSends[0].store (resolveSend (playingSteps<VoiceId::Lead>(), send0Info, send0, playingSteps<VoiceId::Lead>().getActiveLength(),
                                           findOverride (gp.overrides[(size_t) VoiceId::Lead], send0), mix[(size_t) VoiceId::Lead].sends[0].load()));
+    for (int v = numLegacyVoices; v < numVoices; ++v)
+        mix[(size_t) v].resolvedSends[0].store (resolveSend (playingStepsOf ((VoiceId) v), send0Info, send0, playingStepsOf ((VoiceId) v).getActiveLength(),
+                                                findOverride (gp.overrides[(size_t) v], send0), mix[(size_t) v].sends[0].load()));
 }
 
 // Feedback/Tone/Drive/Wet, resolved fresh every render block against
@@ -772,6 +785,21 @@ void AudioEngine::renderInstrumentsAndDelay (float* outL, float* outR, int numSa
     renderDrum (VoiceId::HiHat, hihatScratch.data(), numSamples, mix[(size_t) VoiceId::HiHat].gain());
     renderDrum (VoiceId::Perc, percScratch.data(), numSamples, mix[(size_t) VoiceId::Perc].gain());
     lead.renderAdd (leadScratch.data(), numSamples, mix[(size_t) VoiceId::Lead].gain());
+    // drum slots 4..15, summed after the seven above in slot order. A slot that
+    // rendered exact silence is skipped, so a project that does not use them
+    // mixes bit for bit what it mixed before they existed.
+    int liveExtras[numDrumSlots - 4];
+    int liveExtraCount = 0;
+    for (int v = numLegacyVoices; v < numVoices; ++v)
+    {
+        auto& scratch = voiceScratch[(size_t) v];
+        renderDrum ((VoiceId) v, scratch.data(), numSamples, mix[(size_t) v].gain());
+        bool any = false;
+        for (int i = 0; i < numSamples && ! any; ++i)
+            any = scratch[(size_t) i] != 0.0f;
+        if (any)
+            liveExtras[liveExtraCount++] = v;
+    }
 
     // sends to return 0 (the delay) - "which instruments feed the delay,"
     // see DELAY_FEEDBACK_LOOP_ANALYSIS.txt. Curve/override-capable (see
@@ -790,8 +818,11 @@ void AudioEngine::renderInstrumentsAndDelay (float* outL, float* outR, int numSa
     {
         const float dry = kickScratch[(size_t) i] + bassScratch[(size_t) i] + skankScratch[(size_t) i]
                         + snareScratch[(size_t) i] + hihatScratch[(size_t) i] + percScratch[(size_t) i] + leadScratch[(size_t) i];
-        outL[i] += dry;
-        outR[i] += dry;
+        float dryAll = dry;
+        for (int k = 0; k < liveExtraCount; ++k)
+            dryAll += voiceScratch[(size_t) liveExtras[k]][(size_t) i];
+        outL[i] += dryAll;
+        outR[i] += dryAll;
         sendScratch[(size_t) i] = kickScratch[(size_t) i] * kickSend
                                  + bassScratch[(size_t) i] * bassSend
                                  + skankScratch[(size_t) i] * skankSend
@@ -799,6 +830,8 @@ void AudioEngine::renderInstrumentsAndDelay (float* outL, float* outR, int numSa
                                  + hihatScratch[(size_t) i] * hihatSend
                                  + percScratch[(size_t) i] * percSend
                                  + leadScratch[(size_t) i] * leadSend;
+        for (int k = 0; k < liveExtraCount; ++k)
+            sendScratch[(size_t) i] += voiceScratch[(size_t) liveExtras[k]][(size_t) i] * mix[(size_t) liveExtras[k]].resolvedSends[0].load();
     }
 
     // Return 0: DubDelay. process() adds its wet signal onto the buffer it
@@ -842,9 +875,6 @@ void AudioEngine::applyLiveEvent (const LiveEvent& e)
     const auto& manualGp = globalPatterns[(size_t) currentGlobalPatternSlot.load()];
     switch (e.voice)
     {
-        case VoiceId::Kick:
-            triggerDrum (VoiceId::Kick, stepLevelGain (StepLevel::Normal), 0, 0.0f, manualGp);
-            break;
         case VoiceId::Bass:
             bass.trigger (0, stepLevelGain (StepLevel::Normal), resolveBassVoicingOverrides (playingSteps<VoiceId::Bass>(), manualGp, 0.0f));
             break;
@@ -856,17 +886,11 @@ void AudioEngine::applyLiveEvent (const LiveEvent& e)
             skank.triggerChord (0, stepLevelGain (StepLevel::Normal), sawMix, skankOverrides);
             break;
         }
-        case VoiceId::Snare:
-            triggerDrum (VoiceId::Snare, stepLevelGain (StepLevel::Normal), 0, 0.0f, manualGp);
-            break;
-        case VoiceId::HiHat:
-            triggerDrum (VoiceId::HiHat, stepLevelGain (StepLevel::Normal), 0, 0.0f, manualGp);
-            break;
-        case VoiceId::Perc:
-            triggerDrum (VoiceId::Perc, stepLevelGain (StepLevel::Normal), 0, 0.0f, manualGp);
-            break;
         case VoiceId::Lead:
             lead.trigger (0, stepLevelGain (StepLevel::Normal), resolveLeadVoicingOverrides (playingSteps<VoiceId::Lead>(), manualGp, 0.0f));
+            break;
+        default:   // the other drum slots
+            triggerDrum (e.voice, stepLevelGain (StepLevel::Normal), 0, 0.0f, manualGp);
             break;
     }
 }

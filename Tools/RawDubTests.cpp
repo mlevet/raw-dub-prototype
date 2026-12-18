@@ -577,7 +577,7 @@ void testSectionsRoundTrip (const juce::File& file)
     gp.used = true;
     for (int v = 0; v < numVoices; ++v)
     {
-        gp.patternIndex[(size_t) v] = v + 3;
+        gp.patternIndex[(size_t) v] = v % 13 + 3;
         auto& ov = AudioEngine::getOrCreateOverride (gp.overrides[(size_t) v], 0);
         ov.active.store (true);
         ov.value.store (10.0f + (float) v);
@@ -600,7 +600,7 @@ void testSectionsRoundTrip (const juce::File& file)
     expect ("slot 2 used", g2.used);
     for (int v = 0; v < numVoices; ++v)
     {
-        expect ("voice " + juce::String (v) + " pattern index", g2.patternIndex[(size_t) v] == v + 3);
+        expect ("voice " + juce::String (v) + " pattern index", g2.patternIndex[(size_t) v] == v % 13 + 3);
         auto& ov = g2.overrides[(size_t) v][0];
         expect ("voice " + juce::String (v) + " override active", ov.active.load());
         expectNear ("voice " + juce::String (v) + " override value", ov.value.load(), 10.0 + v);
@@ -874,7 +874,7 @@ void testVoiceScopeSends (const juce::File& file)
 
     auto& gp = a.globalPatterns[1];
     gp.used = true;
-    for (int v = 0; v < numVoices; ++v)
+    for (int v = 0; v < numLegacyVoices; ++v)
     {
         auto& pat = stepsOf ((VoiceId) v);
         pat.getOrCreateCurve (voiceParamId (VoiceParamID::Send0), 0.25f + 0.05f * (float) v);
@@ -904,7 +904,7 @@ void testVoiceScopeSends (const juce::File& file)
     // v2: curves are keyed by scope and name, not by number
     auto parsed = juce::JSON::parse (file.loadFileAsString());
     const char* keys[] = { "kick", "bass", "skank", "snare", "hihat", "perc", "lead" };
-    for (int v = 0; v < numVoices; ++v)
+    for (int v = 0; v < numLegacyVoices; ++v)
     {
         auto voiceVar = (*parsed.getProperty ("voices", juce::var()).getArray())[v];
         auto first = (*voiceVar.getProperty ("bank", juce::var()).getArray())[0].getProperty ("pattern", juce::var());
@@ -920,7 +920,7 @@ void testVoiceScopeSends (const juce::File& file)
 
     AudioEngine b;
     ProjectIO::load (b, file);
-    for (int v = 0; v < numVoices; ++v)
+    for (int v = 0; v < numLegacyVoices; ++v)
     {
         StepPattern* pat = nullptr;
         switch ((VoiceId) v)
@@ -2230,7 +2230,7 @@ static void testDrumEngineChange (const juce::File& file)
     {
         AudioEngine e;
         for (int i = 0; i < numDrumSlots; ++i)
-            expect ("slot " + juce::String (i) + " starts on its own engine", (int) e.getDrumEngine (drumSlotVoice (i)) == i);
+            expect ("slot " + juce::String (i) + " starts on its own engine", (int) e.getDrumEngine (drumSlotVoice (i)) == i % numDrumEngines);
         expect ("kick/snare/hihat/perc are the original engines of their slots",
                 &e.kick == &e.drumSlot (VoiceId::Kick).kick && &e.snare == &e.drumSlot (VoiceId::Snare).snare
                 && &e.hihat == &e.drumSlot (VoiceId::HiHat).hihat && &e.perc == &e.drumSlot (VoiceId::Perc).perc);
@@ -2498,6 +2498,107 @@ static void testStepRolls (const juce::File& file)
     expect ("redo reapplies them byte for byte", file.loadFileAsString() == edited);
 }
 
+// S14: 16 drum slots (D1).
+static void testSixteenDrumSlots (const juce::File& file)
+{
+    std::cout << "\n== sixteen drum slots\n";
+    expect ("sixteen drum voices, seven before them", numDrumSlots == 16 && numVoices == numLegacyVoices + 12);
+    {
+        bool consistent = true;
+        for (int i = 0; i < numDrumSlots; ++i)
+            consistent = consistent && drumSlotIndex (drumSlotVoice (i)) == i && isDrumVoice (drumSlotVoice (i));
+        expect ("drumSlotVoice and drumSlotIndex are inverse", consistent);
+        expect ("Bass, Skank and Lead are not drum slots", ! isDrumVoice (VoiceId::Bass) && ! isDrumVoice (VoiceId::Skank) && ! isDrumVoice (VoiceId::Lead));
+    }
+
+    // a new project (and any older one) saves its seven voices only
+    {
+        AudioEngine e;
+        ProjectIO::save (e, file);
+        auto parsed = juce::JSON::parse (file.loadFileAsString());
+        expect ("a default project writes 7 voices", parsed.getProperty ("voices", juce::var()).getArray()->size() == numLegacyVoices);
+        AudioEngine loaded;
+        expect ("and loads", ProjectIO::load (loaded, file));
+    }
+
+    // use slots 4 and 15: steps, engine, a section override, a send
+    AudioEngine e;
+    e.prepare (48000.0, 256);
+    const auto s4 = drumSlotVoice (4), s15 = drumSlotVoice (15);
+    {
+        auto& p = e.stepsAt (s4, 0);
+        p.setOn (0, true);
+        p.setRoll (0, 3);
+        e.stepsAt (s15, 2).setOn (5, true);
+        e.setCurrentPatternIndex (s15, 2);
+        e.setDrumEngine (s15, DrumEngine::Perc);
+        e.mix[(size_t) s4].level.store (0.4f);
+        e.mix[(size_t) s4].sends[0].store (0.3f);
+        auto& ov = AudioEngine::getOrCreateOverride (e.globalPatterns[1].overrides[(size_t) s15], (int) PercParamID::Decay);
+        ov.active.store (true);
+        ov.value.store (77.0f);
+    }
+    ProjectIO::save (e, file);
+    const auto text = file.loadFileAsString();
+    expect ("a project using extra slots writes all 19 voices", juce::JSON::parse (text).getProperty ("voices", juce::var()).getArray()->size() == numVoices);
+    AudioEngine back;
+    expect ("it loads", ProjectIO::load (back, file));
+    expect ("extra-slot steps, roll, engine, mix, index and override survive",
+            back.stepsAt (s4, 0).isOn (0) && back.stepsAt (s4, 0).getRoll (0) == 3 && back.stepsAt (s15, 2).isOn (5)
+            && back.getCurrentPatternIndex (s15) == 2 && back.getDrumEngine (s15) == DrumEngine::Perc
+            && back.mix[(size_t) s4].level.load() == 0.4f && back.mix[(size_t) s4].sends[0].load() == 0.3f
+            && AudioEngine::findOverride (back.globalPatterns[1].overrides[(size_t) s15], (int) PercParamID::Decay) != nullptr);
+    ProjectIO::save (back, file);
+    expect ("save, load, save is stable", file.loadFileAsString() == text);
+
+    // loading a seven-voice project clears what the previous project left in the extra slots
+    {
+        juce::TemporaryFile legacy (".json");
+        AudioEngine plain;
+        ProjectIO::save (plain, legacy.getFile());
+        expect ("loading a 7-voice file", ProjectIO::load (back, legacy.getFile()));
+        expect ("resets the extra slots to a new project's",
+                ! back.stepsAt (s4, 0).isOn (0) && back.stepsAt (s4, 0).getRoll (0) == 1 && ! back.stepsAt (s15, 2).isOn (5)
+                && back.getCurrentPatternIndex (s15) == 0 && back.getDrumEngine (s15) == originalDrumEngine (s15)
+                && back.mix[(size_t) s4].level.load() == defaultMixLevel (s4)
+                && AudioEngine::findOverride (back.globalPatterns[1].overrides[(size_t) s15], (int) PercParamID::Decay) == nullptr);
+    }
+
+    // they play: sequenced, rolled, manual, muted
+    auto peakOf = [] (AudioEngine& eng, int blocks)
+    {
+        juce::AudioBuffer<float> buf (2, 256);
+        float peak = 0.0f;
+        for (int b = 0; b < blocks; ++b)
+        {
+            buf.clear();
+            eng.renderNextBlock (buf, 256);
+            peak = std::max (peak, buf.getMagnitude (0, 256));
+        }
+        return peak;
+    };
+    {
+        AudioEngine p;
+        p.prepare (48000.0, 256);
+        for (int v = 0; v < numVoices; ++v) p.stepsAt ((VoiceId) v, 0).clearAll();
+        expect ("a project with no notes is silent", peakOf (p, 20) == 0.0f);
+        p.stepsAt (s15, 0).setOn (0, true);
+        p.publishAllPatterns();
+        p.play();
+        expect ("a note in slot 15 sounds", peakOf (p, 20) > 0.02f);
+        p.stop();
+        peakOf (p, 40);
+        p.mix[(size_t) s15].mute.store (true);
+        p.play();
+        expect ("muting slot 15 silences it", peakOf (p, 20) == 0.0f);
+        p.mix[(size_t) s15].mute.store (false);
+        p.stop();
+        peakOf (p, 40);
+        p.requestTrigger (drumSlotVoice (9));
+        expect ("a manual trigger of slot 9 sounds", peakOf (p, 20) > 0.02f);
+    }
+}
+
 int main()
 {
     juce::TemporaryFile temp (".json");
@@ -2526,6 +2627,7 @@ int main()
     testDrumEngineChange (temp.getFile());
     testHitAtEngineSwitch();
     testStepRolls (temp.getFile());
+    testSixteenDrumSlots (temp.getFile());
 
     std::cout << (failures == 0 ? "\nall tests passed\n" : "\n" + std::to_string (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;

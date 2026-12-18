@@ -139,7 +139,31 @@ public:
     // One bank per voice (slots, selected index, clipboard), indexed by VoiceId.
     // Order must match the VoiceId enum.
     using Banks = std::tuple<PatternBank<StepPattern>, PatternBank<StepPattern>, PatternBank<SkankPatternSlot>,
+                             PatternBank<StepPattern>, PatternBank<StepPattern>, PatternBank<StepPattern>, PatternBank<StepPattern>,
+                             // drum slots 4..15
+                             PatternBank<StepPattern>, PatternBank<StepPattern>, PatternBank<StepPattern>, PatternBank<StepPattern>,
+                             PatternBank<StepPattern>, PatternBank<StepPattern>, PatternBank<StepPattern>, PatternBank<StepPattern>,
                              PatternBank<StepPattern>, PatternBank<StepPattern>, PatternBank<StepPattern>, PatternBank<StepPattern>>;
+
+    // Calls f (std::integral_constant<VoiceId, V>) for the voice chosen at run time
+    // (every call must return the same type), or for every voice in order.
+    template <std::size_t I = 0, typename F>
+    static decltype (auto) visitVoice (VoiceId v, F&& f)
+    {
+        constexpr auto id = std::integral_constant<VoiceId, (VoiceId) I>{};
+        if constexpr (I + 1 < (std::size_t) numVoices)
+        {
+            if ((std::size_t) v == I)
+                return f (id);
+            return visitVoice<I + 1> (v, f);
+        }
+        else
+            return f (id);
+    }
+    template <typename F, std::size_t... I>
+    static void forEachVoiceImpl (F&& f, std::index_sequence<I...>) { (f (std::integral_constant<VoiceId, (VoiceId) I>{}), ...); }
+    template <typename F>
+    static void forEachVoice (F&& f) { forEachVoiceImpl (f, std::make_index_sequence<(std::size_t) numVoices>{}); }
     Banks banks;
 
     template <VoiceId V> auto& bank() { return std::get<(size_t) V> (banks); }
@@ -155,8 +179,12 @@ public:
     // itself re-sync from the model directly.
     using Publishers = std::tuple<PatternPublisher<StepPattern>, PatternPublisher<StepPattern>, PatternPublisher<SkankPatternSlot>,
                                   PatternPublisher<StepPattern>, PatternPublisher<StepPattern>, PatternPublisher<StepPattern>,
-                                  PatternPublisher<StepPattern>>;
-    Publishers publishers { numSteps, StepPattern::maxLength, StepPattern::maxLength, numSteps, numSteps, numSteps, numSteps };
+                                  PatternPublisher<StepPattern>,
+                                  PatternPublisher<StepPattern>, PatternPublisher<StepPattern>, PatternPublisher<StepPattern>, PatternPublisher<StepPattern>,
+                                  PatternPublisher<StepPattern>, PatternPublisher<StepPattern>, PatternPublisher<StepPattern>, PatternPublisher<StepPattern>,
+                                  PatternPublisher<StepPattern>, PatternPublisher<StepPattern>, PatternPublisher<StepPattern>, PatternPublisher<StepPattern>>;
+    Publishers publishers { numSteps, StepPattern::maxLength, StepPattern::maxLength, numSteps, numSteps, numSteps, numSteps,
+                            numSteps, numSteps, numSteps, numSteps, numSteps, numSteps, numSteps, numSteps, numSteps, numSteps, numSteps, numSteps };
     PatternPublisher<StepPattern> delayPublisher { numSteps };
 
     template <VoiceId V> auto& publisher() { return std::get<(size_t) V> (publishers); }
@@ -166,16 +194,7 @@ public:
     template <VoiceId V> void publishOne() { publisher<V>().publish (bank<V>().current()); }
     void publishPattern (VoiceId v)
     {
-        switch (v)
-        {
-            case VoiceId::Kick:  publishOne<VoiceId::Kick>(); break;
-            case VoiceId::Bass:  publishOne<VoiceId::Bass>(); break;
-            case VoiceId::Skank: publishOne<VoiceId::Skank>(); break;
-            case VoiceId::Snare: publishOne<VoiceId::Snare>(); break;
-            case VoiceId::HiHat: publishOne<VoiceId::HiHat>(); break;
-            case VoiceId::Perc:  publishOne<VoiceId::Perc>(); break;
-            case VoiceId::Lead:  publishOne<VoiceId::Lead>(); break;
-        }
+        visitVoice (v, [this] (auto id) { publishOne<decltype (id)::value>(); });
     }
     void publishDelayLane() { delayPublisher.publish (delayPattern); }
     void publishAllPatterns()
@@ -191,17 +210,7 @@ public:
     const StepPattern& playingDelayLane() const { return delayPublisher.playing(); }
     const StepPattern& playingStepsOf (VoiceId v) const
     {
-        switch (v)
-        {
-            case VoiceId::Kick:  return playingSteps<VoiceId::Kick>();
-            case VoiceId::Bass:  return playingSteps<VoiceId::Bass>();
-            case VoiceId::Skank: return playingSteps<VoiceId::Skank>();
-            case VoiceId::Snare: return playingSteps<VoiceId::Snare>();
-            case VoiceId::HiHat: return playingSteps<VoiceId::HiHat>();
-            case VoiceId::Perc:  return playingSteps<VoiceId::Perc>();
-            case VoiceId::Lead:  return playingSteps<VoiceId::Lead>();
-        }
-        return playingSteps<VoiceId::Kick>();
+        return visitVoice (v, [this] (auto id) -> const StepPattern& { return playingSteps<decltype (id)::value>(); });
     }
 
     // Test seam: called on the audio thread at every step boundary, once per
@@ -225,6 +234,16 @@ public:
     static std::vector<float> drumEngineDefaults (DrumEngine e);
     // a voice-scope parameter's value cell (the sends, the drum sample layer), or nullptr
     std::atomic<float>* voiceParamOf (VoiceId v, VoiceParamID id);
+
+    // A drum slot back to what a new project has: its engines and sample layer,
+    // mix strip, pattern bank (message thread; publish afterwards).
+    void resetDrumVoice (VoiceId v)
+    {
+        drumSlot (v).resetAllToDefaults();
+        setDrumEngine (v, originalDrumEngine (v));
+        mix[(size_t) v].setShippedDefaults (v);
+        visitVoice (v, [this] (auto id) { bank<decltype (id)::value>().resetToDefaults(); });
+    }
 
     DrumVoice& drumSlot (VoiceId v) { return drumSlots[(size_t) drumSlotIndex (v)]; }
     const DrumVoice& drumSlot (VoiceId v) const { return drumSlots[(size_t) drumSlotIndex (v)]; }
@@ -252,26 +271,15 @@ public:
     int getRollRefusedCount() const { return rolls.refusedCount(); }
     void takePendingPatterns()
     {
-        bool any = publisher<VoiceId::Kick>().takePending();
-        any |= publisher<VoiceId::Bass>().takePending();
-        any |= publisher<VoiceId::Skank>().takePending();
-        any |= publisher<VoiceId::Snare>().takePending();
-        any |= publisher<VoiceId::HiHat>().takePending();
-        any |= publisher<VoiceId::Perc>().takePending();
-        any |= publisher<VoiceId::Lead>().takePending();
+        bool any = false;
+        forEachVoice ([&] (auto id) { any |= publisher<decltype (id)::value>().takePending(); });
         any |= delayPublisher.takePending();
         if (any)
             updatePlayingLengths();
     }
     void loadAllPlayingFromModel()
     {
-        publisher<VoiceId::Kick>().loadPlayingFromModel (bank<VoiceId::Kick>().current());
-        publisher<VoiceId::Bass>().loadPlayingFromModel (bank<VoiceId::Bass>().current());
-        publisher<VoiceId::Skank>().loadPlayingFromModel (bank<VoiceId::Skank>().current());
-        publisher<VoiceId::Snare>().loadPlayingFromModel (bank<VoiceId::Snare>().current());
-        publisher<VoiceId::HiHat>().loadPlayingFromModel (bank<VoiceId::HiHat>().current());
-        publisher<VoiceId::Perc>().loadPlayingFromModel (bank<VoiceId::Perc>().current());
-        publisher<VoiceId::Lead>().loadPlayingFromModel (bank<VoiceId::Lead>().current());
+        forEachVoice ([this] (auto id) { publisher<decltype (id)::value>().loadPlayingFromModel (bank<decltype (id)::value>().current()); });
         delayPublisher.loadPlayingFromModel (delayPattern);
         updatePlayingLengths();
     }
@@ -282,10 +290,9 @@ public:
     // Swaps and publications counted since construction (tests, diagnostics)
     int getPatternSwapCount() const
     {
-        return publisher<VoiceId::Kick>().getSwapCount() + publisher<VoiceId::Bass>().getSwapCount()
-             + publisher<VoiceId::Skank>().getSwapCount() + publisher<VoiceId::Snare>().getSwapCount()
-             + publisher<VoiceId::HiHat>().getSwapCount() + publisher<VoiceId::Perc>().getSwapCount()
-             + publisher<VoiceId::Lead>().getSwapCount() + delayPublisher.getSwapCount();
+        int n = delayPublisher.getSwapCount();
+        forEachVoice ([&] (auto id) { n += publisher<decltype (id)::value>().getSwapCount(); });
+        return n;
     }
 
     // Runs f on the bank of a runtime-chosen voice. f must return the same
@@ -294,17 +301,7 @@ public:
     template <typename F>
     decltype (auto) withBank (VoiceId v, F&& f)
     {
-        switch (v)
-        {
-            case VoiceId::Kick:  return f (bank<VoiceId::Kick>());
-            case VoiceId::Bass:  return f (bank<VoiceId::Bass>());
-            case VoiceId::Skank: return f (bank<VoiceId::Skank>());
-            case VoiceId::Snare: return f (bank<VoiceId::Snare>());
-            case VoiceId::HiHat: return f (bank<VoiceId::HiHat>());
-            case VoiceId::Perc:  return f (bank<VoiceId::Perc>());
-            case VoiceId::Lead:  return f (bank<VoiceId::Lead>());
-        }
-        return f (bank<VoiceId::Kick>());
+        return visitVoice (v, [this, &f] (auto id) -> decltype (auto) { return f (bank<decltype (id)::value>()); });
     }
 
     // the StepPattern of a bank slot, by runtime voice
@@ -316,30 +313,11 @@ public:
     // Runtime-VoiceId access to the selected pattern index.
     int getCurrentPatternIndex (VoiceId v) const
     {
-        switch (v)
-        {
-            case VoiceId::Kick:  return bank<VoiceId::Kick>().getCurrentIndex();
-            case VoiceId::Bass:  return bank<VoiceId::Bass>().getCurrentIndex();
-            case VoiceId::Skank: return bank<VoiceId::Skank>().getCurrentIndex();
-            case VoiceId::Snare: return bank<VoiceId::Snare>().getCurrentIndex();
-            case VoiceId::HiHat: return bank<VoiceId::HiHat>().getCurrentIndex();
-            case VoiceId::Perc:  return bank<VoiceId::Perc>().getCurrentIndex();
-            case VoiceId::Lead:  return bank<VoiceId::Lead>().getCurrentIndex();
-        }
-        return 0;
+        return visitVoice (v, [this] (auto id) { return bank<decltype (id)::value>().getCurrentIndex(); });
     }
     void setCurrentPatternIndex (VoiceId v, int index)
     {
-        switch (v)
-        {
-            case VoiceId::Kick:  bank<VoiceId::Kick>().setCurrentIndex (index); break;
-            case VoiceId::Bass:  bank<VoiceId::Bass>().setCurrentIndex (index); break;
-            case VoiceId::Skank: bank<VoiceId::Skank>().setCurrentIndex (index); break;
-            case VoiceId::Snare: bank<VoiceId::Snare>().setCurrentIndex (index); break;
-            case VoiceId::HiHat: bank<VoiceId::HiHat>().setCurrentIndex (index); break;
-            case VoiceId::Perc:  bank<VoiceId::Perc>().setCurrentIndex (index); break;
-            case VoiceId::Lead:  bank<VoiceId::Lead>().setCurrentIndex (index); break;
-        }
+        visitVoice (v, [this, index] (auto id) { bank<decltype (id)::value>().setCurrentIndex (index); });
     }
 
     int getCurrentKickPatternIndex() const { return bank<VoiceId::Kick>().getCurrentIndex(); }
@@ -581,13 +559,8 @@ public:
     {
         auto& gp = globalPatterns[(size_t) slot];
         gp.used = true;
-        gp.patternIndex[(size_t) VoiceId::Kick] = getCurrentKickPatternIndex();
-        gp.patternIndex[(size_t) VoiceId::Bass] = getCurrentBassPatternIndex();
-        gp.patternIndex[(size_t) VoiceId::Skank] = getCurrentSkankPatternIndex();
-        gp.patternIndex[(size_t) VoiceId::Snare] = getCurrentSnarePatternIndex();
-        gp.patternIndex[(size_t) VoiceId::HiHat] = getCurrentHiHatPatternIndex();
-        gp.patternIndex[(size_t) VoiceId::Perc] = getCurrentPercPatternIndex();
-        gp.patternIndex[(size_t) VoiceId::Lead] = getCurrentLeadPatternIndex();
+        for (int v = 0; v < numVoices; ++v)
+            gp.patternIndex[(size_t) v] = getCurrentPatternIndex ((VoiceId) v);
     }
 
     static constexpr int maxSectionLength = 256;
@@ -932,13 +905,7 @@ private:
     std::atomic<int> playingDelayLength { numSteps };
     void updatePlayingLengths()
     {
-        playingLengths[(size_t) VoiceId::Kick].store (playingSteps<VoiceId::Kick>().getActiveLength());
-        playingLengths[(size_t) VoiceId::Bass].store (playingSteps<VoiceId::Bass>().getActiveLength());
-        playingLengths[(size_t) VoiceId::Skank].store (playingSteps<VoiceId::Skank>().getActiveLength());
-        playingLengths[(size_t) VoiceId::Snare].store (playingSteps<VoiceId::Snare>().getActiveLength());
-        playingLengths[(size_t) VoiceId::HiHat].store (playingSteps<VoiceId::HiHat>().getActiveLength());
-        playingLengths[(size_t) VoiceId::Perc].store (playingSteps<VoiceId::Perc>().getActiveLength());
-        playingLengths[(size_t) VoiceId::Lead].store (playingSteps<VoiceId::Lead>().getActiveLength());
+        forEachVoice ([this] (auto id) { playingLengths[(size_t) decltype (id)::value].store (playingSteps<decltype (id)::value>().getActiveLength()); });
         playingDelayLength.store (playingDelayLane().getActiveLength());
     }
 

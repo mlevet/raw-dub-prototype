@@ -410,7 +410,7 @@ private:
     void setupDrumEngineBoxes();
     // D3: step button rows of every voice, with the page each is showing
     struct StepRow { RawDub::VoiceId voice; std::array<RawDub::StepButton, RawDub::numSteps>* buttons; int* page; };
-    std::array<StepRow, RawDub::numVoices> stepRows();
+    std::array<StepRow, RawDub::numLegacyVoices> stepRows();
     void wireRollGestures();
     void refreshDrumEngineBoxes();
     juce::Label kickPresetLabel { {}, "Preset" };
