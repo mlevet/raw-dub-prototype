@@ -117,11 +117,8 @@ public:
     // that, not a wide-open knob with a "safe zone."
     std::atomic<float> amRatio { 1.0f };
     std::atomic<float> amDepth { 0.8f }; // AM mode only, 0-1, safe at any value
-    // Fader level, mute and the delay send live in AudioEngine's MixStrip
-    // (MixStrip.h); renderAdd takes the gain. delaySendParam is only the
-    // engine-wired pointer to that strip's send-0 value, so getParam
-    // (DelaySend) keeps working for presets, project IO and the UI rows.
-    std::atomic<float>* delaySendParam = nullptr;
+    // Fader level, mute and the sends live in AudioEngine's MixStrip (MixStrip.h);
+    // renderAdd takes the gain.
 
     // Transient Behaviour Experiment A - Pitch settling
     // (BASS_DUB_PRESSURE_ANALYSIS.txt section 6, "one musical phenomenon

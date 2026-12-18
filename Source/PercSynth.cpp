@@ -36,7 +36,6 @@ std::atomic<float>* PercSynth::getParam (PercParamID id)
         case PercParamID::Decay:       return &decayMs;
         case PercParamID::Drive:       return &drive;
         case PercParamID::Cutoff:      return &cutoffHz;
-        case PercParamID::DelaySend:   return delaySendParam;
         case PercParamID::SampleLevel: return &layers.sampleLevel;
         case PercParamID::SampleTune:  return &layers.sampleTune;
         case PercParamID::SynthLevel:  return &layers.synthLevel;

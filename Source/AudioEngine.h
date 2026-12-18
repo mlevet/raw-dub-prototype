@@ -260,7 +260,28 @@ public:
     // it's given. paramId is trusted/internal here (always a real enum
     // value - see ParamID.h); untrusted paramIds (parsed from a project
     // file) must be bounds-checked by the CALLER, see ProjectIO.cpp.
-    using OverrideSlots = std::array<ParamOverride, maxParamsPerInstrument>;
+    //
+    // Two arrays, one per parameter scope (D5): `engine` is indexed by the
+    // instrument's own ParamID enum, `voice` by VoiceParamID (the sends),
+    // reached through voiceParamId(). operator[] picks by id range, so every
+    // helper below (and the UI, which carries one int id per row) works for
+    // both scopes unchanged.
+    struct OverrideSlots
+    {
+        std::array<ParamOverride, maxParamsPerInstrument> engine;
+        std::array<ParamOverride, numVoiceParams> voice;
+
+        ParamOverride& operator[] (size_t id)
+        {
+            return isVoiceParamId ((int) id) ? voice[id - (size_t) voiceParamIdBase] : engine[id];
+        }
+        const ParamOverride& operator[] (size_t id) const
+        {
+            return isVoiceParamId ((int) id) ? voice[id - (size_t) voiceParamIdBase] : engine[id];
+        }
+        // engine-scope slot count (what the save/load loops walk)
+        size_t size() const { return engine.size(); }
+    };
 
     static bool hasOverride (const OverrideSlots& m, int paramId) { return m[(size_t) paramId].active.load(); }
     static const ParamOverride* findOverride (const OverrideSlots& m, int paramId)
@@ -294,7 +315,11 @@ public:
         ov.curve.resetToValue (0.5f);
     }
     static void removeOverride (OverrideSlots& m, int paramId) { resetOverrideSlot (m[(size_t) paramId]); }
-    static void clearOverrides (OverrideSlots& m) { for (auto& ov : m) resetOverrideSlot (ov); }
+    static void clearOverrides (OverrideSlots& m)
+    {
+        for (auto& ov : m.engine) resetOverrideSlot (ov);
+        for (auto& ov : m.voice) resetOverrideSlot (ov);
+    }
     // ParamOverride can't be copy-assigned via `=` (atomics aren't
     // copyable) - field-by-field, same reasoning as PointCurve::copyFrom.
     // Used by copySectionVoicingOverrides ("Duplicate" must carry every
@@ -304,14 +329,18 @@ public:
     // already at its default on both sides.
     static void copyOverrideMap (OverrideSlots& dst, const OverrideSlots& src)
     {
-        for (size_t i = 0; i < dst.size(); ++i)
+        auto copyOne = [] (ParamOverride& d, const ParamOverride& o)
         {
-            dst[i].everTouched.store (src[i].everTouched.load());
-            dst[i].active.store (src[i].active.load());
-            dst[i].value.store (src[i].value.load());
-            dst[i].hasCurve.store (src[i].hasCurve.load());
-            dst[i].curve.copyFrom (src[i].curve);
-        }
+            d.everTouched.store (o.everTouched.load());
+            d.active.store (o.active.load());
+            d.value.store (o.value.load());
+            d.hasCurve.store (o.hasCurve.load());
+            d.curve.copyFrom (o.curve);
+        };
+        for (size_t i = 0; i < dst.engine.size(); ++i)
+            copyOne (dst.engine[i], src.engine[i]);
+        for (size_t i = 0; i < dst.voice.size(); ++i)
+            copyOne (dst.voice[i], src.voice[i]);
     }
 
     // Global Patterns - see project_raw_dub_song_architecture memory.

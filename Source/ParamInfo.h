@@ -17,7 +17,7 @@ namespace RawDub
 // these ranges (kept in sync by hand, "must match resolve*" comments);
 // a later stage can read them from here.
 enum class ParamRate  { trigger };   // resolved once per trigger/step, not per sample
-enum class ParamScope { engine };    // engine-wide, not per-voice
+enum class ParamScope { engine, voice };  // engine: reset on engine change; voice: survives it
 
 struct ParamInfo
 {
@@ -35,6 +35,10 @@ constexpr ParamInfo row (const char* name, float lo, float hi)
 {
     return { name, lo, hi, true, ParamRate::trigger, ParamScope::engine };
 }
+constexpr ParamInfo voiceRow (const char* name, float lo, float hi)
+{
+    return { name, lo, hi, true, ParamRate::trigger, ParamScope::voice };
+}
 }
 
 // DubDelay::maxFeedback (DubDelay.h) is 0.95f; that header pulls in JUCE so
@@ -42,6 +46,7 @@ constexpr ParamInfo row (const char* name, float lo, float hi)
 inline constexpr float delayMaxFeedback = 0.95f;
 
 using detail::row;
+using detail::voiceRow;
 
 inline constexpr std::array<ParamInfo, (size_t) DelayParamID::Count> kDelayParams {{
     row ("Feedback", 0.0f,   delayMaxFeedback),
@@ -62,7 +67,6 @@ inline constexpr std::array<ParamInfo, (size_t) BassParamID::Count> kBassParams 
     row ("FilterEnvAmount",      0.0f,   3000.0f),
     row ("FilterEnvDecay",       10.0f,  300.0f),
     row ("DriveTransientAmount", 0.0f,   1.0f),
-    row ("DelaySend",            0.0f,   1.0f),
     row ("Warmth",               0.0f,   1.0f),
     row ("Color",                0.0f,   1.0f),
     row ("ColorEnv",             0.0f,   1.0f),
@@ -79,7 +83,6 @@ inline constexpr std::array<ParamInfo, (size_t) KickParamID::Count> kKickParams 
     row ("Punch",       5.0f,    120.0f),
     row ("Decay",       10.0f,   800.0f),
     row ("Drive",       0.0f,    1.0f),
-    row ("DelaySend",   0.0f,    1.0f),
     row ("Cutoff",      40.0f,   10000.0f),
     row ("Resonance",   0.0f,    0.95f),
     row ("Sweep",       0.0f,    36.0f),
@@ -101,7 +104,6 @@ inline constexpr std::array<ParamInfo, (size_t) SkankParamID::Count> kSkankParam
     row ("Tune",      200.0f, 800.0f),
     row ("Decay",     30.0f,  500.0f),
     row ("Drive",     0.0f,   1.0f),
-    row ("DelaySend", 0.0f,   1.0f),
     row ("SawMix",    0.0f,   1.0f),
     row ("Cutoff",    200.0f, 20000.0f),
     row ("Resonance", 0.0f,   0.95f),
@@ -115,7 +117,6 @@ inline constexpr std::array<ParamInfo, (size_t) SnareParamID::Count> kSnareParam
     row ("Resonance",   0.0f,    0.95f),
     row ("Decay",       30.0f,   500.0f),
     row ("Drive",       0.0f,    1.0f),
-    row ("DelaySend",   0.0f,    1.0f),
     row ("SampleLevel", 0.0f,    1.0f),
     row ("SampleTune",  -24.0f,  24.0f),
     row ("SynthLevel",  0.0f,    1.0f),
@@ -130,7 +131,6 @@ inline constexpr std::array<ParamInfo, (size_t) HiHatParamID::Count> kHiHatParam
     row ("Resonance",   0.0f,    0.95f),
     row ("Decay",       20.0f,   400.0f),
     row ("Drive",       0.0f,    1.0f),
-    row ("DelaySend",   0.0f,    1.0f),
     row ("SampleLevel", 0.0f,    1.0f),
     row ("SampleTune",  -24.0f,  24.0f),
     row ("SynthLevel",  0.0f,    1.0f),
@@ -146,7 +146,6 @@ inline constexpr std::array<ParamInfo, (size_t) PercParamID::Count> kPercParams 
     row ("Decay",       5.0f,    500.0f),
     row ("Drive",       0.0f,    1.0f),
     row ("Cutoff",      200.0f,  20000.0f),
-    row ("DelaySend",   0.0f,    1.0f),
     row ("SampleLevel", 0.0f,    1.0f),
     row ("SampleTune",  -24.0f,  24.0f),
     row ("SynthLevel",  0.0f,    1.0f),
@@ -169,7 +168,11 @@ inline constexpr std::array<ParamInfo, (size_t) LeadParamID::Count> kLeadParams 
     row ("VibratoDepth", 0.0f,    100.0f),
     row ("VibratoRate",  0.5f,    10.0f),
     row ("Drive",        0.0f,    1.0f),
-    row ("DelaySend",    0.0f,    1.0f),
+}};
+
+inline constexpr std::array<ParamInfo, (size_t) VoiceParamID::Count> kVoiceParams {{
+    voiceRow ("Send0", 0.0f, 1.0f),   // delay send (return 0)
+    voiceRow ("Send1", 0.0f, 1.0f),   // reserved send (return 1, inert)
 }};
 
 // Lookup by id. Plain array index - safe on the audio thread.
@@ -181,4 +184,5 @@ constexpr const ParamInfo& info (SnareParamID id) { return kSnareParams[(size_t)
 constexpr const ParamInfo& info (HiHatParamID id) { return kHiHatParams[(size_t) id]; }
 constexpr const ParamInfo& info (PercParamID id)  { return kPercParams[(size_t) id]; }
 constexpr const ParamInfo& info (LeadParamID id)  { return kLeadParams[(size_t) id]; }
+constexpr const ParamInfo& info (VoiceParamID id) { return kVoiceParams[(size_t) id]; }
 }

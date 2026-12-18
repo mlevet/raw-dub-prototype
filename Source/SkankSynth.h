@@ -73,11 +73,8 @@ public:
     std::atomic<float> decayMs { 150.0f }; // short/choppy by design, no sustain stage
     std::atomic<float> drive   { 0.3f };   // tanh saturation, same shape as Kick/BassSynth
     std::atomic<bool>  minorChord { false }; // false = major triad, true = minor triad
-    // Fader level, mute and the delay send live in AudioEngine's MixStrip
-    // (MixStrip.h); renderAdd takes the gain. delaySendParam is only the
-    // engine-wired pointer to that strip's send-0 value, so getParam
-    // (DelaySend) keeps working for presets, project IO and the UI rows.
-    std::atomic<float>* delaySendParam = nullptr;
+    // Fader level, mute and the sends live in AudioEngine's MixStrip (MixStrip.h);
+    // renderAdd takes the gain.
 
     // --- engines (see SkankEngine above) ---
     std::atomic<int> engine { (int) SkankEngine::Classic };

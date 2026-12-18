@@ -37,7 +37,6 @@ std::atomic<float>* SnareSynth::getParam (SnareParamID id)
         case SnareParamID::Resonance: return &resonance;
         case SnareParamID::Decay: return &decayMs;
         case SnareParamID::Drive: return &drive;
-        case SnareParamID::DelaySend: return delaySendParam;
         case SnareParamID::Ring: return &ringMs;
         case SnareParamID::Crack: return &crack;
         case SnareParamID::SampleLevel: return &layers.sampleLevel;
