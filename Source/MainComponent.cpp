@@ -71,8 +71,15 @@ MainComponent::MainComponent()
     // it as the starting "current file" so a plain Save still works
     {
         auto legacyFile = RawDub::ProjectIO::getDefaultProjectFile();
-        if (legacyFile.existsAsFile() && RawDub::ProjectIO::load (engine, legacyFile))
-            currentProjectFile = legacyFile;
+        juce::String problem;
+        if (legacyFile.existsAsFile())
+        {
+            if (RawDub::ProjectIO::load (engine, legacyFile, &problem))
+                currentProjectFile = legacyFile;
+            else
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Project not opened",
+                                                        legacyFile.getFullPathName() + "\n\n" + problem);
+        }
     }
 
     addAndMakeVisible (saveButton);
@@ -119,7 +126,13 @@ MainComponent::MainComponent()
                 if (file == juce::File())
                     return;
 
-                if (RawDub::ProjectIO::load (engine, file))
+                juce::String problem;
+                if (! RawDub::ProjectIO::load (engine, file, &problem))
+                {
+                    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Project not opened",
+                                                            file.getFileName() + "\n\n" + problem);
+                    return;
+                }
                 {
                     edit.clearHistory();
                     currentProjectFile = file;

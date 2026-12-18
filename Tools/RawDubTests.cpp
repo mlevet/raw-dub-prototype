@@ -48,67 +48,6 @@ void expectNear (const juce::String& what, double actual, double expected, doubl
 constexpr int tuneId = (int) KickParamID::Tune;
 constexpr int decayId = (int) KickParamID::Decay;
 
-// Pre-layers project: save with today's code, then strip what the old code
-// never wrote (the kick format version and the new kick keys).
-void writeLegacyProject (const juce::File& file)
-{
-    AudioEngine engine;
-    engine.kick.tuneHz.store (60.0f);    // old meaning: sweep START pitch, range 30-150
-    engine.kick.decayMs.store (220.0f);  // old range 50-800
-
-    auto& tuneCurve = engine.bank<VoiceId::Kick>()[0].getOrCreateCurve (tuneId, 0.25f);   // 0.25 of 30-150 = 60 Hz
-    tuneCurve.setPointValue (tuneCurve.getPointCount() - 1, 1.0f);           // 150 Hz
-    auto& decayCurve = engine.bank<VoiceId::Kick>()[0].getOrCreateCurve (decayId, 0.0f);  // 50 ms
-    decayCurve.setPointValue (decayCurve.getPointCount() - 1, 1.0f);         // 800 ms
-
-    auto& tuneOverride = AudioEngine::getOrCreateOverride (engine.globalPatterns[0].overrides[(size_t) VoiceId::Kick], tuneId);
-    tuneOverride.active.store (true);
-    tuneOverride.value.store (90.0f);    // old Hz
-
-    ProjectIO::save (engine, file);
-
-    auto root = juce::JSON::parse (file);
-    auto* kick = root.getProperty ("kick", {}).getDynamicObject();
-    kick->removeProperty ("version");
-    auto* params = kick->getProperty ("params").getDynamicObject();
-    for (auto key : { "sweep", "attack", "hold", "knockLevel", "knockTune", "knockDecay", "click", "asym" })
-        params->removeProperty (key);
-    file.replaceWithText (juce::JSON::toString (root));
-}
-
-void testLegacyKickMigration (const juce::File& file)
-{
-    std::cout << "legacy kick project migrates to the same sound\n";
-    writeLegacyProject (file);
-
-    AudioEngine engine;
-    ProjectIO::load (engine, file);
-    auto& kick = engine.kick;
-    expectNear ("body Tune = old Tune / 2", kick.tuneHz.load(), 30.0);
-    expectNear ("Sweep = one octave", kick.sweepSemitones.load(), 12.0);
-    expectNear ("Attack off", kick.attackMs.load(), 0.0);
-    expectNear ("Hold off", kick.holdMs.load(), 0.0);
-    expectNear ("Knock off", kick.knockLevel.load(), 0.0);
-    expectNear ("Click off", kick.clickLevel.load(), 0.0);
-    expectNear ("Asym off", kick.asym.load(), 0.0);
-    expectNear ("Decay unchanged", kick.decayMs.load(), 220.0, 1e-3);
-
-    auto* tuneCurve = engine.bank<VoiceId::Kick>()[0].findCurve (tuneId);
-    auto* decayCurve = engine.bank<VoiceId::Kick>()[0].findCurve (decayId);
-    if (tuneCurve == nullptr || decayCurve == nullptr)
-    {
-        ++failures;
-        std::cout << "  FAIL curves missing after load\n";
-        return;
-    }
-    // new ranges: Tune 15-120, Decay 10-800
-    expectNear ("Tune curve 60 Hz start -> 30 Hz body", tuneCurve->getPointValue (0), (30.0 - 15.0) / 105.0);
-    expectNear ("Tune curve 150 Hz start -> 75 Hz body", tuneCurve->getPointValue (tuneCurve->getPointCount() - 1), (75.0 - 15.0) / 105.0);
-    expectNear ("Decay curve 50 ms kept", decayCurve->getPointValue (0), (50.0 - 10.0) / 790.0);
-    expectNear ("Decay curve 800 ms kept", decayCurve->getPointValue (decayCurve->getPointCount() - 1), 1.0);
-    expectNear ("Tune section override 90 Hz start -> 45 Hz body", engine.globalPatterns[0].overrides[(size_t) VoiceId::Kick][(size_t) tuneId].value.load(), 45.0);
-}
-
 void testCurrentKickRoundTrip (const juce::File& file)
 {
     std::cout << "current kick project round-trips untouched\n";
@@ -137,16 +76,6 @@ void testDelaySync (const juce::File& file)
     engine.delay.syncDivision.store (0);
     engine.delay.timeMs.store (333.0f);
     expectNear ("Free uses the Time knob", engine.resolveDelayTimeMs(), 333.0, 1e-3);
-
-    // a project saved before sync existed has no "sync" key - it must stay on its Time knob
-    engine.delay.syncDivision.store (3);
-    ProjectIO::save (engine, file);
-    auto root = juce::JSON::parse (file);
-    root.getProperty ("delay", {}).getDynamicObject()->removeProperty ("sync");
-    file.replaceWithText (juce::JSON::toString (root));
-    AudioEngine loaded;
-    ProjectIO::load (loaded, file);
-    expectNear ("legacy delay loads as Free", loaded.delay.syncDivision.load(), 0.0);
 
     // one hit into the loop must die away whatever Drive is (it used to
     // grow into an endless drone once Drive pushed the loop gain over 1)
@@ -265,23 +194,6 @@ double minLevel (const std::vector<float>& x, int from, int to)
 void testBassEngines (const juce::File& file)
 {
     std::cout << "bass engines\n";
-    // a project saved before engines existed loads as Classic with the old fixed values
-    AudioEngine engine;
-    engine.bass.engine.store ((int) BassEngine::FM);
-    engine.bass.warmth.store (0.9f);
-    ProjectIO::save (engine, file);
-    auto root = juce::JSON::parse (file);
-    auto* params = root.getProperty ("bass", {}).getProperty ("params", {}).getDynamicObject();
-    for (auto key : { "engine", "legato", "warmth", "color", "colorEnv", "colorDecayMs", "sub", "ratio", "feedback", "glideMs", "driftCents" })
-        params->removeProperty (key);
-    file.replaceWithText (juce::JSON::toString (root));
-    AudioEngine loaded;
-    loaded.bass.engine.store ((int) BassEngine::Analog); // whatever was there before must not survive
-    loaded.bass.warmth.store (0.5f);
-    ProjectIO::load (loaded, file);
-    expectNear ("legacy bass loads as Classic", loaded.bass.engine.load(), (int) BassEngine::Classic);
-    expectNear ("legacy bass Warmth = 0.12", loaded.bass.warmth.load(), 0.12, 1e-6);
-
     AudioEngine saved;
     applyPreset (saved.bass, bassPresets()[2]); // Solomon: Analog + legato
     ProjectIO::save (saved, file);
@@ -315,22 +227,6 @@ void testSkankEngines (const juce::File& file)
 {
     std::cout << "skank engines\n";
     AudioEngine engine;
-    engine.skank.engine.store ((int) SkankEngine::Organ);
-    engine.skank.openVoicing.store (true);
-    engine.skank.cutoffHz.store (900.0f);
-    ProjectIO::save (engine, file);
-    auto root = juce::JSON::parse (file);
-    auto* params = root.getProperty ("skank", {}).getProperty ("params", {}).getDynamicObject();
-    for (auto key : { "engine", "openVoicing", "cutoff", "resonance", "color" })
-        params->removeProperty (key);
-    file.replaceWithText (juce::JSON::toString (root));
-    AudioEngine loaded;
-    loaded.skank.engine.store ((int) SkankEngine::FM);
-    ProjectIO::load (loaded, file);
-    expectNear ("legacy skank loads as Classic", loaded.skank.engine.load(), (int) SkankEngine::Classic);
-    expectNear ("legacy skank: close voicing", loaded.skank.openVoicing.load() ? 1 : 0, 0);
-    expectNear ("legacy skank: filter off", loaded.skank.cutoffHz.load(), 20000.0, 1e-3);
-
     // open voicing = Babylon's spread: strongest peaks on G3 C4 G4 C5 Eb5 G5 for C minor
     SkankSynth skank;
     skank.prepare (44100.0);
@@ -360,19 +256,6 @@ void testSkankEngines (const juce::File& file)
 void testModalSnare (const juce::File& file)
 {
     std::cout << "modal snare\n";
-    AudioEngine engine;
-    engine.snare.engine.store (1);
-    ProjectIO::save (engine, file);
-    auto root = juce::JSON::parse (file);
-    auto* params = root.getProperty ("snare", {}).getProperty ("params", {}).getDynamicObject();
-    for (auto key : { "engine", "modeSet", "ring", "crack" })
-        params->removeProperty (key);
-    file.replaceWithText (juce::JSON::toString (root));
-    AudioEngine loaded;
-    loaded.snare.engine.store (1);
-    ProjectIO::load (loaded, file);
-    expectNear ("legacy snare loads as Classic", loaded.snare.engine.load(), 0);
-
     // Ring preset rings at its first mode, 812 Hz (Tune 406 x ratio 2), long after the hit
     SnareSynth snare;
     snare.prepare (44100.0);
@@ -409,14 +292,6 @@ void testPerc (const juce::File& file)
     expectNear ("perc mode set round-trips", loaded.perc.modeSet.load(), 4);
     expectNear ("perc tune round-trips", loaded.perc.tuneHz.load(), 777.0, 1e-3);
 
-    // a project from before Perc existed loads an empty, default Perc - not the previous project's
-    auto root = juce::JSON::parse (file);
-    root.getDynamicObject()->removeProperty ("perc");
-    file.replaceWithText (juce::JSON::toString (root));
-    ProjectIO::load (loaded, file);
-    expectNear ("legacy: perc pattern empty", loaded.percPattern().isOn (3) ? 1 : 0, 0);
-    expectNear ("legacy: perc defaults", loaded.perc.tuneHz.load(), 1050.0, 1e-3);
-
     // the voice itself rings at its tune
     PercSynth perc;
     perc.prepare (44100.0);
@@ -442,12 +317,6 @@ void testLead (const juce::File& file)
     ProjectIO::load (loaded, file);
     expectNear ("lead step + pitch round-trip", loaded.leadPattern().isOn (2) && loaded.leadPattern().getSemitoneOffset (2) == 7 ? 1 : 0, 1);
     expectNear ("lead engine round-trips", loaded.lead.engine.load(), engine.lead.engine.load());
-
-    auto root = juce::JSON::parse (file);
-    root.getDynamicObject()->removeProperty ("lead");
-    file.replaceWithText (juce::JSON::toString (root));
-    ProjectIO::load (loaded, file);
-    expectNear ("legacy: lead pattern empty", loaded.leadPattern().isOn (2) ? 1 : 0, 0);
 
     // legato with glide: the second note slides - no dip, and the pitch arrives
     LeadSynth lead;
@@ -713,9 +582,8 @@ void testVoiceBanks()
 }
 
 // S3: Global Patterns hold a pattern index and an override map per voice
-// (arrays indexed by VoiceId). The saved JSON keeps the pre-S3 per-voice
-// names, so a save -> load must restore every voice's slot and overrides,
-// and the file must still use "kick"/"kickOverrides" etc.
+// (arrays indexed by VoiceId). A save -> load must restore every voice's
+// slot and overrides.
 void testSectionsRoundTrip (const juce::File& file)
 {
     std::cout << "\n== sections and overrides indexed by voice\n";
@@ -737,10 +605,9 @@ void testSectionsRoundTrip (const juce::File& file)
 
     ProjectIO::save (a, file);
     auto text = file.loadFileAsString();
-    for (auto* k : { "\"kick\"", "\"bass\"", "\"skank\"", "\"snare\"", "\"hihat\"", "\"perc\"", "\"lead\"",
-                     "\"kickOverrides\"", "\"bassOverrides\"", "\"skankOverrides\"", "\"snareOverrides\"",
-                     "\"hihatOverrides\"", "\"percOverrides\"", "\"leadOverrides\"", "\"delayOverrides\"" })
-        expect (juce::String ("saved JSON still has key ") + k, text.contains (k));
+    for (auto* k : { "\"formatVersion\"", "\"voices\"", "\"sections\"", "\"patterns\"", "\"overrides\"", "\"delayOverrides\"",
+                     "\"kick\"", "\"bass\"", "\"skank\"", "\"snare\"", "\"hihat\"", "\"perc\"", "\"lead\"" })
+        expect (juce::String ("saved JSON has key ") + k, text.contains (k));
 
     AudioEngine b;
     ProjectIO::load (b, file);
@@ -974,15 +841,25 @@ void testLiveEvents()
     }
 }
 
+const char* engineTableName (int voice, int id)
+{
+    switch (voice)
+    {
+        case 0: return kKickParams[(size_t) id].name;   case 1: return kBassParams[(size_t) id].name;
+        case 2: return kSkankParams[(size_t) id].name;  case 3: return kSnareParams[(size_t) id].name;
+        case 4: return kHiHatParams[(size_t) id].name;  case 5: return kPercParams[(size_t) id].name;
+        default: return kLeadParams[(size_t) id].name;
+    }
+}
+
 // S6: voice-scope sends. Curves/overrides live beside the engine-scope ones,
-// the project file keeps the pre-S6 numbering (the send stays under the old
-// DelaySend id, engine ids above it are +1).
+// the project file (v2) keys them by scope and name.
 void testVoiceScopeSends (const juce::File& file)
 {
     std::cout << "\n== voice-scope sends (VoiceParamID)\n";
 
-    // frozen pre-S6 file ids of every instrument's DelaySend, and of the
-    // engine param right after it (which moved down by one in memory)
+    // the engine param right after each send's old position (it moved down by
+    // one in memory in S6), to catch an off-by-one in the id mapping
     struct Legacy { VoiceId v; int sendFileId; int nextEngineMemoryId; int nextEngineFileId; };
     const Legacy legacy[] = {
         { VoiceId::Kick, 4, (int) KickParamID::Cutoff, 5 },    { VoiceId::Bass, 11, (int) BassParamID::Warmth, 12 },
@@ -1039,29 +916,21 @@ void testVoiceScopeSends (const juce::File& file)
     }
 
     ProjectIO::save (a, file);
-    auto text = file.loadFileAsString();
-    // the send curve is written under the pre-S6 DelaySend id, the next engine param +1
-    auto parsed = juce::JSON::parse (text);
-    auto firstBank = [&] (const char* key, bool skank) -> juce::var
-    {
-        auto bank = parsed.getProperty (key, juce::var()).getProperty ("patternBank", juce::var());
-        auto first = (*bank.getArray())[0];
-        return skank ? first.getProperty ("pattern", juce::var()) : first;
-    };
+    // v2: curves are keyed by scope and name, not by number
+    auto parsed = juce::JSON::parse (file.loadFileAsString());
     const char* keys[] = { "kick", "bass", "skank", "snare", "hihat", "perc", "lead" };
     for (int v = 0; v < numVoices; ++v)
     {
-        auto curves = firstBank (keys[v], v == (int) VoiceId::Skank).getProperty ("curves", juce::var());
-        auto* obj = curves.getDynamicObject();
+        auto voiceVar = (*parsed.getProperty ("voices", juce::var()).getArray())[v];
+        auto first = (*voiceVar.getProperty ("bank", juce::var()).getArray())[0].getProperty ("pattern", juce::var());
+        auto* obj = first.getProperty ("curves", juce::var()).getDynamicObject();
         expect (juce::String (keys[v]) + " file: curves written", obj != nullptr);
         if (obj == nullptr)
             continue;
-        expect (juce::String (keys[v]) + " file: Send0 curve under the old DelaySend id " + juce::String (legacy[v].sendFileId),
-                obj->hasProperty (juce::String (legacy[v].sendFileId)));
+        expect (juce::String (keys[v]) + " file: key voice.Send0", obj->hasProperty ("voice.Send0"));
+        expect (juce::String (keys[v]) + " file: key voice.Send1", obj->hasProperty ("voice.Send1"));
         if (v != (int) VoiceId::Lead)
-            expect (juce::String (keys[v]) + " file: next engine curve under old id " + juce::String (legacy[v].nextEngineFileId),
-                    obj->hasProperty (juce::String (legacy[v].nextEngineFileId)));
-        expect (juce::String (keys[v]) + " file: Send1 under voiceParamIdBase + 1", obj->hasProperty (juce::String (voiceParamIdBase + 1)));
+            expect (juce::String (keys[v]) + " file: engine curve keyed by name", obj->hasProperty ("engine." + juce::String (engineTableName (v, legacy[v].nextEngineMemoryId))));
     }
 
     AudioEngine b;
@@ -1106,8 +975,8 @@ void testVoiceScopeSends (const juce::File& file)
         AudioEngine r;
         ProjectIO::load (r, file);
         auto* wet = r.delayPattern.findCurve ((int) DelayParamID::Wet);
-        expect ("delay curve keeps its id", wet != nullptr && std::abs (wet->sample (0.5f) - 0.3f) < 1e-4f);
-        expect ("delay override keeps its id", AudioEngine::findOverride (r.globalPatterns[0].delayOverrides, (int) DelayParamID::Tone) != nullptr);
+        expect ("delay curve round-trips", wet != nullptr && std::abs (wet->sample (0.5f) - 0.3f) < 1e-4f);
+        expect ("delay override round-trips", AudioEngine::findOverride (r.globalPatterns[0].delayOverrides, (int) DelayParamID::Tone) != nullptr);
     }
 
     // Send1 is stored but inert: a render is bit-identical with and without
@@ -2002,10 +1871,147 @@ static void testPatternPublication (const juce::File& file)
     }
 }
 
+// S9: project format v2.
+void testProjectFormatV2 (const juce::File& file)
+{
+    std::cout << "\n== project format v2\n";
+    auto demo = juce::File (__FILE__).getParentDirectory().getParentDirectory().getChildFile ("demos/Roots76.json");
+
+    // save -> load -> save is byte-identical, for a real project...
+    {
+        AudioEngine a;
+        expect ("demo loads", demo.existsAsFile() && ProjectIO::load (a, demo));
+        ProjectIO::save (a, file);
+        auto first = file.loadFileAsString();
+        AudioEngine b;
+        expect ("saved copy loads", ProjectIO::load (b, file));
+        ProjectIO::save (b, file);
+        expect ("demo: round trip is byte-identical", first == file.loadFileAsString());
+        expect ("demo file is what the engine writes", first == demo.loadFileAsString());
+    }
+    // ...and for one that exercises everything the format carries
+    {
+        AudioEngine a;
+        a.setTempoBpm (133.0);
+        a.delay.syncDivision.store (3);
+        a.delay.bypass.store (true);
+        a.delayPattern.getOrCreateCurve ((int) DelayParamID::Wet, 0.3f);
+        applyPreset (a.bass, bassPresets()[2]);
+        a.skank.engine.store ((int) SkankEngine::Organ);
+        a.skank.openVoicing.store (true);
+        a.skank.minorChord.store (true);
+        a.bank<VoiceId::Skank>()[1].setChordIsMinor (3, true);
+        a.snare.engine.store (1);
+        a.snare.modeSet.store (2);
+        a.perc.modeSet.store (4);
+        a.lead.legato.store (false);
+        a.mix[(size_t) VoiceId::Bass].mute.store (true);
+        a.mix[(size_t) VoiceId::Kick].sends[1].store (0.4f);
+        a.bank<VoiceId::Kick>()[2].getOrCreateCurve ((int) KickParamID::Tune, 0.4f);
+        a.bank<VoiceId::Kick>()[2].getOrCreateCurve (voiceParamId (VoiceParamID::Send0), 0.7f);
+        a.bank<VoiceId::Lead>()[0].toggle (2);
+        a.setCurrentPatternIndex (VoiceId::Lead, 5);
+        auto& ov = AudioEngine::getOrCreateOverride (a.globalPatterns[3].overrides[(size_t) VoiceId::Bass], (int) BassParamID::Cutoff);
+        ov.active.store (true);
+        ov.value.store (777.0f);
+        AudioEngine::getOrCreateOverride (a.globalPatterns[3].overrides[(size_t) VoiceId::Bass], voiceParamId (VoiceParamID::Send1)).value.store (0.2f);
+        a.globalPatterns[3].used = true;
+        a.setSongLength (2);
+        a.songSectionAt (1).globalPatternSlot.store (3);
+        a.songSectionAt (1).repeatCount.store (4);
+        a.songSectionAt (1).label = "drop";
+
+        ProjectIO::save (a, file);
+        auto first = file.loadFileAsString();
+        AudioEngine b;
+        expect ("rich project loads", ProjectIO::load (b, file));
+        ProjectIO::save (b, file);
+        expect ("rich project: round trip is byte-identical", first == file.loadFileAsString());
+        expectNear ("tempo", b.getTempoBpm(), 133.0);
+        expectNear ("skank engine", b.skank.engine.load(), (int) SkankEngine::Organ);
+        expect ("skank per-step chord quality", b.bank<VoiceId::Skank>()[1].getChordIsMinor (3));
+        expectNear ("snare modeSet", b.snare.modeSet.load(), 2);
+        expect ("bass muted", b.mix[(size_t) VoiceId::Bass].mute.load());
+        expectNear ("kick Send1 base", b.mix[(size_t) VoiceId::Kick].sends[1].load(), 0.4, 1e-6);
+        expectNear ("lead selected slot", b.getCurrentPatternIndex (VoiceId::Lead), 5);
+        expect ("song label", b.songSectionAt (1).label == "drop" && b.getSongLength() == 2);
+    }
+
+    // a load is a replacement: nothing of the previous project survives it
+    {
+        AudioEngine dirty;
+        dirty.bank<VoiceId::Kick>()[0].getOrCreateCurve ((int) KickParamID::Decay, 0.9f);
+        dirty.bank<VoiceId::Lead>()[0].toggle (7);
+        dirty.setSongLength (3);
+        AudioEngine::getOrCreateOverride (dirty.globalPatterns[0].overrides[(size_t) VoiceId::Kick], (int) KickParamID::Tune).active.store (true);
+        AudioEngine fresh;
+        ProjectIO::save (fresh, file);
+        expect ("loading a default project over a dirty engine", ProjectIO::load (dirty, file));
+        expect ("old curve gone", dirty.bank<VoiceId::Kick>()[0].findCurve ((int) KickParamID::Decay) == nullptr);
+        expect ("old step gone", ! dirty.bank<VoiceId::Lead>()[0].isOn (7));
+        expect ("old song gone", dirty.getSongLength() == 0);
+        expect ("old override gone", AudioEngine::findOverride (dirty.globalPatterns[0].overrides[(size_t) VoiceId::Kick], (int) KickParamID::Tune) == nullptr);
+    }
+
+    // refusal: nothing but the message comes out of a bad file
+    {
+        AudioEngine reference;
+        applyPreset (reference.bass, bassPresets()[2]);
+        ProjectIO::save (reference, file);
+        auto good = juce::JSON::parse (file.loadFileAsString());
+
+        auto expectRefused = [&] (const juce::String& what, const juce::var& content, const juce::String& messagePart)
+        {
+            auto bad = juce::File (file.getFullPathName() + ".bad");
+            bad.replaceWithText (juce::JSON::toString (content));
+            AudioEngine target;
+            applyPreset (target.kick, kickPresets()[2]);
+            target.setTempoBpm (101.0);
+            auto before = projectHash (target, file);
+            juce::String message;
+            bool ok = ProjectIO::load (target, bad, &message);
+            expect (what + ": refused", ! ok);
+            expect (what + ": message says why (" + message + ")", message.containsIgnoreCase (messagePart));
+            expect (what + ": no partial state", before == projectHash (target, file));
+            bad.deleteFile();
+        };
+
+        auto withoutVersion = good.clone();
+        withoutVersion.getDynamicObject()->removeProperty ("formatVersion");
+        expectRefused ("no formatVersion", withoutVersion, "older version");
+
+        auto v3 = good.clone();
+        v3.getDynamicObject()->setProperty ("formatVersion", 3);
+        expectRefused ("formatVersion 3", v3, "version 3");
+
+        // the shape of a pre-v2 file: per-instrument top-level objects, no version
+        auto* old = new juce::DynamicObject();
+        old->setProperty ("tempo", 90.0);
+        old->setProperty ("kick", good.getProperty ("voices", juce::var())[0]);
+        old->setProperty ("globalPatterns", juce::Array<juce::var>());
+        expectRefused ("old-format file", juce::var (old), "older version");
+
+        auto fewVoices = good.clone();
+        fewVoices.getProperty ("voices", juce::var()).getArray()->removeLast();
+        expectRefused ("missing voice", fewVoices, "damaged");
+
+        auto swapped = good.clone();
+        swapped.getProperty ("voices", juce::var()).getArray()->swap (0, 1);
+        expectRefused ("voices out of order", swapped, "damaged");
+
+        expectRefused ("not an object", juce::var ("just text"), "not a RawDub project");
+
+        juce::String message;
+        AudioEngine target;
+        expect ("unparseable text refused", ! ProjectIO::load (target, [&] { auto f = juce::File (file.getFullPathName() + ".txt"); f.replaceWithText ("{ not json"); return f; }(), &message));
+        expect ("missing file refused", ! ProjectIO::load (target, juce::File (file.getFullPathName() + ".missing"), &message) && message.contains ("not found"));
+        juce::File (file.getFullPathName() + ".txt").deleteFile();
+    }
+}
+
 int main()
 {
     juce::TemporaryFile temp (".json");
-    testLegacyKickMigration (temp.getFile());
     testCurrentKickRoundTrip (temp.getFile());
     testDelaySync (temp.getFile());
     testBassEngines (temp.getFile());
@@ -2025,6 +2031,7 @@ int main()
     testEditControllerParams (temp.getFile());
     testEditControllerDraw (temp.getFile());
     testPatternPublication (temp.getFile());
+    testProjectFormatV2 (temp.getFile());
 
     std::cout << (failures == 0 ? "\nall tests passed\n" : "\n" + std::to_string (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;
