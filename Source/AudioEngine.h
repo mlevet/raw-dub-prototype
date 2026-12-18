@@ -10,6 +10,7 @@
 #include "DubDelay.h"
 #include "ParamID.h"
 #include "PatternBank.h"
+#include "PatternPublisher.h"
 #include "MixStrip.h"
 #include "LiveEventQueue.h"
 #include <tuple>
@@ -75,17 +76,17 @@ public:
     // can play against a 1-bar kick loop. Since all valid lengths are
     // powers of two within {4,16,32,64}, the shorter one always divides
     // evenly into the longer one, so they never drift out of phase.
-    int getCurrentKickStep() const { return globalStepAtomic.load() % kickPattern().getActiveLength(); }
-    int getCurrentBassStep() const { return globalStepAtomic.load() % bassPattern().getActiveLength(); }
-    int getCurrentSkankStep() const { return globalStepAtomic.load() % skankPattern().getActiveLength(); }
-    int getCurrentSnareStep() const { return globalStepAtomic.load() % snarePattern().getActiveLength(); }
-    int getCurrentHiHatStep() const { return globalStepAtomic.load() % hihatPattern().getActiveLength(); }
-    int getCurrentPercStep() const { return globalStepAtomic.load() % percPattern().getActiveLength(); }
-    int getCurrentLeadStep() const { return globalStepAtomic.load() % leadPattern().getActiveLength(); }
+    int getCurrentKickStep() const { return globalStepAtomic.load() % getPlayingLength (VoiceId::Kick); }
+    int getCurrentBassStep() const { return globalStepAtomic.load() % getPlayingLength (VoiceId::Bass); }
+    int getCurrentSkankStep() const { return globalStepAtomic.load() % getPlayingLength (VoiceId::Skank); }
+    int getCurrentSnareStep() const { return globalStepAtomic.load() % getPlayingLength (VoiceId::Snare); }
+    int getCurrentHiHatStep() const { return globalStepAtomic.load() % getPlayingLength (VoiceId::HiHat); }
+    int getCurrentPercStep() const { return globalStepAtomic.load() % getPlayingLength (VoiceId::Perc); }
+    int getCurrentLeadStep() const { return globalStepAtomic.load() % getPlayingLength (VoiceId::Lead); }
     // Delay isn't triggered like an instrument, but delayPattern still
     // has its own Length and position within it, driven by the same
     // global step counter - see delayPattern's comment.
-    int getCurrentDelayStep() const { return globalStepAtomic.load() % delayPattern.getActiveLength(); }
+    int getCurrentDelayStep() const { return globalStepAtomic.load() % getPlayingDelayLength(); }
 
     // every sample loaded by any instrument - see SampleStore (Sampler.h)
     SampleStore samples;
@@ -136,6 +137,108 @@ public:
 
     template <VoiceId V> auto& bank() { return std::get<(size_t) V> (banks); }
     template <VoiceId V> const auto& bank() const { return std::get<(size_t) V> (banks); }
+
+    // ---- D11 class 2: the audio thread's own copy of each playing pattern ----
+    // The banks above (and delayPattern) are the message-thread MODEL. The
+    // audio thread reads only these per-voice publishers' active buffers,
+    // replaced at step boundaries (PatternPublisher.h). Every edit path that
+    // changes a playing pattern publishes: the EditController after each
+    // edit, ProjectIO::load and resetToDefaults for whole-project changes.
+    // Transport start and a song section switch made by the audio thread
+    // itself re-sync from the model directly.
+    using Publishers = std::tuple<PatternPublisher<StepPattern>, PatternPublisher<StepPattern>, PatternPublisher<SkankPatternSlot>,
+                                  PatternPublisher<StepPattern>, PatternPublisher<StepPattern>, PatternPublisher<StepPattern>,
+                                  PatternPublisher<StepPattern>>;
+    Publishers publishers { numSteps, StepPattern::maxLength, StepPattern::maxLength, numSteps, numSteps, numSteps, numSteps };
+    PatternPublisher<StepPattern> delayPublisher { numSteps };
+
+    template <VoiceId V> auto& publisher() { return std::get<(size_t) V> (publishers); }
+    template <VoiceId V> const auto& publisher() const { return std::get<(size_t) V> (publishers); }
+
+    // message thread
+    template <VoiceId V> void publishOne() { publisher<V>().publish (bank<V>().current()); }
+    void publishPattern (VoiceId v)
+    {
+        switch (v)
+        {
+            case VoiceId::Kick:  publishOne<VoiceId::Kick>(); break;
+            case VoiceId::Bass:  publishOne<VoiceId::Bass>(); break;
+            case VoiceId::Skank: publishOne<VoiceId::Skank>(); break;
+            case VoiceId::Snare: publishOne<VoiceId::Snare>(); break;
+            case VoiceId::HiHat: publishOne<VoiceId::HiHat>(); break;
+            case VoiceId::Perc:  publishOne<VoiceId::Perc>(); break;
+            case VoiceId::Lead:  publishOne<VoiceId::Lead>(); break;
+        }
+    }
+    void publishDelayLane() { delayPublisher.publish (delayPattern); }
+    void publishAllPatterns()
+    {
+        for (int v = 0; v < numVoices; ++v)
+            publishPattern ((VoiceId) v);
+        publishDelayLane();
+    }
+
+    // audio thread (or single-threaded setup)
+    template <VoiceId V> const StepPattern& playingSteps() const { return stepsOf (publisher<V>().playing()); }
+    const SkankPatternSlot& playingSkank() const { return publisher<VoiceId::Skank>().playing(); }
+    const StepPattern& playingDelayLane() const { return delayPublisher.playing(); }
+    const StepPattern& playingStepsOf (VoiceId v) const
+    {
+        switch (v)
+        {
+            case VoiceId::Kick:  return playingSteps<VoiceId::Kick>();
+            case VoiceId::Bass:  return playingSteps<VoiceId::Bass>();
+            case VoiceId::Skank: return playingSteps<VoiceId::Skank>();
+            case VoiceId::Snare: return playingSteps<VoiceId::Snare>();
+            case VoiceId::HiHat: return playingSteps<VoiceId::HiHat>();
+            case VoiceId::Perc:  return playingSteps<VoiceId::Perc>();
+            case VoiceId::Lead:  return playingSteps<VoiceId::Lead>();
+        }
+        return playingSteps<VoiceId::Kick>();
+    }
+
+    // Test seam: called on the audio thread at every step boundary, once per
+    // voice, with the pattern the voice is playing and the step it is on.
+    // Null in the app. Set before play(), never while rendering.
+    using StepObserver = void (*) (void* context, VoiceId voice, const StepPattern& playing, int step);
+    void setStepObserver (StepObserver f, void* context) { stepObserver = f; stepObserverContext = context; }
+    void takePendingPatterns()
+    {
+        bool any = publisher<VoiceId::Kick>().takePending();
+        any |= publisher<VoiceId::Bass>().takePending();
+        any |= publisher<VoiceId::Skank>().takePending();
+        any |= publisher<VoiceId::Snare>().takePending();
+        any |= publisher<VoiceId::HiHat>().takePending();
+        any |= publisher<VoiceId::Perc>().takePending();
+        any |= publisher<VoiceId::Lead>().takePending();
+        any |= delayPublisher.takePending();
+        if (any)
+            updatePlayingLengths();
+    }
+    void loadAllPlayingFromModel()
+    {
+        publisher<VoiceId::Kick>().loadPlayingFromModel (bank<VoiceId::Kick>().current());
+        publisher<VoiceId::Bass>().loadPlayingFromModel (bank<VoiceId::Bass>().current());
+        publisher<VoiceId::Skank>().loadPlayingFromModel (bank<VoiceId::Skank>().current());
+        publisher<VoiceId::Snare>().loadPlayingFromModel (bank<VoiceId::Snare>().current());
+        publisher<VoiceId::HiHat>().loadPlayingFromModel (bank<VoiceId::HiHat>().current());
+        publisher<VoiceId::Perc>().loadPlayingFromModel (bank<VoiceId::Perc>().current());
+        publisher<VoiceId::Lead>().loadPlayingFromModel (bank<VoiceId::Lead>().current());
+        delayPublisher.loadPlayingFromModel (delayPattern);
+        updatePlayingLengths();
+    }
+    // length of the pattern the audio thread is playing, readable from the UI
+    int getPlayingLength (VoiceId v) const { return playingLengths[(size_t) v].load(); }
+    int getPlayingDelayLength() const { return playingDelayLength.load(); }
+
+    // Swaps and publications counted since construction (tests, diagnostics)
+    int getPatternSwapCount() const
+    {
+        return publisher<VoiceId::Kick>().getSwapCount() + publisher<VoiceId::Bass>().getSwapCount()
+             + publisher<VoiceId::Skank>().getSwapCount() + publisher<VoiceId::Snare>().getSwapCount()
+             + publisher<VoiceId::HiHat>().getSwapCount() + publisher<VoiceId::Perc>().getSwapCount()
+             + publisher<VoiceId::Lead>().getSwapCount() + delayPublisher.getSwapCount();
+    }
 
     // Runs f on the bank of a runtime-chosen voice. f must return the same
     // type for every bank (use a generic lambda). Lets generic code (the
@@ -744,6 +847,21 @@ private:
     double samplePositionInStep = 0.0;
     int globalStep = 0;
     std::atomic<int> globalStepAtomic { 0 };
+    StepObserver stepObserver = nullptr;
+    void* stepObserverContext = nullptr;
+    std::array<std::atomic<int>, numVoices> playingLengths {};
+    std::atomic<int> playingDelayLength { numSteps };
+    void updatePlayingLengths()
+    {
+        playingLengths[(size_t) VoiceId::Kick].store (playingSteps<VoiceId::Kick>().getActiveLength());
+        playingLengths[(size_t) VoiceId::Bass].store (playingSteps<VoiceId::Bass>().getActiveLength());
+        playingLengths[(size_t) VoiceId::Skank].store (playingSteps<VoiceId::Skank>().getActiveLength());
+        playingLengths[(size_t) VoiceId::Snare].store (playingSteps<VoiceId::Snare>().getActiveLength());
+        playingLengths[(size_t) VoiceId::HiHat].store (playingSteps<VoiceId::HiHat>().getActiveLength());
+        playingLengths[(size_t) VoiceId::Perc].store (playingSteps<VoiceId::Perc>().getActiveLength());
+        playingLengths[(size_t) VoiceId::Lead].store (playingSteps<VoiceId::Lead>().getActiveLength());
+        playingDelayLength.store (playingDelayLane().getActiveLength());
+    }
 
     // Scratch buffers for DubDelay's send - each instrument renders into
     // its OWN buffer first (instead of straight into the shared mix) so

@@ -1028,6 +1028,8 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
     if (legacyKick)
         migrateLegacyKick (engine);
 
+    // the loaded project becomes what the audio thread plays at its next step
+    engine.publishAllPatterns();
     return true;
 }
 }

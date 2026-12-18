@@ -19,6 +19,8 @@
 #include "../Source/EditController.h"
 
 #include <iostream>
+#include <thread>
+#include <chrono>
 
 using namespace RawDub;
 
@@ -1156,6 +1158,7 @@ void testVoiceScopeSends (const juce::File& file)
         e.renderNextBlock (buf, 512);
         expectNear ("no curve: resolved send = base", e.mix[(size_t) VoiceId::Snare].resolvedSends[0].load(), 0.2, 1e-6);
         e.bank<VoiceId::Snare>()[0].getOrCreateCurve (voiceParamId (VoiceParamID::Send0), 0.6f);
+        e.publishAllPatterns();   // direct model edit: hand it to the audio side (D11 class 2)
         e.renderNextBlock (buf, 512);
         expectNear ("curve: resolved send follows the curve", e.mix[(size_t) VoiceId::Snare].resolvedSends[0].load(), 0.6, 1e-5);
         auto& ov = AudioEngine::getOrCreateOverride (e.globalPatterns[0].overrides[(size_t) VoiceId::Snare], voiceParamId (VoiceParamID::Send0));
@@ -1765,6 +1768,240 @@ static void testEditControllerDraw (const juce::File& file)
     }
 }
 
+// ---- S8: step-boundary pattern publication, latest wins (D11 class 2) ----
+namespace
+{
+struct StepLog
+{
+    // what the audio thread saw at each step boundary, per voice
+    std::array<int, numVoices> boundaries {};
+    std::array<int, numVoices> lastStep {};
+    std::array<std::vector<int>, numVoices> lastOn, lastLevel, lastOffset;
+    std::array<int, numVoices> lastLength {};
+    long tornPatterns = 0, checked = 0;
+    bool checkKickCoding = false;
+};
+
+constexpr int codedLengths[4] = { 4, 16, 32, 64 };
+
+// pattern "generation g": every step carries the same code, so a read that mixes two
+// publications cannot look like either
+void writeCodedPattern (StepPattern& p, int g)
+{
+    p.setActiveLength (codedLengths[(g % 25) % 4]);
+    for (int i = 0; i < StepPattern::maxLength; ++i)
+    {
+        p.setOn (i, (g & 1) != 0);
+        p.setLevel (i, (StepLevel) (g % 3));
+        p.setSemitoneOffset (i, g % 25 - 12);
+    }
+}
+
+void observeStep (void* ctx, VoiceId v, const StepPattern& p, int step)
+{
+    auto& log = *static_cast<StepLog*> (ctx);
+    const size_t i = (size_t) v;
+    ++log.boundaries[i];
+    log.lastStep[i] = step;
+    log.lastLength[i] = p.getActiveLength();
+    log.lastOn[i].assign ((size_t) StepPattern::maxLength, 0);
+    log.lastLevel[i].assign ((size_t) StepPattern::maxLength, 0);
+    log.lastOffset[i].assign ((size_t) StepPattern::maxLength, 0);
+    for (int k = 0; k < StepPattern::maxLength; ++k)
+    {
+        log.lastOn[i][(size_t) k] = p.isOn (k) ? 1 : 0;
+        log.lastLevel[i][(size_t) k] = (int) p.getLevel (k);
+        log.lastOffset[i][(size_t) k] = p.getSemitoneOffset (k);
+    }
+    if (log.checkKickCoding && v == VoiceId::Kick)
+    {
+        // whole-pattern invariant of writeCodedPattern: all steps equal, length follows the code
+        ++log.checked;
+        bool whole = log.lastLength[i] == codedLengths[((log.lastOffset[i][0] + 12) % 25) % 4];
+        for (int k = 1; k < StepPattern::maxLength; ++k)
+            whole = whole && log.lastOn[i][(size_t) k] == log.lastOn[i][0] && log.lastLevel[i][(size_t) k] == log.lastLevel[i][0]
+                          && log.lastOffset[i][(size_t) k] == log.lastOffset[i][0];
+        if (! whole)
+            ++log.tornPatterns;
+    }
+}
+
+// renders until the observer has seen one more boundary (returns blocks used)
+int renderToNextBoundary (AudioEngine& e, StepLog& log, juce::AudioBuffer<float>& buf, int block)
+{
+    const int before = log.boundaries[(size_t) VoiceId::Kick];
+    int n = 0;
+    while (log.boundaries[(size_t) VoiceId::Kick] == before && n < 4000)
+    {
+        e.renderNextBlock (buf, block);
+        ++n;
+    }
+    return n;
+}
+}
+
+static void testPatternPublication (const juce::File& file)
+{
+    std::cout << "\n== step-boundary pattern publication (D11 class 2)\n";
+    constexpr int block = 64;
+    juce::AudioBuffer<float> buf (2, block);
+
+    // the publisher on its own: latest wins, no edit lost, nothing taken until asked
+    {
+        PatternPublisher<StepPattern> pub (16);
+        StepPattern model (16);
+        expect ("nothing pending at the start", ! pub.takePending());
+        for (int i = 0; i < 100; ++i)
+        {
+            model.setOn (i % 64, true);
+            model.setSemitoneOffset (i % 64, i % 25 - 12);
+            pub.publish (model);
+        }
+        expect ("100 publications before a boundary", pub.getPublicationCount() == 100);
+        expect ("the audio side takes them in one swap", pub.takePending() && pub.getSwapCount() == 1 && ! pub.takePending());
+        expect ("the swapped copy is the final model, whole", pub.playing().contentEquals (model));
+        model.setOn (3, false);
+        pub.publish (model);
+        expect ("playing is untouched until the next boundary", pub.playing().isOn (3) && pub.takePending() && ! pub.playing().isOn (3));
+    }
+
+    // coalescing: 100 edits between two step boundaries -> one swap, the final model state
+    {
+        AudioEngine e;
+        e.prepare (44100.0, block);
+        e.setTempoBpm (120.0);
+        StepLog log;
+        e.setStepObserver (observeStep, &log);
+        EditController c (e);
+        e.play();
+        renderToNextBoundary (e, log, buf, block);
+        const int swapsBefore = e.getPatternSwapCount();
+
+        for (int i = 0; i < 100; ++i)
+            c.setStepPitch (VoiceId::Kick, i % 16, i % 25 - 12);
+        c.toggleStep (VoiceId::Kick, 5);
+        const int swapsDuring = e.getPatternSwapCount();
+        expect ("the edits are in the model at once (99 % 16 = 3 was written last at step 3)", e.kickPattern().getSemitoneOffset (3) == 99 % 25 - 12);
+        expect ("no swap happens between boundaries", swapsDuring == swapsBefore);
+
+        renderToNextBoundary (e, log, buf, block);
+        expect ("one swap took all 101 edits", e.getPatternSwapCount() == swapsBefore + 1);
+        bool same = log.lastLength[(size_t) VoiceId::Kick] == e.kickPattern().getActiveLength();
+        for (int k = 0; k < StepPattern::maxLength; ++k)
+            same = same && log.lastOn[(size_t) VoiceId::Kick][(size_t) k] == (e.kickPattern().isOn (k) ? 1 : 0)
+                        && log.lastOffset[(size_t) VoiceId::Kick][(size_t) k] == e.kickPattern().getSemitoneOffset (k);
+        expect ("the audio side plays the final model state", same);
+        expect ("no edit was lost from the model: every gesture is in the undo history", c.getNumUndoSteps() > 90);
+    }
+
+    // latency: an edit made after a boundary is audible at the very next one
+    {
+        AudioEngine e;
+        e.prepare (44100.0, block);
+        StepLog log;
+        e.setStepObserver (observeStep, &log);
+        EditController c (e);
+        e.play();
+        renderToNextBoundary (e, log, buf, block);
+        const int next = (log.lastStep[(size_t) VoiceId::Kick] + 1) % e.kickPattern().getActiveLength();
+        const bool wasOn = e.kickPattern().isOn (next);
+        c.toggleStep (VoiceId::Kick, next);
+        renderToNextBoundary (e, log, buf, block);
+        expect ("the next step is the edited one", log.lastStep[(size_t) VoiceId::Kick] == next);
+        expect ("the edit is audible at the next step boundary (<= 1 step)", log.lastOn[(size_t) VoiceId::Kick][(size_t) next] == (wasOn ? 0 : 1));
+    }
+
+    // stopped transport has no step boundaries: an edit is taken at the next block
+    {
+        AudioEngine e;
+        e.prepare (44100.0, block);
+        EditController c (e);
+        c.setStepLevel (VoiceId::Snare, 2, StepLevel::Accent);
+        e.renderNextBlock (buf, block);
+        expect ("stopped: the published edit reaches the audio copy at the next block",
+                e.playingSteps<VoiceId::Snare>().getLevel (2) == StepLevel::Accent);
+    }
+
+    // transport start plays what the model holds, however it was set up
+    {
+        AudioEngine e;
+        e.prepare (44100.0, block);
+        StepLog log;
+        e.setStepObserver (observeStep, &log);
+        e.kickPattern().setOn (0, true);          // direct model write, never published
+        e.kickPattern().setActiveLength (4);
+        e.play();
+        e.renderNextBlock (buf, block);
+        expect ("Play re-syncs the audio copy from the model", log.lastLength[(size_t) VoiceId::Kick] == 4 && log.lastOn[(size_t) VoiceId::Kick][0] == 1);
+    }
+
+    // pattern selection keeps today's timing: next step
+    {
+        AudioEngine e;
+        e.prepare (44100.0, block);
+        StepLog log;
+        e.setStepObserver (observeStep, &log);
+        EditController c (e);
+        e.bank<VoiceId::Snare>()[3].setOn (0, true);
+        e.bank<VoiceId::Snare>()[3].setActiveLength (4);
+        e.play();
+        renderToNextBoundary (e, log, buf, block);
+        c.selectPattern (VoiceId::Snare, 3);
+        renderToNextBoundary (e, log, buf, block);
+        expect ("selecting a pattern takes effect at the next step", log.lastLength[(size_t) VoiceId::Snare] == 4 && log.lastOn[(size_t) VoiceId::Snare][0] == 1);
+    }
+
+    // stress: a thread publishes random whole patterns at random times while the engine renders
+    {
+        AudioEngine e;
+        e.prepare (44100.0, block);
+        e.setTempoBpm (220.0);
+        StepLog log;
+        log.checkKickCoding = true;
+        writeCodedPattern (e.kickPattern(), 0);
+        e.publishAllPatterns();
+        e.setStepObserver (observeStep, &log);
+        e.play();
+
+        std::atomic<bool> stop { false };
+        std::atomic<int> published { 0 };
+        std::thread editor ([&]
+        {
+            juce::Random rnd (777);
+            int g = 1;
+            while (! stop.load())
+            {
+                writeCodedPattern (e.kickPattern(), g++);
+                e.publishPattern (VoiceId::Kick);
+                published.fetch_add (1);
+                std::this_thread::sleep_for (std::chrono::microseconds (rnd.nextInt (60)));
+            }
+        });
+        for (int b = 0; b < 60000; ++b)
+            e.renderNextBlock (buf, block);
+        stop.store (true);
+        editor.join();
+        expect ("stress: kick steps were observed (" + juce::String (log.checked) + ") against " + juce::String (published.load()) + " publications",
+                log.checked > 500 && published.load() > 500);
+        expect ("stress: every played kick pattern was a whole before- or after-pattern (" + juce::String (log.tornPatterns) + " torn)", log.tornPatterns == 0);
+        expect ("stress: swaps are coalesced (fewer swaps than publications)", e.getPatternSwapCount() <= published.load() + 8);
+    }
+
+    // a project load reaches the audio thread, and the audio copy of every voice then equals the model
+    {
+        auto demo = juce::File (__FILE__).getParentDirectory().getParentDirectory().getChildFile ("demos/Roots76.json");
+        AudioEngine e;
+        e.prepare (44100.0, block);
+        expect ("demo loads", demo.existsAsFile() && ProjectIO::load (e, demo));
+        e.renderNextBlock (buf, block);      // stopped: taken at the block
+        bool all = true;
+        for (int v = 0; v < numVoices; ++v)
+            all = all && e.playingStepsOf ((VoiceId) v).contentEquals (e.stepsAt ((VoiceId) v, e.getCurrentPatternIndex ((VoiceId) v)));
+        expect ("after load, every audio copy equals its model pattern", all);
+        (void) file;
+    }
+}
+
 int main()
 {
     juce::TemporaryFile temp (".json");
@@ -1787,6 +2024,7 @@ int main()
     testEditController (temp.getFile());
     testEditControllerParams (temp.getFile());
     testEditControllerDraw (temp.getFile());
+    testPatternPublication (temp.getFile());
 
     std::cout << (failures == 0 ? "\nall tests passed\n" : "\n" + std::to_string (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;

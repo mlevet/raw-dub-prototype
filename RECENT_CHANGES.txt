@@ -3,6 +3,28 @@ Everything below is uncommitted work since the last commit
 (fa74f21, "64-step Bass phrases via a 4-page editor").
 =======================================================================
 
+S8 (2026-12-20) - STEP-BOUNDARY PATTERN PUBLICATION, LATEST WINS (D11 class 2)
+-----------------------------------------------------------------------
+The pattern banks (and delayPattern) are now the message-thread MODEL; the
+audio thread plays its own per-voice copies. New Source/PatternPublisher.h: a
+triple buffer per voice (active = audio, spare = message thread, middle =
+atomic exchange slot with a fresh bit). publish() copies the voice's playing
+pattern from the model into spare and exchanges it with middle; an older
+unconsumed publication comes back as the new spare, so the latest wins and
+each publication is a complete copy. advanceStep() starts with
+takePendingPatterns(): pending copies are swapped in at the step boundary,
+all at once. The copy includes curves and Skank chord quality. ChangeBoundary
+{ Step } is the reserved hook for class 3.
+Publishing: EditController after every pattern edit (steps, length, clear,
+paste, make-unique, select, curve edits, delay length, section recall, and
+undo/redo), ProjectIO::load and resetToDefaults. Tools or tests that write the
+model directly must call publishAllPatterns() (or play() afterwards: transport
+start re-syncs from the model, and so does a song section switch made by the
+audio thread). While stopped there are no boundaries: pending edits are taken
+at the next block. getCurrentXStep() now use the playing lengths. Section
+overrides stay per-value atomics. AudioEngine::setStepObserver is a test seam
+(null in the app). The realtime allocation check republishes during the demos.
+
 S7c (2026-12-19) - EDIT PATH + UNDO FOR CURVES, SECTIONS AND SONG (D10)
 -----------------------------------------------------------------------
 EditController now owns every remaining user edit. DRAW: createActiveCurve,
