@@ -517,7 +517,7 @@ int main (int argc, char** argv)
 {
     if (argc < 3)
     {
-        std::cerr << "usage: RawDubBaseline render <demosDir> [out.txt] | check <demosDir> <baseline.txt> | timing <demosDir> [lanes] | blocks <demosDir> [baseline.txt] | blocks-record <demosDir> <out.txt>\n";
+        std::cerr << "usage: RawDubBaseline render <demosDir> [out.txt] | check <demosDir> <baseline.txt> | timing <demosDir> [lanes] | blocks <demosDir> [baseline.txt] | blocks-record <demosDir> <out.txt> | dump <demosDir> <name> <sampleRate> <out.f32>\n";
         return 2;
     }
     juce::String mode (argv[1]);
@@ -553,6 +553,18 @@ int main (int argc, char** argv)
         return check (dir, juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]));
     if (mode == "worst-case")
         return worstCase (dir);
+    if (mode == "dump" && argc > 5)
+    {
+        // dump <demosDir> <name> <sampleRate> <out.f32>: the interleaved stereo float32 samples of one golden render, for comparing two builds
+        std::vector<float> keep;
+        auto r = renderDemo (dir.getChildFile (juce::String (argv[3]) + ".json"), juce::String (argv[4]).getDoubleValue(), blockSize, &keep);
+        auto o = juce::File::getCurrentWorkingDirectory().getChildFile (argv[5]);
+        o.deleteFile();
+        juce::FileOutputStream out (o);
+        out.write (keep.data(), keep.size() * sizeof (float));
+        std::cout << r.key << " " << keep.size() / 2 << " frames\n";
+        return 0;
+    }
     if (mode == "timing")
         return timing (dir, argc > 3 ? juce::String (argv[3]).getIntValue() : 0);
     if (mode == "blocks")

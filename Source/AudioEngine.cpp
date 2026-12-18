@@ -536,23 +536,61 @@ void AudioEngine::advanceStep()
     // playing, so a section with no explicit length behaves as it always did.
     // Every voice loops its own length from the section start (globalStep %
     // length) and all of them restart when the section does.
-    int cycleLength = globalPatterns[(size_t) currentGlobalPatternSlot.load()].sectionLength.load();
-    if (cycleLength <= 0)
-        cycleLength = juce::jmax (playingSteps<VoiceId::Kick>().getActiveLength(),
-                                  juce::jmax (playingSteps<VoiceId::Bass>().getActiveLength(),
-                                  juce::jmax (playingSteps<VoiceId::Skank>().getActiveLength(),
-                                  juce::jmax (playingSteps<VoiceId::Snare>().getActiveLength(),
-                                  juce::jmax (playingSteps<VoiceId::HiHat>().getActiveLength(),
-                                  juce::jmax (playingSteps<VoiceId::Perc>().getActiveLength(), playingSteps<VoiceId::Lead>().getActiveLength()))))));
+    auto sectionCycleLength = [this]
+    {
+        int cycle = globalPatterns[(size_t) currentGlobalPatternSlot.load()].sectionLength.load();
+        if (cycle <= 0)
+            cycle = juce::jmax (playingSteps<VoiceId::Kick>().getActiveLength(),
+                                juce::jmax (playingSteps<VoiceId::Bass>().getActiveLength(),
+                                juce::jmax (playingSteps<VoiceId::Skank>().getActiveLength(),
+                                juce::jmax (playingSteps<VoiceId::Snare>().getActiveLength(),
+                                juce::jmax (playingSteps<VoiceId::HiHat>().getActiveLength(),
+                                juce::jmax (playingSteps<VoiceId::Perc>().getActiveLength(), playingSteps<VoiceId::Lead>().getActiveLength()))))));
         // drum slots 4..15 count only once they hold a note, so an unused slot never sets the cycle
-        for (int v = numLegacyVoices; v < numVoices; ++v)
-            if (! playingStepsOf ((VoiceId) v).isEmpty())
-                cycleLength = juce::jmax (cycleLength, playingStepsOf ((VoiceId) v).getActiveLength());
+        if (globalPatterns[(size_t) currentGlobalPatternSlot.load()].sectionLength.load() <= 0)
+            for (int v = numLegacyVoices; v < numVoices; ++v)
+                if (! playingStepsOf ((VoiceId) v).isEmpty())
+                    cycle = juce::jmax (cycle, playingStepsOf ((VoiceId) v).getActiveLength());
+        return cycle;
+    };
+    int cycleLength = sectionCycleLength();
+
+    // Song Mode advancement - quantized to a full-cycle boundary, never
+    // mid-pattern. It is decided BEFORE this step is played: songStepsSinceSectionStart
+    // counts the steps of the section already played, so when it has reached the
+    // section's length this step is step 0 of whatever comes next, and it must
+    // already sound the next section's patterns (the old order switched during the
+    // section's last step, which therefore played the next section's step N-1).
+    // songStepsSinceSectionStart (not globalStep itself) is what is compared:
+    // globalStep also reads as 0 on the very first step right after
+    // switchToSongSection runs (the Play command's "-1 then +1" trick).
+    if (songModeEngaged.load() && songStepsSinceSectionStart >= cycleLength)
+    {
+        songStepsSinceSectionStart = 0;
+        int len = songLength.load();
+        if (len > 0)
+        {
+            int idx = juce::jlimit (0, len - 1, currentSongSectionIndex.load());
+            int repeatsSoFar = songSectionRepeatsSoFar.load() + 1;
+            int target = juce::jmax (1, songSectionAt (idx).repeatCount.load());
+            if (repeatsSoFar < target)
+                songSectionRepeatsSoFar.store (repeatsSoFar);
+            else
+            {
+                switchToSongSection ((idx + 1) % len); // loops back to the top at the end of the song
+                sectionRestart = true;   // every section starts at its step 0
+                cycleLength = sectionCycleLength();
+            }
+        }
+    }
+
     // after a song switch the new section starts at step 0, whatever length
     // the old one had
     globalStep = sectionRestart ? 0 : (globalStep + 1) % cycleLength;
     sectionRestart = false;
     globalStepAtomic.store (globalStep);
+    if (songModeEngaged.load())
+        ++songStepsSinceSectionStart;
 
     if (stepObserver != nullptr)
         for (int v = 0; v < numVoices; ++v)
@@ -560,39 +598,6 @@ void AudioEngine::advanceStep()
             const auto& p = playingStepsOf ((VoiceId) v);
             stepObserver (stepObserverContext, (VoiceId) v, p, globalStep % p.getActiveLength());
         }
-
-    // Song Mode advancement - quantized to a full-cycle boundary, never
-    // mid-pattern, so a section change is always either seamless (lands
-    // exactly on the new section's own step 0, since we're already at
-    // globalStep 0 the instant a cycle completes) or simply doesn't
-    // happen yet. songStepsSinceSectionStart (not globalStep itself) is
-    // what's compared against cycleLength here - see its own comment on
-    // why: globalStep also reads as 0 on the very first step right
-    // after switchToSongSection runs (the Play command's "-1 then +1"
-    // trick), which would otherwise misfire an extra repeat/advance
-    // before the section has actually played once.
-    if (songModeEngaged.load())
-    {
-        ++songStepsSinceSectionStart;
-        if (songStepsSinceSectionStart >= cycleLength)
-        {
-            songStepsSinceSectionStart = 0;
-            int len = songLength.load();
-            if (len > 0)
-            {
-                int idx = juce::jlimit (0, len - 1, currentSongSectionIndex.load());
-                int repeatsSoFar = songSectionRepeatsSoFar.load() + 1;
-                int target = juce::jmax (1, songSectionAt (idx).repeatCount.load());
-                if (repeatsSoFar < target)
-                    songSectionRepeatsSoFar.store (repeatsSoFar);
-                else
-                {
-                    switchToSongSection ((idx + 1) % len); // loops back to the top at the end of the song
-                    sectionRestart = true;   // every section starts at its step 0
-                }
-            }
-        }
-    }
 
     const auto& gp = globalPatterns[(size_t) currentGlobalPatternSlot.load()];
 

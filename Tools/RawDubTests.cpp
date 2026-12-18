@@ -3098,15 +3098,50 @@ static void testDrumLengthsC0 (const juce::File& file)
         while (h.step.size() < (size_t) (8 + 20 + 70 + 8) && guard++ < 4000000)
             e.renderNextBlock (buf, 64);
         bool ok = h.step.size() >= (size_t) (8 + 20 + 70 + 8);
-        // a section's steps, except its LAST one, follow its own pattern; the last one is characterised below
-        for (int g = 0; ok && g < 7; ++g)        ok = h.step[(size_t) g] == 0;
-        for (int g = 0; ok && g < 19; ++g)       ok = h.step[(size_t) (8 + g)] == g % 7;
-        for (int g = 0; ok && g < 69; ++g)       ok = h.step[(size_t) (28 + g)] == g % 64;
-        for (int g = 0; ok && g < 7; ++g)        ok = h.step[(size_t) (98 + g)] == 0;
-        expect ("Song of three sections (voice lengths 1, 7, 64; section lengths 8, 20, 70): every section starts at its step 0 and follows its own length, the song loops", ok);
-        const bool lastOwn = h.step[27] == 19 % 7 && h.step[97] == 69 % 64;
-        std::cout << "  " << (lastOwn ? "last step of a section plays its own pattern" : "FINDING (pre-existing): the LAST step of every Song section sounds the NEXT section's pattern at the old position (section 1's step 19 played step "
-                  + std::to_string (h.step[27]) + " of section 2's 64-step pattern; section 2's step 69 played step " + std::to_string (h.step[97]) + " of section 0's)") << "\n";
+        for (int g = 0; ok && g < 8; ++g)        ok = h.step[(size_t) g] == 0;
+        for (int g = 0; ok && g < 20; ++g)       ok = h.step[(size_t) (8 + g)] == g % 7;
+        for (int g = 0; ok && g < 70; ++g)       ok = h.step[(size_t) (28 + g)] == g % 64;
+        for (int g = 0; ok && g < 8; ++g)        ok = h.step[(size_t) (98 + g)] == 0;
+        expect ("Song of three sections (voice lengths 1, 7, 64; section lengths 8, 20, 70): every step of every section, the last included, plays its own pattern; the song loops", ok);
+        expect ("the last step of a section no longer sounds the next section's pattern (section 1 step 19 is step 5 of its 7-step voice, not step 19 of section 2's)",
+                h.step[27] == 19 % 7 && h.step[97] == 69 % 64);
+    }
+
+    // 3b. repeats: section 0 (4 steps) repeated twice, then section 1 (2-step voice in 4 steps)
+    {
+        AudioEngine e;
+        e.prepare (44100.0, 64);
+        e.setTempoBpm (300.0);
+        for (int v = 0; v < numVoices; ++v)
+        { e.stepsAt ((VoiceId) v, 0).clearAll(); e.stepsAt ((VoiceId) v, 0).setActiveLength (16); }
+        auto& p0 = e.stepsAt (VoiceId::Drum7, 0);
+        auto& p1 = e.stepsAt (VoiceId::Drum7, 1);
+        p0.setActiveLength (4);  p1.setActiveLength (2);
+        for (auto* p : { &p0, &p1 })
+            for (int i = 0; i < StepPattern::maxLength; ++i)
+                p->setOn (i, true);
+        e.publishAllPatterns();
+        for (int s = 0; s < 2; ++s)
+        {
+            e.globalPatterns[(size_t) s].used = true;
+            e.globalPatterns[(size_t) s].patternIndex[(size_t) VoiceId::Drum7] = s;
+            e.songSectionAt (s).globalPatternSlot.store (s);
+            e.setSectionLength (s, 4);
+        }
+        e.songSectionAt (0).repeatCount.store (2);
+        e.setSongLength (2);
+        e.requestPlaySong();
+        SlotHits h;
+        e.setHitObserver (recordSlotHits, &h);
+        e.play();
+        juce::AudioBuffer<float> buf (2, 64);
+        int guard = 0;
+        while (h.step.size() < 24 && guard++ < 4000000)
+            e.renderNextBlock (buf, 64);
+        const int want[24] = { 0,1,2,3, 0,1,2,3, 0,1,0,1, 0,1,2,3, 0,1,2,3, 0,1,0,1 };
+        bool ok = h.step.size() >= 24;
+        for (int i = 0; ok && i < 24; ++i) ok = h.step[(size_t) i] == want[i];
+        expect ("a section repeated twice then another section, twice around: 0123 0123 0101 0123 0123 0101", ok);
     }
 
     // 4. characterisation, so the DRUMS page does not guess: which EMPTY patterns stretch the cycle. A 7-step Kick shows the cycle:
