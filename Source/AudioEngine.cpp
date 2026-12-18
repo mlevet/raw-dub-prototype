@@ -221,6 +221,10 @@ AudioEngine::AudioEngine()
     for (int i = 0; i < numDrumSlots; ++i)
         drumSlots[(size_t) i].engine.store (drumSlots[(size_t) i].sounding = (int) originalDrumEngine (drumSlotVoice (i)));
     loadAllPlayingFromModel();   // single-threaded here: the audio thread starts with the model's patterns
+    // P4: every continuous-rate Bass row is a control-grid lane (the six timbre parameters, DRAW curves are read continuously)
+    for (int i = 0; i < (int) BassParamID::Count; ++i)
+        if (kBassParams[(size_t) i].rate == ParamRate::continuous)
+            addContinuousParam (VoiceId::Bass, i);
 }
 
 void AudioEngine::prepare (double newSampleRate, int blockSizeHint)
@@ -767,7 +771,15 @@ void AudioEngine::renderInstrumentsAndDelay (float* outL, float* outR, int numSa
     // straight into the shared mix, so the send weighting below
     // never leaks into the dry mix itself
     renderDrum (VoiceId::Kick, kickScratch.data(), numSamples, mix[(size_t) VoiceId::Kick].gain());
-    bass.renderAdd (bassScratch.data(), numSamples, mix[(size_t) VoiceId::Bass].gain());
+    {
+        // P4: the Bass lanes' per-sample values for this chunk (only while the transport runs the grid)
+        BassLaneView view;
+        if (lanesLive)
+            for (int l = 0; l < laneCount.load(); ++l)
+                if (lanes[(size_t) l].voice == VoiceId::Bass)
+                    view.v[(size_t) lanes[(size_t) l].paramId] = lanes[(size_t) l].out.data();
+        bass.renderAdd (bassScratch.data(), numSamples, mix[(size_t) VoiceId::Bass].gain(), lanesLive ? &view : nullptr);
+    }
     skank.renderAdd (skankScratch.data(), numSamples, mix[(size_t) VoiceId::Skank].gain());
     renderDrum (VoiceId::Snare, snareScratch.data(), numSamples, mix[(size_t) VoiceId::Snare].gain());
     renderDrum (VoiceId::HiHat, hihatScratch.data(), numSamples, mix[(size_t) VoiceId::HiHat].gain());
@@ -994,6 +1006,7 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
             // (counted from the transport start) and each lane is evaluated at
             // the start of its period. No lanes: nothing here runs.
             const int laneN = laneCount.load();
+            lanesLive = laneN > 0;
             if (laneN > 0)
             {
                 const int intoPeriod = (int) (transportSample % controlGridSize);
@@ -1027,6 +1040,7 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
     else
     {
         // let a manually-triggered hit ring out even while the transport is stopped
+        lanesLive = false;
         for (int pos = 0; pos < numSamples;)
         {
             int chunk = applyDueEvents (pos, numSamples - pos);

@@ -2143,6 +2143,7 @@ std::vector<float> renderLane (int block, int total, int tempoRamp, juce::AudioB
     auto& curve = e.bank<VoiceId::Kick>()[0].getOrCreateCurve ((int) KickParamID::Tune, 0.0f);
     curve.setPointValue (curve.getPointCount() - 1, 1.0f);   // a ramp across the pattern
     e.publishAllPatterns();
+    e.clearContinuousParams();                   // the Bass lanes are registered by the engine
     e.addContinuousParam (VoiceId::Kick, (int) KickParamID::Tune);
     LaneLog log;
     e.setLaneObserver (recordLane, &log);
@@ -2363,6 +2364,79 @@ static void testBassLowNotes()
     expect ("low notes: the fundamental falls steadily going down and never exceeds the target", decreasing);
 }
 
+// P4: DRAW curves of the continuous Bass rows are read continuously (control grid), not once per note.
+static double bandShare (const std::vector<float>& y, int a, int b, double fs)
+{
+    // energy above 1 kHz re total, from a first difference twice (a crude, exact-enough high-pass): enough to see a timbre opening up
+    double hi = 0, all = 1e-30;
+    for (int i = a + 2; i < b; ++i)
+    {
+        const double d2 = (double) y[(size_t) i] - 2.0 * y[(size_t) i - 1] + y[(size_t) i - 2];
+        hi += d2 * d2; all += (double) y[(size_t) i] * y[(size_t) i];
+    }
+    juce::ignoreUnused (fs);
+    return 10.0 * std::log10 (hi / all + 1e-30);
+}
+
+static std::vector<float> renderBassDraw (int block, bool withCurve, bool legato = false)
+{
+    AudioEngine e;
+    e.prepare (44100.0, 2048);
+    e.setTempoBpm (120.0);                                   // 5512.5 samples per step
+    e.bank<VoiceId::Bass>()[0].setActiveLength (16);
+    e.bank<VoiceId::Bass>()[0].setOn (0, true);
+    e.bass.getParam (BassParamID::Length)->store (4000.0f);  // one long note across the whole render
+    e.bass.legato.store (legato);
+    if (withCurve)
+    {
+        auto& curve = e.bank<VoiceId::Bass>()[0].getOrCreateCurve ((int) BassParamID::Fold, 0.0f);
+        curve.setPointValue (curve.getPointCount() - 1, 1.0f);   // Fold ramps 0 -> 1 across the pattern
+    }
+    e.publishAllPatterns();
+    e.play();
+    const int total = 44100 * 2;
+    std::vector<float> out ((size_t) total, 0.0f);
+    juce::AudioBuffer<float> buf (2, std::max (block, 1));
+    for (int pos = 0; pos < total; pos += block)
+    {
+        const int n = std::min (block, total - pos);
+        buf.clear();
+        e.renderNextBlock (buf, n);
+        for (int i = 0; i < n; ++i) out[(size_t) (pos + i)] = buf.getSample (0, i);
+    }
+    return out;
+}
+
+static void testBassDraw()
+{
+    std::cout << "\n== Bass V2 continuous DRAW (P4)\n";
+    expect ("the six continuous Bass rows are lanes of a new engine", AudioEngine().getContinuousLaneCount() == 6);
+    const auto drawn = renderBassDraw (512, true), flat = renderBassDraw (512, false);
+    const double early = bandShare (drawn, 3000, 15000, 44100), late = bandShare (drawn, 66000, 78000, 44100);
+    const double flatEarly = bandShare (flat, 3000, 15000, 44100), flatLate = bandShare (flat, 66000, 78000, 44100);
+    std::cout << "  info: high-frequency share of one held note, early -> late: DRAW Fold ramp " << early << " -> " << late << " dB; no curve " << flatEarly << " -> " << flatLate << " dB\n";
+    expect ("a Fold curve opens the timbre inside a single held note (high-frequency share rises by 20 dB or more)", late - early > 20.0);
+    expect ("without a curve the timbre of the held note does not move (within 0.5 dB)", std::abs (flatLate - flatEarly) < 0.5);
+    for (int block : { 1, 64, 511, 2048 })
+    {
+        auto other = renderBassDraw (block, true);
+        expect ("DRAW render is identical at block size " + juce::String (block) + " (bit for bit)", other == drawn);
+    }
+    // a lane that is constant is exactly the knob
+    auto render = [] (const BassLaneView* lanes)
+    {
+        BassVoice v; v.prepare (44100.0);
+        v.getParam (BassParamID::Fold)->store (lanes != nullptr ? 0.0f : 0.5f);
+        std::vector<float> out (22050, 0.0f), fold (32, 0.5f);
+        BassLaneView view; view.v[(size_t) BassParamID::Fold] = fold.data();
+        v.trigger (0, 0.85f);
+        for (int i = 0; i < 22050; i += 32) v.renderAdd (out.data() + i, 32, 1.0, lanes != nullptr ? &view : nullptr);
+        return out;
+    };
+    BassLaneView dummy;
+    expect ("a constant Fold lane renders exactly what the same knob renders", render (&dummy) == render (nullptr));
+}
+
 static void testControlGrid()
 {
     std::cout << "\n== control grid and continuous rate (D5)\n";
@@ -2377,6 +2451,8 @@ static void testControlGrid()
 
     {
         AudioEngine e;
+        expect ("a new engine has the six Bass lanes", e.getContinuousLaneCount() == 6);
+        e.clearContinuousParams();
         expect ("a lane for an id that is not a parameter is refused", ! e.addContinuousParam (VoiceId::Kick, 999));
         for (int i = 0; i < maxContinuousLanes; ++i)
             e.addContinuousParam (VoiceId::Kick, (int) KickParamID::Tune);
@@ -2869,6 +2945,7 @@ int main()
     testBassVoiceContract();
     testBassLegatoLevelChange();
     testBassLowNotes();
+    testBassDraw();
     testDrumEngineChange (temp.getFile());
     testHitAtEngineSwitch();
     testBipolarUnset (temp.getFile());

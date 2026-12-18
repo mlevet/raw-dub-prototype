@@ -72,6 +72,7 @@ void BassVoice::applyTrigger (int semitoneOffset, float levelGain, const BassVoi
 void BassVoice::snapshot (int semitoneOffset, float levelGain, const BassVoicingOverrides& ov)
 {
     noteOv = ov.v;
+    lanesNow = nullptr;                            // the per-note values below (Tune, Length, Glide, Drift, ratio) are never lane-driven
     freq = std::clamp ((double) knob (BassParamID::Tune) * std::pow (2.0, semitoneOffset / 12.0), 10.0, 4000.0);
     holdSeconds = std::max (0.02, (double) knob (BassParamID::Length) / 1000.0);
     glideSeconds = std::max (0.0, (double) knob (BassParamID::Glide) / 1000.0);
@@ -106,15 +107,22 @@ void BassVoice::runTick()
     tickPos = 0;
 }
 
-void BassVoice::renderAdd (float* out, int numSamples, double vol)
+void BassVoice::renderAdd (float* out, int numSamples, double vol, const BassLaneView* lanes)
 {
     if (! active)
+    {
+        lanesNow = nullptr;
         return;
+    }
+    lanesNow = lanes;
     const double dt = 1.0 / sampleRate;
     for (int i = 0; i < numSamples; ++i)
     {
         if (tickPos >= bassv2::kTick)
+        {
+            laneIndex = i;
             runTick();
+        }
         const double y = (double) tickBuf[tickPos++];
 
         if (choking)
@@ -126,7 +134,7 @@ void BassVoice::renderAdd (float* out, int numSamples, double vol)
             if (chokeT >= chokeTau)
             {
                 applyTrigger (pendingSemitone, pendingLevel, pendingOv);
-                continue;
+                lanesNow = lanes;                  // applyTrigger -> snapshot cleared it
             }
             continue;
         }
@@ -157,5 +165,6 @@ void BassVoice::renderAdd (float* out, int numSamples, double vol)
             break;
         }
     }
+    lanesNow = nullptr;
 }
 }

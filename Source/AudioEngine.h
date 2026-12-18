@@ -886,6 +886,7 @@ private:
     std::int64_t stepStartSample = 0;
     std::array<ContinuousLane, maxContinuousLanes> lanes;
     std::atomic<int> laneCount { 0 };
+    bool lanesLive = false;   // audio thread: the lanes' out[] hold this chunk's values (transport running, lanes present)
     HitObserver hitObserver = nullptr;
     void* hitObserverContext = nullptr;
     LaneObserver laneObserver = nullptr;

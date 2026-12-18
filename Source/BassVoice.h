@@ -18,6 +18,13 @@ struct BassVoicingOverrides
     float operator[] (BassParamID id) const { return v[(size_t) id]; }
 };
 
+// Per-sample values of the continuous Bass lanes for the chunk being rendered (the engine's control grid, ControlGrid.h): v[id] is null when that
+// parameter has no lane, otherwise at least as many samples as the renderAdd call. The voice reads them where it starts a 32-sample tick.
+struct BassLaneView
+{
+    std::array<const float*, (size_t) BassParamID::Count> v {};
+};
+
 // Bass V2 voice (P3): asymmetric shaped sine at a fixed 8x, polyphase decimation, one-cycle correlation Sub Lock and a 4th-order 25 Hz high-pass compensation
 // (Source/BassV2Dsp.h, validated in Tools/bench against the offline prototype), followed by the note envelope and the step level.
 // Gains are applied AFTER the lock (the lock must see the unscaled signal). One 32-sample tick of control, the same grid the lanes use.
@@ -29,7 +36,8 @@ public:
     BassVoice() { resetToDefaults(); }
     void prepare (double sampleRate);
     void trigger (int semitoneOffset, float levelGain, const BassVoicingOverrides& overrides = {}, bool accent = false);
-    void renderAdd (float* out, int numSamples, double vol = (double) defaultMixLevel (VoiceId::Bass));
+    // lanes: the control-grid values of the continuous rows for this call (P4, DRAW). Null (stopped transport, tests): the per-note value or the knob.
+    void renderAdd (float* out, int numSamples, double vol = (double) defaultMixLevel (VoiceId::Bass), const BassLaneView* lanes = nullptr);
     void resetToDefaults();
     std::atomic<float>* getParam (BassParamID id) { return &knobs[(size_t) id]; }
 
@@ -58,11 +66,20 @@ private:
     static constexpr double attackTau = 0.003, releaseTau = 0.1, chokeTau = 0.008;
     void applyTrigger (int semitoneOffset, float levelGain, const BassVoicingOverrides& ov);
     void snapshot (int semitoneOffset, float levelGain, const BassVoicingOverrides& ov);
-    float knob (BassParamID id) const { const float o = noteOv[(size_t) id]; return o > unsetParam * 0.5f ? o : knobs[(size_t) id].load(); }
+    // lane (this call) > the per-note curve/override value > the live knob
+    float knob (BassParamID id) const
+    {
+        if (lanesNow != nullptr && lanesNow->v[(size_t) id] != nullptr)
+            return lanesNow->v[(size_t) id][laneIndex];
+        const float o = noteOv[(size_t) id];
+        return o > unsetParam * 0.5f ? o : knobs[(size_t) id].load();
+    }
     void runTick();
     double nextUni();
 
     double sampleRate = 44100.0;
+    const BassLaneView* lanesNow = nullptr;
+    int laneIndex = 0;
     bassv2::Voice<true> voice;
     std::array<std::atomic<float>, (size_t) BassParamID::Count> knobs;
     std::array<float, (size_t) BassParamID::Count> noteOv;
