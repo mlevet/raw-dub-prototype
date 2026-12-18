@@ -462,8 +462,11 @@ void AudioEngine::evaluateLanes (double spStep)
 void AudioEngine::triggerDrum (VoiceId v, float levelGain, int semitoneOffset, float fraction, const GlobalPattern& gp)
 {
     auto& slot = drumSlot (v);
+    // a pending engine change is carried out BEFORE the new engine starts a note;
+    // the engine index is read once, so the note and the render agree on it
+    const int engineNow = syncDrumEngine (slot);
     const auto& pattern = playingStepsOf (v);
-    switch ((DrumEngine) slot.engine.load())
+    switch ((DrumEngine) engineNow)
     {
         case DrumEngine::Kick:  slot.kick.trigger (semitoneOffset, levelGain, resolveKickVoicingOverrides (pattern, gp, fraction, v)); break;
         case DrumEngine::Snare: slot.snare.trigger (levelGain, resolveSnareVoicingOverrides (pattern, gp, fraction, v)); break;
@@ -473,6 +476,22 @@ void AudioEngine::triggerDrum (VoiceId v, float levelGain, int semitoneOffset, f
     }
 }
 
+// Carries out an engine change the message thread has requested: every engine
+// is silenced and the cut is covered by a short decay of the last output sample.
+// Runs before a trigger as well as before a render, so a note started in the
+// same moment as the change is never the one that gets silenced.
+int AudioEngine::syncDrumEngine (DrumVoice& slot)
+{
+    const int engineNow = slot.engine.load();
+    if (engineNow == slot.sounding)
+        return engineNow;
+    slot.silenceAll();
+    slot.fadeFrom = slot.lastOut;
+    slot.fadeLeft = DrumVoice::fadeSamples;
+    slot.sounding = engineNow;
+    return engineNow;
+}
+
 // Renders the slot's active engine into `out`. When the engine index has
 // changed since the last chunk, every engine is silenced and the cut is covered
 // by a short linear decay of the last output sample, so nothing clicks and the
@@ -480,14 +499,7 @@ void AudioEngine::triggerDrum (VoiceId v, float levelGain, int semitoneOffset, f
 void AudioEngine::renderDrum (VoiceId v, float* out, int numSamples, double gain)
 {
     auto& slot = drumSlot (v);
-    const int engineNow = slot.engine.load();
-    if (engineNow != slot.sounding)
-    {
-        slot.silenceAll();
-        slot.fadeFrom = slot.lastOut;
-        slot.fadeLeft = DrumVoice::fadeSamples;
-        slot.sounding = engineNow;
-    }
+    const int engineNow = syncDrumEngine (slot);
     switch ((DrumEngine) engineNow)
     {
         case DrumEngine::Kick:  slot.kick.renderAdd (out, numSamples, gain); break;

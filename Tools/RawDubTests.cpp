@@ -2326,6 +2326,58 @@ static void testDrumEngineChange (const juce::File& file)
     expect ("a change to the same engine is not a step", [&] { const int n = c.getNumUndoSteps(); c.changeDrumEngine (snareId, DrumEngine::Snare); return c.getNumUndoSteps() == n; }());
 }
 
+// A hit that starts in the same moment the slot's engine changes must sound:
+// the switch is handled before the new engine is triggered, never after.
+static void testHitAtEngineSwitch()
+{
+    std::cout << "\n== drum engine switch: a coinciding hit is not lost\n";
+    auto loudestOf = [] (AudioEngine& e, int blocks, int block)
+    {
+        juce::AudioBuffer<float> buf (2, block);
+        float peak = 0.0f;
+        for (int b = 0; b < blocks; ++b)
+        {
+            buf.clear();
+            e.renderNextBlock (buf, block);
+            peak = std::max (peak, buf.getMagnitude (0, block));
+        }
+        return peak;
+    };
+    for (int to = 0; to < numDrumEngines; ++to)
+    {
+        if ((DrumEngine) to == DrumEngine::Kick)
+            continue;
+        const juce::String name = " (Kick slot -> engine " + juce::String (to) + ")";
+        {   // sequenced: the first step triggers right as the transport starts
+            AudioEngine e;
+            e.prepare (48000.0, 256);
+            for (int v = 0; v < numVoices; ++v) e.stepsAt ((VoiceId) v, 0).clearAll();
+            e.stepsAt (VoiceId::Kick, 0).setOn (0, true);
+            e.publishAllPatterns();
+            e.setDrumEngine (VoiceId::Kick, (DrumEngine) to);
+            e.play();
+            expect ("sequenced hit on the step the engine changes is audible" + name, loudestOf (e, 8, 256) > 0.02f);
+        }
+        {   // manual: a trigger queued together with the switch
+            AudioEngine e;
+            e.prepare (48000.0, 256);
+            e.setDrumEngine (VoiceId::Kick, (DrumEngine) to);
+            e.requestManualKickTrigger();
+            expect ("manual trigger in the block after the engine changes is audible" + name, loudestOf (e, 8, 256) > 0.02f);
+        }
+        {   // the switch also happens while another hit rings: the old one is cut, the new one stays
+            AudioEngine e;
+            e.prepare (48000.0, 256);
+            e.requestManualKickTrigger();
+            loudestOf (e, 2, 256);
+            e.setDrumEngine (VoiceId::Kick, (DrumEngine) to);
+            e.requestManualKickTrigger();
+            loudestOf (e, 1, 256);   // the switch's own 128-sample cover decay is over after this block
+            expect ("trigger after a switch while the old engine rings is audible" + name, loudestOf (e, 8, 256) > 0.02f);
+        }
+    }
+}
+
 int main()
 {
     juce::TemporaryFile temp (".json");
@@ -2352,6 +2404,7 @@ int main()
     testSectionLength (temp.getFile());
     testControlGrid();
     testDrumEngineChange (temp.getFile());
+    testHitAtEngineSwitch();
 
     std::cout << (failures == 0 ? "\nall tests passed\n" : "\n" + std::to_string (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;

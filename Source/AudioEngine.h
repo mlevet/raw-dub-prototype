@@ -911,6 +911,7 @@ private:
     void evaluateLanes (double samplesPerStepNow);
     // drum slots: trigger / render whichever engine the slot runs
     void triggerDrum (VoiceId v, float levelGain, int semitoneOffset, float fraction, const GlobalPattern& gp);
+    int syncDrumEngine (DrumVoice& slot);   // returns the engine now sounding
     void renderDrum (VoiceId v, float* out, int numSamples, double gain);
     int globalStep = 0;
     std::atomic<int> globalStepAtomic { 0 };
