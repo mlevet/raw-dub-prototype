@@ -24,6 +24,15 @@ struct DrumVoice
 
     std::atomic<int> engine { 0 };    // DrumEngine; message thread writes
 
+    // Phase C: what the DRUMS page shows. `used` = the slot is a voice of the project (a row on the board),
+    // whether or not it holds notes. `name` is written once when the voice is created (or renamed) and
+    // never follows presets or parameters; message thread only. `chokeGroup`: 0 none, 1 A, 2 B (read by
+    // the audio thread when a hit starts).
+    std::atomic<bool> used { false };
+    std::atomic<int> chokeGroup { 0 };
+    juce::String name;
+    static constexpr int maxNameLength = 10;
+
     // audio thread only
     int sounding = 0;                 // the engine last rendered
     double lastOut = 0.0;             // the slot's last output sample

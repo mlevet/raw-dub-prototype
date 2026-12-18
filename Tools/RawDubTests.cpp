@@ -552,6 +552,9 @@ void testSectionsRoundTrip (const juce::File& file)
 {
     std::cout << "\n== sections and overrides indexed by voice\n";
     AudioEngine a;
+    for (int v = 0; v < numVoices; ++v)
+        if (isDrumVoice ((VoiceId) v))
+            a.drumSlot ((VoiceId) v).used.store (true);     // v4 writes the drum slots that are voices
     auto& gp = a.globalPatterns[2];
     gp.used = true;
     for (int v = 0; v < numVoices; ++v)
@@ -1959,9 +1962,9 @@ void testProjectFormatV2 (const juce::File& file)
         fewVoices.getProperty ("voices", juce::var()).getArray()->removeLast();
         expectRefused ("missing voice", fewVoices, "damaged");
 
-        auto swapped = good.clone();
-        swapped.getProperty ("voices", juce::var()).getArray()->swap (0, 1);
-        expectRefused ("voices out of order", swapped, "damaged");
+        auto repeated = good.clone();
+        repeated.getProperty ("voices", juce::var()).getArray()->add (good.getProperty ("voices", juce::var())[0]);
+        expectRefused ("a voice listed twice", repeated, "repeated");
 
         expectRefused ("not an object", juce::var ("just text"), "not a RawDub project");
 
@@ -3314,6 +3317,47 @@ static void testPercPitch()
         return run (12) != run (0) && run (0) == run (0); }());
 }
 
+
+// Phase C, C1: project format 4 keeps the drum voices explicitly (used, name, choke group), including empty ones.
+static void testDrumFormatV4 (const juce::File& file)
+{
+    std::cout << "\n== project format 4: explicit drum voices\n";
+    AudioEngine e;
+    expect ("a new project has the first four drum slots as voices and twelve free",
+            e.isDrumUsed (VoiceId::Kick) && e.isDrumUsed (VoiceId::Snare) && e.isDrumUsed (VoiceId::HiHat) && e.isDrumUsed (VoiceId::Perc)
+            && ! e.isDrumUsed (drumSlotVoice (4)) && ! e.isDrumUsed (drumSlotVoice (15)));
+    expect ("default names follow the engines", e.drumSlot (VoiceId::Kick).name == "Kick" && e.drumSlot (VoiceId::HiHat).name == "Hi-Hat" && e.drumSlot (VoiceId::Perc).name == "Perc");
+    expect ("unique names add a number", e.uniqueDrumName ("Perc") == "Perc 2" && e.uniqueDrumName ("Wood") == "Wood" && e.uniqueDrumName ("A very long name") == "A very lon");
+    expect ("the first free slot is slot 4", e.firstFreeDrumSlot() == 4);
+
+    // an EMPTY configured voice survives, a removed one stays removed, names and groups persist
+    const auto v6 = drumSlotVoice (6);
+    e.drumSlot (v6).used.store (true);
+    e.drumSlot (v6).name = "Wood";
+    e.drumSlot (v6).chokeGroup.store (1);
+    e.setDrumEngine (v6, DrumEngine::Perc);
+    e.drumSlot (VoiceId::Snare).used.store (false);
+    ProjectIO::save (e, file);
+    AudioEngine back;
+    expect ("it loads", ProjectIO::load (back, file));
+    expect ("an empty configured voice (slot 6) is still a voice, with its name, engine and choke group",
+            back.isDrumUsed (v6) && back.drumSlot (v6).name == "Wood" && back.getDrumEngine (v6) == DrumEngine::Perc && back.drumSlot (v6).chokeGroup.load() == 1);
+    expect ("a removed voice (Snare) is free after loading", ! back.isDrumUsed (VoiceId::Snare));
+    expect ("slot 5 was never a voice", ! back.isDrumUsed (drumSlotVoice (5)));
+    expect ("loading a project over another resets who is a voice", [&] { AudioEngine other; other.drumSlot (drumSlotVoice (9)).used.store (true); return ProjectIO::load (other, file) && ! other.isDrumUsed (drumSlotVoice (9)); }());
+
+    // version 3 (and any other) is refused with the reason, and nothing is touched
+    auto root = juce::JSON::parse (file.loadFileAsString());
+    root.getDynamicObject()->setProperty ("formatVersion", 3);
+    file.replaceWithText (juce::JSON::toString (root));
+    AudioEngine untouched;
+    untouched.setTempoBpm (101.0);
+    juce::String msg;
+    expect ("a version 3 project is refused", ! ProjectIO::load (untouched, file, &msg));
+    expect ("with the versions named", msg.contains ("version 3") && msg.contains ("version 4"));
+    expect ("and the engine is left as it was", untouched.getTempoBpm() == 101.0);
+}
+
 // S14: 16 drum slots (D1).
 static void testSixteenDrumSlots (const juce::File& file)
 {
@@ -3327,7 +3371,7 @@ static void testSixteenDrumSlots (const juce::File& file)
         expect ("Bass, Skank and Lead are not drum slots", ! isDrumVoice (VoiceId::Bass) && ! isDrumVoice (VoiceId::Skank) && ! isDrumVoice (VoiceId::Lead));
     }
 
-    // a new project (and any older one) saves its seven voices only
+    // a new project saves its seven voices only (Bass, Skank, Lead and the four first drum slots)
     {
         AudioEngine e;
         ProjectIO::save (e, file);
@@ -3341,6 +3385,8 @@ static void testSixteenDrumSlots (const juce::File& file)
     AudioEngine e;
     e.prepare (48000.0, 256);
     const auto s4 = drumSlotVoice (4), s15 = drumSlotVoice (15);
+    e.drumSlot (s4).used.store (true);   e.drumSlot (s4).name = "Tom";
+    e.drumSlot (s15).used.store (true);  e.drumSlot (s15).name = "Ring";  e.drumSlot (s15).chokeGroup.store (2);
     {
         auto& p = e.stepsAt (s4, 0);
         p.setOn (0, true);
@@ -3356,12 +3402,13 @@ static void testSixteenDrumSlots (const juce::File& file)
     }
     ProjectIO::save (e, file);
     const auto text = file.loadFileAsString();
-    expect ("a project using extra slots writes all 19 voices", juce::JSON::parse (text).getProperty ("voices", juce::var()).getArray()->size() == numVoices);
+    expect ("a project using two extra slots writes nine voices (Bass, Skank, Lead, four drums and the two)", juce::JSON::parse (text).getProperty ("voices", juce::var()).getArray()->size() == 9);
     AudioEngine back;
     expect ("it loads", ProjectIO::load (back, file));
     expect ("extra-slot steps, roll, engine, mix, index and override survive",
             back.stepsAt (s4, 0).isOn (0) && back.stepsAt (s4, 0).getRoll (0) == 3 && back.stepsAt (s15, 2).isOn (5)
             && back.getCurrentPatternIndex (s15) == 2 && back.getDrumEngine (s15) == DrumEngine::Perc
+            && back.drumSlot (s15).name == "Ring" && back.drumSlot (s15).chokeGroup.load() == 2 && back.drumSlot (s4).used.load() && ! back.drumSlot (drumSlotVoice (9)).used.load()
             && back.mix[(size_t) s4].level.load() == 0.4f && back.mix[(size_t) s4].sends[0].load() == 0.3f
             && AudioEngine::findOverride (back.globalPatterns[1].overrides[(size_t) s15], (int) PercParamID::Decay) != nullptr);
     ProjectIO::save (back, file);
@@ -3455,6 +3502,7 @@ int main()
     testSixteenDrumSlots (temp.getFile());
     testDrumLengthsC0 (temp.getFile());
     testPercPitch();
+    testDrumFormatV4 (temp.getFile());
 
     std::cout << (failures == 0 ? "\nall tests passed\n" : "\n" + std::to_string (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;

@@ -243,6 +243,54 @@ public:
         setDrumEngine (v, originalDrumEngine (v));
         mix[(size_t) v].setShippedDefaults (v);
         visitVoice (v, [this] (auto id) { bank<decltype (id)::value>().resetToDefaults(); });
+        resetDrumMeta (v);
+    }
+    // A new project has the first four slots as voices (Kick, Snare, Hi-Hat, Perc) and the other twelve free.
+    void resetDrumMeta (VoiceId v)
+    {
+        auto& s = drumSlot (v);
+        const bool first = drumSlotIndex (v) < 4;
+        s.used.store (first);
+        s.chokeGroup.store (0);
+        s.name = first ? drumEngineName (originalDrumEngine (v)) : juce::String();
+    }
+    static juce::String drumEngineName (DrumEngine e)
+    {
+        static const char* const names[numDrumEngines] = { "Kick", "Snare", "Hi-Hat", "Perc" };
+        return names[(int) e];
+    }
+    bool isDrumUsed (VoiceId v) const { return isDrumVoice (v) && drumSlot (v).used.load(); }
+    // the lowest free slot, or -1 when all sixteen are voices
+    int firstFreeDrumSlot() const
+    {
+        for (int i = 0; i < numDrumSlots; ++i)
+            if (! drumSlots[(size_t) i].used.load())
+                return i;
+        return -1;
+    }
+    // base, or base + " 2", " 3"... if another used voice already has that name (<= 10 characters)
+    juce::String uniqueDrumName (const juce::String& base, int exceptSlot = -1) const
+    {
+        auto taken = [&] (const juce::String& n)
+        {
+            for (int i = 0; i < numDrumSlots; ++i)
+                if (i != exceptSlot && drumSlots[(size_t) i].used.load() && drumSlots[(size_t) i].name == n)
+                    return true;
+            return false;
+        };
+        auto clean = base.trim().substring (0, DrumVoice::maxNameLength);
+        if (clean.isEmpty())
+            clean = "Drum";
+        if (! taken (clean))
+            return clean;
+        for (int k = 2; k < 100; ++k)
+        {
+            const auto suffix = " " + juce::String (k);
+            auto candidate = clean.substring (0, DrumVoice::maxNameLength - suffix.length()) + suffix;
+            if (! taken (candidate))
+                return candidate;
+        }
+        return clean;
     }
 
     DrumVoice& drumSlot (VoiceId v) { return drumSlots[(size_t) drumSlotIndex (v)]; }

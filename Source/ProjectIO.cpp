@@ -1,9 +1,9 @@
 #include "ProjectIO.h"
 #include "ParamInfo.h"
 
-// Project format v3 (D7; v3 = Bass V2 parameters): versioned JSON, one generic voice serialiser.
+// Project format v4 (D7; v3 = Bass V2 parameters, v4 = the DRUMS page: explicit drum voices): versioned JSON, one generic voice serialiser.
 //
-//   { "formatVersion": 3, "tempo", "delay": {...}, "voices": [ {voice}, ... ],
+//   { "formatVersion": 4, "tempo", "delay": {...}, "voices": [ {voice}, ... ],
 //     "sections": [ {section}, ... ], "song": [ ... ] }
 //
 // A voice: id, engine (selector, 0 where the voice has none), params (the
@@ -11,8 +11,10 @@
 // parameters), mix (level, mute, sends), optional sample/sampleRel, the
 // selected pattern slot and the bank. Curves and section overrides are keyed
 // by scope and name ("engine.Tune", "voice.Send0"), never by number, so the
-// file no longer depends on enum order. Files without formatVersion 3 are
-// refused, nothing is migrated.
+// file no longer depends on enum order. Files without formatVersion 4 are
+// refused, nothing is migrated. "voices" holds Bass, Skank and Lead and every
+// drum slot that is a voice of the project (used, name, chokeGroup), empty or
+// not; a drum slot that is not listed is free.
 namespace RawDub
 {
 namespace
@@ -331,6 +333,9 @@ juce::var voiceToVar (AudioEngine& engine, VoiceId v, const juce::File& projectF
     if (isDrumVoice (v))
     {
         obj->setProperty ("drumEngine", (int) engine.getDrumEngine (v));
+        obj->setProperty ("used", engine.drumSlot (v).used.load());
+        obj->setProperty ("name", engine.drumSlot (v).name);
+        obj->setProperty ("chokeGroup", engine.drumSlot (v).chokeGroup.load());
         auto* voiceParams = new juce::DynamicObject();
         for (int id = (int) VoiceParamID::SampleLevel; id < numVoiceParams; ++id)
             voiceParams->setProperty (voiceScopeTable().rows[id].name, (double) engine.voiceParamOf (v, (VoiceParamID) id)->load());
@@ -391,6 +396,12 @@ void voiceFromVar (AudioEngine& engine, VoiceId v, const juce::var& obj, const j
         // the engines that are not saved start from their defaults, so a load never keeps what a previous project left in them
         engine.drumSlot (v).resetAllToDefaults();
         engine.setDrumEngine (v, (DrumEngine) juce::jlimit (0, numDrumEngines - 1, (int) obj.getProperty ("drumEngine", (int) originalDrumEngine (v))));
+        auto& slot = engine.drumSlot (v);
+        slot.used.store ((bool) obj.getProperty ("used", true));
+        slot.chokeGroup.store (juce::jlimit (0, 2, (int) obj.getProperty ("chokeGroup", 0)));
+        slot.name = obj.getProperty ("name", juce::String()).toString().trim().substring (0, DrumVoice::maxNameLength);
+        if (slot.name.isEmpty())
+            slot.name = AudioEngine::drumEngineName (engine.getDrumEngine (v));
     }
     int maxEngine = 0;
     if (auto* selector = engineSelector (engine, v, maxEngine))
@@ -480,17 +491,26 @@ juce::String validate (const juce::var& root)
     if (! root.getProperty ("delay", juce::var()).isObject())
         return "Project file is damaged: no delay section.";
     auto* voices = root.getProperty ("voices", juce::var()).getArray();
-    // the seven voices of every project, plus drum slots 4..15 only in a project that uses them
-    if (voices == nullptr || (voices->size() != numLegacyVoices && voices->size() != numVoices))
-        return "Project file is damaged: expected " + juce::String (numLegacyVoices) + " or " + juce::String (numVoices) + " voices.";
-    for (int v = 0; v < voices->size(); ++v)
+    if (voices == nullptr)
+        return "Project file is damaged: no voices.";
+    std::array<bool, numVoices> seen {};
+    for (int i = 0; i < voices->size(); ++i)
     {
-        auto voiceVar = (*voices)[v];
-        if (! voiceVar.isObject() || voiceVar.getProperty ("id", juce::var()).toString() != voiceKey (v))
-            return "Project file is damaged: voice " + juce::String (v) + " is not '" + voiceKey (v) + "'.";
+        auto voiceVar = (*voices)[i];
+        const auto id = voiceVar.getProperty ("id", juce::var()).toString();
+        int index = -1;
+        for (int v = 0; v < numVoices; ++v)
+            if (id == voiceKey (v))
+                index = v;
+        if (! voiceVar.isObject() || index < 0 || seen[(size_t) index])
+            return "Project file is damaged: voice " + juce::String (i) + " ('" + id + "') is unknown or repeated.";
+        seen[(size_t) index] = true;
         if (voiceVar.getProperty ("bank", juce::var()).getArray() == nullptr)
-            return "Project file is damaged: voice '" + juce::String (voiceKey (v)) + "' has no pattern bank.";
+            return "Project file is damaged: voice '" + id + "' has no pattern bank.";
     }
+    for (VoiceId required : { VoiceId::Bass, VoiceId::Skank, VoiceId::Lead })
+        if (! seen[(size_t) required])
+            return "Project file is damaged: voice '" + juce::String (voiceKey ((int) required)) + "' is missing.";
     if (root.getProperty ("sections", juce::var()).getArray() == nullptr || root.getProperty ("song", juce::var()).getArray() == nullptr)
         return "Project file is damaged: no sections or song.";
     return {};
@@ -503,30 +523,6 @@ juce::File ProjectIO::getDefaultProjectFile()
                    .getChildFile ("RawDubPrototype");
     dir.createDirectory();
     return dir.getChildFile ("project.json");
-}
-
-namespace
-{
-// true when drum slots 4..15 are what a new project has, in the voices and in
-// every section's pattern index and overrides
-bool extraVoicesAreDefault (AudioEngine& engine, const juce::File& file)
-{
-    auto fresh = std::make_unique<AudioEngine>();
-    for (int v = numLegacyVoices; v < numVoices; ++v)
-    {
-        if (juce::JSON::toString (voiceToVar (engine, (VoiceId) v, file)) != juce::JSON::toString (voiceToVar (*fresh, (VoiceId) v, file)))
-            return false;
-        for (int i = 0; i < AudioEngine::globalPatternBankSize; ++i)
-        {
-            const auto& gp = engine.globalPatterns[(size_t) i];
-            if (gp.patternIndex[(size_t) v] != 0
-                || juce::JSON::toString (overrideMapToVar (gp.overrides[(size_t) v], v, engine.getDrumEngine ((VoiceId) v)))
-                       != juce::JSON::toString (overrideMapToVar (fresh->globalPatterns[(size_t) i].overrides[(size_t) v], v, fresh->getDrumEngine ((VoiceId) v))))
-                return false;
-        }
-    }
-    return true;
-}
 }
 
 bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
@@ -548,12 +544,12 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
     delay->setProperty ("pattern",  patternToVar (engine.delayPattern, noVoice));
     root->setProperty ("delay", juce::var (delay));
 
-    // drum slots 4..15 are written only when something in them (or in the
-    // sections that refer to them) differs from a new project's
-    const int savedVoices = extraVoicesAreDefault (engine, file) ? numLegacyVoices : numVoices;
+    // every non-drum voice, and every drum slot that is a voice of the project (empty or not)
+    auto written = [&engine] (int v) { return ! isDrumVoice ((VoiceId) v) || engine.isDrumUsed ((VoiceId) v); };
     juce::Array<juce::var> voices;
-    for (int v = 0; v < savedVoices; ++v)
-        voices.add (voiceToVar (engine, (VoiceId) v, file));
+    for (int v = 0; v < numVoices; ++v)
+        if (written (v))
+            voices.add (voiceToVar (engine, (VoiceId) v, file));
     root->setProperty ("voices", voices);
 
     // sections (Global Patterns): the selected slot of every voice plus the
@@ -567,8 +563,10 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
         obj->setProperty ("length", gp.sectionLength.load());
         auto* patterns = new juce::DynamicObject();
         auto* overrides = new juce::DynamicObject();
-        for (int v = 0; v < savedVoices; ++v)
+        for (int v = 0; v < numVoices; ++v)
         {
+            if (! written (v))
+                continue;
             patterns->setProperty (voiceKey (v), gp.patternIndex[(size_t) v]);
             overrides->setProperty (voiceKey (v), overrideMapToVar (gp.overrides[(size_t) v], v, engine.getDrumEngine ((VoiceId) v)));
         }
@@ -628,10 +626,18 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file, juce::String*
     auto* voices = rootVar.getProperty ("voices", juce::var()).getArray();
     for (int v = 0; v < numVoices; ++v)
     {
-        if (v < voices->size())
-            voiceFromVar (engine, (VoiceId) v, (*voices)[v], file);
+        juce::var entry;
+        for (auto& candidate : *voices)
+            if (candidate.getProperty ("id", juce::var()).toString() == voiceKey (v))
+                entry = candidate;
+        if (entry.isObject())
+            voiceFromVar (engine, (VoiceId) v, entry, file);
         else
-            engine.resetDrumVoice ((VoiceId) v);   // slots the file does not mention are new
+        {
+            engine.resetDrumVoice ((VoiceId) v);   // a slot the file does not list is free
+            engine.drumSlot ((VoiceId) v).used.store (false);
+            engine.drumSlot ((VoiceId) v).name = juce::String();
+        }
     }
 
     auto* sections = rootVar.getProperty ("sections", juce::var()).getArray();

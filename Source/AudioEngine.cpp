@@ -219,7 +219,10 @@ AudioEngine::AudioEngine()
     for (int v = 0; v < numVoices; ++v)
         mix[(size_t) v].setShippedDefaults ((VoiceId) v);
     for (int i = 0; i < numDrumSlots; ++i)
+    {
         drumSlots[(size_t) i].engine.store (drumSlots[(size_t) i].sounding = (int) originalDrumEngine (drumSlotVoice (i)));
+        resetDrumMeta (drumSlotVoice (i));
+    }
     loadAllPlayingFromModel();   // single-threaded here: the audio thread starts with the model's patterns
     // P4: every continuous-rate Bass row is a control-grid lane (the six timbre parameters, DRAW curves are read continuously)
     for (int i = 0; i < (int) BassParamID::Count; ++i)
@@ -291,6 +294,7 @@ void AudioEngine::resetToDefaults()
     {
         drumSlots[(size_t) i].resetAllToDefaults();
         drumSlots[(size_t) i].engine.store ((int) originalDrumEngine (drumSlotVoice (i)));
+        resetDrumMeta (drumSlotVoice (i));
     }
     bass.resetToDefaults();
     skank.resetToDefaults();

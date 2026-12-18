@@ -1,5 +1,5 @@
 {
-  "formatVersion": 3,
+  "formatVersion": 4,
   "tempo": 76.0,
   "delay": {
     "timeMs": 350.0,
@@ -234,6 +234,9 @@
         "Asym": 0.479999989271164
       },
       "drumEngine": 0,
+      "used": true,
+      "name": "Kick",
+      "chokeGroup": 0,
       "voiceParams": {
         "SampleLevel": 0.800000011920929,
         "SampleTune": 0.0,
@@ -11277,6 +11280,9 @@
         "Crack": 0.259999990463257
       },
       "drumEngine": 1,
+      "used": true,
+      "name": "Snare",
+      "chokeGroup": 0,
       "voiceParams": {
         "SampleLevel": 0.800000011920929,
         "SampleTune": 0.0,
@@ -14625,6 +14631,9 @@
         "Drive": 0.100000001490116
       },
       "drumEngine": 2,
+      "used": true,
+      "name": "Hi-Hat",
+      "chokeGroup": 0,
       "voiceParams": {
         "SampleLevel": 0.800000011920929,
         "SampleTune": 0.0,
@@ -17939,6 +17948,9 @@
         "Cutoff": 20000.0
       },
       "drumEngine": 3,
+      "used": true,
+      "name": "Perc",
+      "chokeGroup": 0,
       "voiceParams": {
         "SampleLevel": 0.800000011920929,
         "SampleTune": 0.0,
