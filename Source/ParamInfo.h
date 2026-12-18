@@ -38,6 +38,10 @@ constexpr ParamInfo row (const char* name, float lo, float hi)
 {
     return { name, lo, hi, true, ParamRate::trigger, ParamScope::engine };
 }
+constexpr ParamInfo contRow (const char* name, float lo, float hi)
+{
+    return { name, lo, hi, true, ParamRate::continuous, ParamScope::engine };
+}
 constexpr ParamInfo voiceRow (const char* name, float lo, float hi)
 {
     return { name, lo, hi, true, ParamRate::trigger, ParamScope::voice };
@@ -79,6 +83,26 @@ inline constexpr std::array<ParamInfo, (size_t) BassParamID::Count> kBassParams 
     row ("Feedback",             0.0f,   1.0f),
     row ("Glide",                0.0f,   300.0f),
     row ("Drift",                0.0f,   50.0f),
+}};
+
+// Bass V2 table (see BassV2ParamID). Six continuous rows (Weight, Grit, Focus, Fold, Metal, Instability) become control-grid lanes at the cut-over.
+inline constexpr std::array<ParamInfo, (size_t) BassV2ParamID::Count> kBassV2Params {{
+    row ("Tune",            30.0f,  120.0f),
+    detail::contRow ("Weight",      0.0f, 1.0f),
+    detail::contRow ("Grit",        0.0f, 1.0f),
+    detail::contRow ("Focus",       0.0f, 1.0f),
+    detail::contRow ("Fold",        0.0f, 1.0f),
+    detail::contRow ("Metal",       0.0f, 1.0f),
+    row ("MetalRatio",      1.0f,   8.0f),
+    detail::contRow ("Instability", 0.0f, 1.0f),
+    row ("Settle",          -100.0f, 100.0f),   // cents, bipolar; provisional (E4 inconclusive)
+    row ("Speed",           20.0f,  500.0f),    // ms; provisional
+    row ("Length",          50.0f,  4000.0f),
+    row ("Glide",           0.0f,   300.0f),
+    row ("Drift",           0.0f,   50.0f),
+    row ("AccentMetalFold", 0.0f,   1.0f),
+    row ("AccentFocus",     0.0f,   1.0f),
+    row ("AccentDecay",     20.0f,  1000.0f),
 }};
 
 inline constexpr std::array<ParamInfo, (size_t) KickParamID::Count> kKickParams {{

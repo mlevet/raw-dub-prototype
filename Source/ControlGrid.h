@@ -12,7 +12,7 @@ namespace RawDub
 // each lane there at the musical position (fraction of the pattern) and
 // ramps linearly per sample from the previous grid value to the new one.
 constexpr int controlGridSize = 32;
-constexpr int maxContinuousLanes = 8;
+constexpr int maxContinuousLanes = 16;   // D8: the bass voice uses 6
 
 struct ContinuousLane
 {

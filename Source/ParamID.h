@@ -104,6 +104,30 @@ enum class BassParamID
     Count,
 };
 
+// Bass V2 (production plan, Phase B). NOT wired to the engine yet (stage P2): the old BassParamID and BassSynth still drive the Bass voice until the
+// cut-over (P3). Slider-type parameters store a NORMALISED 0..1 value; the voice applies the fixed tapers of BassV2Mapping.h, so a mapping tuned later
+// never changes what a stored value means in the project file.
+enum class BassV2ParamID
+{
+    Tune,
+    Weight,          // continuous
+    Grit,            // continuous
+    Focus,           // continuous
+    Fold,            // continuous
+    Metal,           // continuous (index)
+    MetalRatio,      // per note
+    Instability,     // continuous
+    Settle,          // per note, bipolar, provisional
+    Speed,           // per note, provisional
+    Length,
+    Glide,
+    Drift,           // retained provisionally, default 0 (D11)
+    AccentMetalFold, // D1: amount of the G3-style push on Accent steps
+    AccentFocus,     // D1: amount of the G4-style push
+    AccentDecay,     // D1: decay time of both, ms
+    Count,
+};
+
 enum class KickParamID
 {
     Tune,
@@ -197,6 +221,7 @@ constexpr int voiceParamId (VoiceParamID p) { return voiceParamIdBase + (int) p;
 constexpr bool isVoiceParamId (int id) { return id >= voiceParamIdBase; }
 
 static_assert ((int) DelayParamID::Count <= maxParamsPerInstrument, "DelayParamID exceeds maxParamsPerInstrument - bump the cap in this file");
+static_assert ((int) BassV2ParamID::Count <= maxParamsPerInstrument, "BassV2ParamID exceeds maxParamsPerInstrument - bump the cap in this file");
 static_assert ((int) BassParamID::Count  <= maxParamsPerInstrument, "BassParamID exceeds maxParamsPerInstrument - bump the cap in this file");
 static_assert ((int) KickParamID::Count  <= maxParamsPerInstrument, "KickParamID exceeds maxParamsPerInstrument - bump the cap in this file");
 static_assert ((int) SkankParamID::Count <= maxParamsPerInstrument, "SkankParamID exceeds maxParamsPerInstrument - bump the cap in this file");

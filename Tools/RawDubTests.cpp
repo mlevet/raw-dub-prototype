@@ -15,6 +15,7 @@
 #include "../Source/Sampler.h"
 #include "../Source/LeadSynth.h"
 #include "../Source/ParamInfo.h"
+#include "../Source/BassVoice.h"
 #include "../Source/DubDelay.h"
 #include "../Source/EditController.h"
 
@@ -2177,6 +2178,61 @@ std::vector<float> renderLane (int block, int total, int tempoRamp, juce::AudioB
 }
 }
 
+// Bass V2, stage P2: table, mappings and the (silent) skeleton. Nothing here is wired to the engine yet.
+static void testBassV2Skeleton()
+{
+    std::cout << "\n== Bass V2 skeleton (P2)\n";
+    expect ("kBassV2Params size == Count", (int) kBassV2Params.size() == (int) BassV2ParamID::Count);
+    expect ("Bass V2 has 16 parameters and fits the instrument cap", (int) BassV2ParamID::Count == 16 && (int) BassV2ParamID::Count <= maxParamsPerInstrument);
+    juce::StringArray names; int continuous = 0;
+    for (int i = 0; i < (int) BassV2ParamID::Count; ++i)
+    {
+        const auto& r = kBassV2Params[(size_t) i];
+        const juce::String w = "kBassV2Params row " + juce::String (i) + " (" + r.name + ")";
+        expect (w + " range ordered", r.min < r.max);
+        expect (w + " name unique", ! names.contains (r.name));
+        names.add (r.name);
+        expect (w + " curveCapable and engine scope", r.curveCapable && r.scope == ParamScope::engine);
+        const float d = BassVoice::defaultOf ((BassV2ParamID) i);
+        expect (w + " default inside range", d >= r.min && d <= r.max);
+        if (r.rate == ParamRate::continuous) ++continuous;
+    }
+    expect ("exactly the six timbre parameters are continuous", continuous == 6
+            && kBassV2Params[(size_t) BassV2ParamID::Weight].rate == ParamRate::continuous && kBassV2Params[(size_t) BassV2ParamID::Grit].rate == ParamRate::continuous
+            && kBassV2Params[(size_t) BassV2ParamID::Focus].rate == ParamRate::continuous && kBassV2Params[(size_t) BassV2ParamID::Fold].rate == ParamRate::continuous
+            && kBassV2Params[(size_t) BassV2ParamID::Metal].rate == ParamRate::continuous && kBassV2Params[(size_t) BassV2ParamID::Instability].rate == ParamRate::continuous);
+    expect ("the lane table has room for the bass lanes next to the other voices (D8)", maxContinuousLanes == 16 && continuous <= maxContinuousLanes - 8);
+    expect ("accent amounts default to zero, decay to 150 ms (D1)", BassVoice::defaultOf (BassV2ParamID::AccentMetalFold) == 0.0f
+            && BassVoice::defaultOf (BassV2ParamID::AccentFocus) == 0.0f && BassVoice::defaultOf (BassV2ParamID::AccentDecay) == 150.0f);
+    expect ("Drift defaults to zero (D11)", BassVoice::defaultOf (BassV2ParamID::Drift) == 0.0f);
+    expect ("the old Bass table still has no continuous row", [] { for (const auto& r : kBassParams) if (r.rate == ParamRate::continuous) return false; return true; }());
+
+    using namespace bassv2;
+    auto monotone = [] (const float (&t)[33]) { for (int i = 0; i < 32; ++i) if (t[i + 1] < t[i]) return false; return true; };
+    expect ("fold taper: monotone, 0 at 0, 1 at 1", monotone (kFoldTaper) && kFoldTaper[0] == 0.0f && kFoldTaper[32] == 1.0f);
+    expect ("focus taper: monotone, 0 at 0, 1 at 1", monotone (kFocusTaper) && kFocusTaper[0] == 0.0f && kFocusTaper[32] == 1.0f);
+    expect ("metal taper: monotone, 0 at 0, 3 at 1", monotone (kMetalTaper) && kMetalTaper[0] == 0.0f && kMetalTaper[32] == 3.0f);
+    expect ("instability taper: monotone, 0 at 0, 1 at 1", monotone (kInstabTaper) && kInstabTaper[0] == 0.0f && kInstabTaper[32] == 1.0f);
+    expectNear ("focus v at 0 is the neutral map 0.5", focusV (0.0f), 0.5);
+    expectNear ("focus v at 1 is 5.5", focusV (1.0f), 5.5);
+    expectNear ("taper interpolates linearly between knots", taper (kMetalTaper, 1.5f / 32.0f), 0.5 * (kMetalTaper[1] + kMetalTaper[2]), 1e-6);
+    expectNear ("weight bias at the Babylon default", weightBias (BassVoice::defaultOf (BassV2ParamID::Weight)), 0.07, 1e-3);
+    expectNear ("weight bias endpoints", weightBias (0.0f) + weightBias (1.0f), 1.5);
+    // Grit M5 reference values from the offline prototype (e6_lib.g2k)
+    expectNear ("grit M5 at 0", gritK (0.0f), 0.3, 1e-5);
+    expectNear ("grit M5 at 0.4", gritK (0.4f), 2.19987358, 1e-4);
+    expectNear ("grit M5 at 0.73", gritK (0.73f), 4.62576183, 1e-3);
+    expectNear ("grit M5 at 1", gritK (1.0f), 64.0, 1e-4);
+    expectNear ("fold gain at 0 and 1", foldGain (0.0f) + foldGain (1.0f) * 0.0, 1.5707963, 1e-5);
+    expectNear ("fold mix saturates at w >= 1/8", foldMix (0.2f), 1.0);
+
+    BassVoice v; v.prepare (44100.0);
+    std::vector<float> out (512, 0.25f);
+    v.trigger (0, 1.0f, false); v.renderAdd (out.data(), (int) out.size());
+    bool untouched = true; for (float x : out) untouched = untouched && x == 0.25f;
+    expect ("the skeleton renders nothing (not audible until P3)", untouched);
+}
+
 static void testControlGrid()
 {
     std::cout << "\n== control grid and continuous rate (D5)\n";
@@ -2679,6 +2735,7 @@ int main()
     testProjectFormatV2 (temp.getFile());
     testSectionLength (temp.getFile());
     testControlGrid();
+    testBassV2Skeleton();
     testDrumEngineChange (temp.getFile());
     testHitAtEngineSwitch();
     testBipolarUnset (temp.getFile());
