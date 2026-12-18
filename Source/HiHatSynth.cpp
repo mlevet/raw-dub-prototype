@@ -10,13 +10,26 @@ void HiHatSynth::prepare (double newSampleRate)
     synthBuffer.assign (1024, 0.0);
 }
 
-void HiHatSynth::resetToDefaults()
+void HiHatSynth::resetEngineToDefaults()
 {
     cutoffHz.store (6000.0f);
     resonance.store (0.1f);
     decayMs.store (60.0f);
     drive.store (0.1f);
+}
+
+void HiHatSynth::resetToDefaults()
+{
+    resetEngineToDefaults();
     layers.resetToDefaults();
+}
+
+void HiHatSynth::silence()
+{
+    active = false;
+    declickActive = false;
+    lastOutputSample = 0.0;
+    layers.silence();
 }
 
 std::atomic<float>* HiHatSynth::getParam (HiHatParamID id)
@@ -27,11 +40,6 @@ std::atomic<float>* HiHatSynth::getParam (HiHatParamID id)
         case HiHatParamID::Resonance: return &resonance;
         case HiHatParamID::Decay: return &decayMs;
         case HiHatParamID::Drive: return &drive;
-        case HiHatParamID::SampleLevel: return &layers.sampleLevel;
-        case HiHatParamID::SampleTune:  return &layers.sampleTune;
-        case HiHatParamID::SynthLevel:  return &layers.synthLevel;
-        case HiHatParamID::Bits:        return &layers.bits;
-        case HiHatParamID::Crush:       return &layers.crushHz;
         case HiHatParamID::Count:       break;
     }
     return nullptr;

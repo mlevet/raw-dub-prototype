@@ -169,6 +169,55 @@ public:
         RawDub::applyPreset (synth, preset, [this] (auto& cell, auto value) { setValue (cell, value); });
     }
 
+    // ---- drum engine change (D5) ----
+    // One gesture. Kept: steps, mix strip, every voice-scope value (sends, the
+    // sample layer), voice-scope curves and section overrides. Reset: the new
+    // engine's own knobs and switches go to its defaults, and every engine-scope
+    // curve and section override of this voice (all 16 patterns, all 16
+    // sections) is removed, since those ids meant the old engine's parameters.
+    // The engine index flips last, after the cleared patterns are published.
+    void changeDrumEngine (VoiceId v, DrumEngine to)
+    {
+        if (! isDrumVoice (v) || to == engine.getDrumEngine (v))
+            return;
+        Gesture g (*this, "Drum engine");
+        auto* e = &engine;
+        auto* key = &engine.drumSlot (v).engine;
+        touchCell (key, (double) key->load(), [e, v] (double d) { e->setDrumEngine (v, (DrumEngine) (int) d); });
+
+        // the incoming engine starts from its own defaults
+        const auto defaults = AudioEngine::drumEngineDefaults (to);
+        for (int id = 0; id < (int) defaults.size(); ++id)
+            if (auto* cell = engine.drumEngineParam (v, to, id))
+                setValue (*cell, defaults[(size_t) id]);
+        {
+            DrumVoice fresh;
+            auto& slot = engine.drumSlot (v);
+            if (to == DrumEngine::Snare) { setValue (slot.snare.engine, fresh.snare.engine.load()); setValue (slot.snare.modeSet, fresh.snare.modeSet.load()); }
+            if (to == DrumEngine::Perc)  setValue (slot.perc.modeSet, fresh.perc.modeSet.load());
+        }
+
+        // the old engine's curves and overrides
+        for (int slot = 0; slot < AudioEngine::bankSize; ++slot)
+        {
+            touchSlot (v, slot);
+            auto& pattern = engine.stepsAt (v, slot);
+            for (int id = 0; id < maxParamsPerInstrument; ++id)
+                pattern.removeCurve (id);
+        }
+        for (int section = 0; section < AudioEngine::globalPatternBankSize; ++section)
+        {
+            touchOverrides (section, (int) v);
+            auto& slots = engine.globalPatterns[(size_t) section].overrides[(size_t) v];
+            for (auto& ov : slots.engine)
+                AudioEngine::resetOverrideSlot (ov);
+        }
+        engine.publishPattern (v);
+
+        engine.setDrumEngine (v, to);
+        noteAfter (key, (double) (int) to);
+    }
+
     // ---- DRAW: curves and section overrides (S7c) ----
     // Where a row's curve and override live. inOverride says which of the two
     // is the row's active scope right now (an active section override owns the

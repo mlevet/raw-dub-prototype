@@ -54,6 +54,23 @@ float resolve (const StepPattern& p, HiHatParamID id, float f, const AudioEngine
 float resolve (const StepPattern& p, PercParamID id, float f, const AudioEngine::ParamOverride* ov)   { return resolveParam (p, (int) id, f, info (id).min, info (id).max, ov); }
 float resolve (const StepPattern& p, LeadParamID id, float f, const AudioEngine::ParamOverride* ov)   { return resolveParam (p, (int) id, f, info (id).min, info (id).max, ov); }
 
+// The sample layer and Machine stage are voice scope: the same ids and ranges
+// whichever engine the drum slot runs.
+template <typename Overrides>
+void resolveLayerOverrides (Overrides& o, const StepPattern& pattern, const AudioEngine::GlobalPattern& gp, VoiceId slot, float f)
+{
+    auto layer = [&] (VoiceParamID id)
+    {
+        return resolveParam (pattern, voiceParamId (id), f, info (id).min, info (id).max,
+                             AudioEngine::findOverride (gp.overrides[(size_t) slot], voiceParamId (id)));
+    };
+    o.sampleLevel = layer (VoiceParamID::SampleLevel);
+    o.sampleTune  = layer (VoiceParamID::SampleTune);
+    o.synthLevel  = layer (VoiceParamID::SynthLevel);
+    o.bits        = layer (VoiceParamID::Bits);
+    o.crushHz     = layer (VoiceParamID::Crush);
+}
+
 // Builds the full set of resolved overrides for one trigger, per
 // instrument. Ranges here must match the sliders' ranges in
 // MainComponent.cpp exactly - it's what a curve's normalized 0-1 points
@@ -88,11 +105,11 @@ BassVoicingOverrides resolveBassVoicingOverrides (const StepPattern& pattern, co
     return overrides;
 }
 
-KickVoicingOverrides resolveKickVoicingOverrides (const StepPattern& pattern, const AudioEngine::GlobalPattern& gp, float stepFraction)
+KickVoicingOverrides resolveKickVoicingOverrides (const StepPattern& pattern, const AudioEngine::GlobalPattern& gp, float stepFraction, VoiceId slot = VoiceId::Kick)
 {
     using AE = AudioEngine;
     KickVoicingOverrides overrides;
-    auto kick = [&] (KickParamID id) { return resolve (pattern, id, stepFraction, AE::findOverride (gp.overrides[(size_t) VoiceId::Kick], (int) id)); };
+    auto kick = [&] (KickParamID id) { return resolve (pattern, id, stepFraction, AE::findOverride (gp.overrides[(size_t) slot], (int) id)); };
     // Tune/Decay ranges changed with the layered kick (was 30-150 / 50-800)
     // - ProjectIO's legacy-kick migration rescales old curves to these.
     overrides.tuneHz         = kick (KickParamID::Tune);
@@ -109,11 +126,7 @@ KickVoicingOverrides resolveKickVoicingOverrides (const StepPattern& pattern, co
     overrides.knockDecayMs   = kick (KickParamID::KnockDecay);
     overrides.clickLevel     = kick (KickParamID::Click);
     overrides.asym           = kick (KickParamID::Asym);
-    overrides.sampleLevel    = kick (KickParamID::SampleLevel);
-    overrides.sampleTune     = kick (KickParamID::SampleTune);
-    overrides.synthLevel     = kick (KickParamID::SynthLevel);
-    overrides.bits           = kick (KickParamID::Bits);
-    overrides.crushHz        = kick (KickParamID::Crush);
+    resolveLayerOverrides (overrides, pattern, gp, slot, stepFraction);
     return overrides;
 }
 
@@ -130,39 +143,31 @@ SkankVoicingOverrides resolveSkankVoicingOverrides (const StepPattern& pattern, 
     return overrides;
 }
 
-SnareVoicingOverrides resolveSnareVoicingOverrides (const StepPattern& pattern, const AudioEngine::GlobalPattern& gp, float stepFraction)
+SnareVoicingOverrides resolveSnareVoicingOverrides (const StepPattern& pattern, const AudioEngine::GlobalPattern& gp, float stepFraction, VoiceId slot = VoiceId::Snare)
 {
     using AE = AudioEngine;
     SnareVoicingOverrides overrides;
-    overrides.tuneHz    = resolve (pattern, SnareParamID::Tune,      stepFraction,  AE::findOverride (gp.overrides[(size_t) VoiceId::Snare], (int) SnareParamID::Tune));
-    overrides.noiseMix  = resolve (pattern, SnareParamID::NoiseMix,  stepFraction,    AE::findOverride (gp.overrides[(size_t) VoiceId::Snare], (int) SnareParamID::NoiseMix));
-    overrides.cutoffHz  = resolve (pattern, SnareParamID::Cutoff,    stepFraction, AE::findOverride (gp.overrides[(size_t) VoiceId::Snare], (int) SnareParamID::Cutoff));
-    overrides.resonance = resolve (pattern, SnareParamID::Resonance, stepFraction,   AE::findOverride (gp.overrides[(size_t) VoiceId::Snare], (int) SnareParamID::Resonance));
-    overrides.decayMs   = resolve (pattern, SnareParamID::Decay,     stepFraction,  AE::findOverride (gp.overrides[(size_t) VoiceId::Snare], (int) SnareParamID::Decay));
-    overrides.drive     = resolve (pattern, SnareParamID::Drive,     stepFraction,    AE::findOverride (gp.overrides[(size_t) VoiceId::Snare], (int) SnareParamID::Drive));
-    overrides.ringMs    = resolve (pattern, SnareParamID::Ring,      stepFraction, AE::findOverride (gp.overrides[(size_t) VoiceId::Snare], (int) SnareParamID::Ring));
-    overrides.crack     = resolve (pattern, SnareParamID::Crack,     stepFraction,    AE::findOverride (gp.overrides[(size_t) VoiceId::Snare], (int) SnareParamID::Crack));
-    overrides.sampleLevel = resolve (pattern, SnareParamID::SampleLevel, stepFraction,     AE::findOverride (gp.overrides[(size_t) VoiceId::Snare], (int) SnareParamID::SampleLevel));
-    overrides.sampleTune  = resolve (pattern, SnareParamID::SampleTune,  stepFraction,    AE::findOverride (gp.overrides[(size_t) VoiceId::Snare], (int) SnareParamID::SampleTune));
-    overrides.synthLevel  = resolve (pattern, SnareParamID::SynthLevel,  stepFraction,     AE::findOverride (gp.overrides[(size_t) VoiceId::Snare], (int) SnareParamID::SynthLevel));
-    overrides.bits        = resolve (pattern, SnareParamID::Bits,        stepFraction,    AE::findOverride (gp.overrides[(size_t) VoiceId::Snare], (int) SnareParamID::Bits));
-    overrides.crushHz     = resolve (pattern, SnareParamID::Crush,       stepFraction, AE::findOverride (gp.overrides[(size_t) VoiceId::Snare], (int) SnareParamID::Crush));
+    overrides.tuneHz    = resolve (pattern, SnareParamID::Tune,      stepFraction,  AE::findOverride (gp.overrides[(size_t) slot], (int) SnareParamID::Tune));
+    overrides.noiseMix  = resolve (pattern, SnareParamID::NoiseMix,  stepFraction,    AE::findOverride (gp.overrides[(size_t) slot], (int) SnareParamID::NoiseMix));
+    overrides.cutoffHz  = resolve (pattern, SnareParamID::Cutoff,    stepFraction, AE::findOverride (gp.overrides[(size_t) slot], (int) SnareParamID::Cutoff));
+    overrides.resonance = resolve (pattern, SnareParamID::Resonance, stepFraction,   AE::findOverride (gp.overrides[(size_t) slot], (int) SnareParamID::Resonance));
+    overrides.decayMs   = resolve (pattern, SnareParamID::Decay,     stepFraction,  AE::findOverride (gp.overrides[(size_t) slot], (int) SnareParamID::Decay));
+    overrides.drive     = resolve (pattern, SnareParamID::Drive,     stepFraction,    AE::findOverride (gp.overrides[(size_t) slot], (int) SnareParamID::Drive));
+    overrides.ringMs    = resolve (pattern, SnareParamID::Ring,      stepFraction, AE::findOverride (gp.overrides[(size_t) slot], (int) SnareParamID::Ring));
+    overrides.crack     = resolve (pattern, SnareParamID::Crack,     stepFraction,    AE::findOverride (gp.overrides[(size_t) slot], (int) SnareParamID::Crack));
+    resolveLayerOverrides (overrides, pattern, gp, slot, stepFraction);
     return overrides;
 }
 
-HiHatVoicingOverrides resolveHiHatVoicingOverrides (const StepPattern& pattern, const AudioEngine::GlobalPattern& gp, float stepFraction)
+HiHatVoicingOverrides resolveHiHatVoicingOverrides (const StepPattern& pattern, const AudioEngine::GlobalPattern& gp, float stepFraction, VoiceId slot = VoiceId::HiHat)
 {
     using AE = AudioEngine;
     HiHatVoicingOverrides overrides;
-    overrides.cutoffHz  = resolve (pattern, HiHatParamID::Cutoff,    stepFraction, AE::findOverride (gp.overrides[(size_t) VoiceId::HiHat], (int) HiHatParamID::Cutoff));
-    overrides.resonance = resolve (pattern, HiHatParamID::Resonance, stepFraction,    AE::findOverride (gp.overrides[(size_t) VoiceId::HiHat], (int) HiHatParamID::Resonance));
-    overrides.decayMs   = resolve (pattern, HiHatParamID::Decay,     stepFraction,   AE::findOverride (gp.overrides[(size_t) VoiceId::HiHat], (int) HiHatParamID::Decay));
-    overrides.drive     = resolve (pattern, HiHatParamID::Drive,     stepFraction,     AE::findOverride (gp.overrides[(size_t) VoiceId::HiHat], (int) HiHatParamID::Drive));
-    overrides.sampleLevel = resolve (pattern, HiHatParamID::SampleLevel, stepFraction,     AE::findOverride (gp.overrides[(size_t) VoiceId::HiHat], (int) HiHatParamID::SampleLevel));
-    overrides.sampleTune  = resolve (pattern, HiHatParamID::SampleTune,  stepFraction,    AE::findOverride (gp.overrides[(size_t) VoiceId::HiHat], (int) HiHatParamID::SampleTune));
-    overrides.synthLevel  = resolve (pattern, HiHatParamID::SynthLevel,  stepFraction,     AE::findOverride (gp.overrides[(size_t) VoiceId::HiHat], (int) HiHatParamID::SynthLevel));
-    overrides.bits        = resolve (pattern, HiHatParamID::Bits,        stepFraction,    AE::findOverride (gp.overrides[(size_t) VoiceId::HiHat], (int) HiHatParamID::Bits));
-    overrides.crushHz     = resolve (pattern, HiHatParamID::Crush,       stepFraction, AE::findOverride (gp.overrides[(size_t) VoiceId::HiHat], (int) HiHatParamID::Crush));
+    overrides.cutoffHz  = resolve (pattern, HiHatParamID::Cutoff,    stepFraction, AE::findOverride (gp.overrides[(size_t) slot], (int) HiHatParamID::Cutoff));
+    overrides.resonance = resolve (pattern, HiHatParamID::Resonance, stepFraction,    AE::findOverride (gp.overrides[(size_t) slot], (int) HiHatParamID::Resonance));
+    overrides.decayMs   = resolve (pattern, HiHatParamID::Decay,     stepFraction,   AE::findOverride (gp.overrides[(size_t) slot], (int) HiHatParamID::Decay));
+    overrides.drive     = resolve (pattern, HiHatParamID::Drive,     stepFraction,     AE::findOverride (gp.overrides[(size_t) slot], (int) HiHatParamID::Drive));
+    resolveLayerOverrides (overrides, pattern, gp, slot, stepFraction);
     return overrides;
 }
 
@@ -189,11 +194,11 @@ LeadVoicingOverrides resolveLeadVoicingOverrides (const StepPattern& pattern, co
     return o;
 }
 
-PercVoicingOverrides resolvePercVoicingOverrides (const StepPattern& pattern, const AudioEngine::GlobalPattern& gp, float stepFraction)
+PercVoicingOverrides resolvePercVoicingOverrides (const StepPattern& pattern, const AudioEngine::GlobalPattern& gp, float stepFraction, VoiceId slot = VoiceId::Perc)
 {
     using AE = AudioEngine;
     PercVoicingOverrides overrides;
-    auto perc = [&] (PercParamID id) { return resolve (pattern, id, stepFraction, AE::findOverride (gp.overrides[(size_t) VoiceId::Perc], (int) id)); };
+    auto perc = [&] (PercParamID id) { return resolve (pattern, id, stepFraction, AE::findOverride (gp.overrides[(size_t) slot], (int) id)); };
     // ranges must match the Perc tab's sliders (MainComponent.cpp)
     overrides.tuneHz      = perc (PercParamID::Tune);
     overrides.ringMs      = perc (PercParamID::Ring);
@@ -202,11 +207,7 @@ PercVoicingOverrides resolvePercVoicingOverrides (const StepPattern& pattern, co
     overrides.decayMs     = perc (PercParamID::Decay);
     overrides.drive       = perc (PercParamID::Drive);
     overrides.cutoffHz    = perc (PercParamID::Cutoff);
-    overrides.sampleLevel = perc (PercParamID::SampleLevel);
-    overrides.sampleTune  = perc (PercParamID::SampleTune);
-    overrides.synthLevel  = perc (PercParamID::SynthLevel);
-    overrides.bits        = perc (PercParamID::Bits);
-    overrides.crushHz     = perc (PercParamID::Crush);
+    resolveLayerOverrides (overrides, pattern, gp, slot, stepFraction);
     return overrides;
 }
 }
@@ -221,18 +222,18 @@ AudioEngine::AudioEngine()
 {
     for (int v = 0; v < numVoices; ++v)
         mix[(size_t) v].setShippedDefaults ((VoiceId) v);
+    for (int i = 0; i < numDrumSlots; ++i)
+        drumSlots[(size_t) i].engine.store (drumSlots[(size_t) i].sounding = (int) originalDrumEngine (drumSlotVoice (i)));
     loadAllPlayingFromModel();   // single-threaded here: the audio thread starts with the model's patterns
 }
 
 void AudioEngine::prepare (double newSampleRate, int blockSizeHint)
 {
     sampleRate = newSampleRate;
-    kick.prepare (sampleRate);
+    for (auto& slot : drumSlots)
+        slot.prepare (sampleRate);
     bass.prepare (sampleRate);
     skank.prepare (sampleRate);
-    snare.prepare (sampleRate);
-    hihat.prepare (sampleRate);
-    perc.prepare (sampleRate);
     lead.prepare (sampleRate);
     delay.prepare (sampleRate);
 
@@ -291,12 +292,13 @@ void AudioEngine::resetToDefaults()
     songSectionRepeatsSoFar.store (0);
     songStepsSinceSectionStart = 0;
 
-    kick.resetToDefaults();
+    for (int i = 0; i < numDrumSlots; ++i)
+    {
+        drumSlots[(size_t) i].resetAllToDefaults();
+        drumSlots[(size_t) i].engine.store ((int) originalDrumEngine (drumSlotVoice (i)));
+    }
     bass.resetToDefaults();
     skank.resetToDefaults();
-    snare.resetToDefaults();
-    hihat.resetToDefaults();
-    perc.resetToDefaults();
     lead.resetToDefaults();
     for (int v = 0; v < numVoices; ++v)
         mix[(size_t) v].setShippedDefaults ((VoiceId) v);
@@ -342,20 +344,10 @@ void AudioEngine::switchToSongSection (int index)
 
 namespace
 {
-const ParamInfo* paramInfoOf (VoiceId v, int id)
+const ParamInfo* paramInfoOf (VoiceId v, int id, DrumEngine drumEngine)
 {
-    auto at = [id] (const auto& table) -> const ParamInfo* { return id >= 0 && id < (int) table.size() ? &table[(size_t) id] : nullptr; };
-    switch (v)
-    {
-        case VoiceId::Kick:  return at (kKickParams);
-        case VoiceId::Bass:  return at (kBassParams);
-        case VoiceId::Skank: return at (kSkankParams);
-        case VoiceId::Snare: return at (kSnareParams);
-        case VoiceId::HiHat: return at (kHiHatParams);
-        case VoiceId::Perc:  return at (kPercParams);
-        case VoiceId::Lead:  return at (kLeadParams);
-    }
-    return nullptr;
+    auto t = engineParamTable ((int) v, drumEngine);
+    return id >= 0 && id < t.count ? &t.rows[id] : nullptr;
 }
 }
 
@@ -363,13 +355,70 @@ std::atomic<float>* AudioEngine::baseParamOf (VoiceId v, int id)
 {
     switch (v)
     {
-        case VoiceId::Kick:  return kick.getParam ((KickParamID) id);
         case VoiceId::Bass:  return bass.getParam ((BassParamID) id);
         case VoiceId::Skank: return skank.getParam ((SkankParamID) id);
-        case VoiceId::Snare: return snare.getParam ((SnareParamID) id);
-        case VoiceId::HiHat: return hihat.getParam ((HiHatParamID) id);
-        case VoiceId::Perc:  return perc.getParam ((PercParamID) id);
         case VoiceId::Lead:  return lead.getParam ((LeadParamID) id);
+        default: break;
+    }
+    return drumEngineParam (v, (DrumEngine) drumSlot (v).engine.load(), id);
+}
+
+std::atomic<float>* AudioEngine::drumEngineParam (VoiceId v, DrumEngine e, int id)
+{
+    if (! isDrumVoice (v))
+        return nullptr;
+    auto& slot = drumSlot (v);
+    switch (e)
+    {
+        case DrumEngine::Kick:  return slot.kick.getParam ((KickParamID) id);
+        case DrumEngine::Snare: return slot.snare.getParam ((SnareParamID) id);
+        case DrumEngine::HiHat: return slot.hihat.getParam ((HiHatParamID) id);
+        case DrumEngine::Perc:  return slot.perc.getParam ((PercParamID) id);
+        case DrumEngine::Count: break;
+    }
+    return nullptr;
+}
+
+std::vector<float> AudioEngine::drumEngineDefaults (DrumEngine e)
+{
+    DrumVoice fresh;
+    std::vector<float> out;
+    const auto table = drumEngineTable (e);
+    for (int id = 0; id < table.count; ++id)
+    {
+        std::atomic<float>* p = nullptr;
+        switch (e)
+        {
+            case DrumEngine::Kick:  p = fresh.kick.getParam ((KickParamID) id); break;
+            case DrumEngine::Snare: p = fresh.snare.getParam ((SnareParamID) id); break;
+            case DrumEngine::HiHat: p = fresh.hihat.getParam ((HiHatParamID) id); break;
+            case DrumEngine::Perc:  p = fresh.perc.getParam ((PercParamID) id); break;
+            case DrumEngine::Count: break;
+        }
+        out.push_back (p != nullptr ? p->load() : 0.0f);
+    }
+    return out;
+}
+
+std::atomic<float>* AudioEngine::voiceParamOf (VoiceId v, VoiceParamID id)
+{
+    switch (id)
+    {
+        case VoiceParamID::Send0: return &mix[(size_t) v].sends[0];
+        case VoiceParamID::Send1: return &mix[(size_t) v].sends[1];
+        default: break;
+    }
+    if (! isDrumVoice (v))
+        return nullptr;
+    auto& l = drumSlot (v).layers;
+    switch (id)
+    {
+        case VoiceParamID::SampleLevel: return &l.sampleLevel;
+        case VoiceParamID::SampleTune:  return &l.sampleTune;
+        case VoiceParamID::SynthLevel:  return &l.synthLevel;
+        case VoiceParamID::Bits:        return &l.bits;
+        case VoiceParamID::Crush:       return &l.crushHz;
+        default: break;
     }
     return nullptr;
 }
@@ -377,7 +426,7 @@ std::atomic<float>* AudioEngine::baseParamOf (VoiceId v, int id)
 bool AudioEngine::addContinuousParam (VoiceId v, int paramId)
 {
     const int n = laneCount.load();
-    if (n >= maxContinuousLanes || paramInfoOf (v, paramId) == nullptr || baseParamOf (v, paramId) == nullptr)
+    if (n >= maxContinuousLanes || paramInfoOf (v, paramId, getDrumEngine (v)) == nullptr || baseParamOf (v, paramId) == nullptr)
         return false;
     lanes[(size_t) n] = ContinuousLane {};
     lanes[(size_t) n].voice = v;
@@ -399,13 +448,58 @@ void AudioEngine::evaluateLanes (double spStep)
         const auto& pattern = playingStepsOf (lane.voice);
         const int len = juce::jmax (1, pattern.getActiveLength());
         const float position = (float) (((double) (globalStep % len) + intoStep) / (double) len);
-        const auto* range = paramInfoOf (lane.voice, lane.paramId);
+        const auto* range = paramInfoOf (lane.voice, lane.paramId, getDrumEngine (lane.voice));
         float value = resolveParam (pattern, lane.paramId, position, range->min, range->max,
                                     AudioEngine::findOverride (gp.overrides[(size_t) lane.voice], lane.paramId));
         if (value < 0.0f)
             value = baseParamOf (lane.voice, lane.paramId)->load();   // no curve, no override: the knob
         lane.setTarget (value);
     }
+}
+
+// A drum slot plays one of four engines. The curves and section overrides of
+// the slot are the active engine's (they are cleared when the engine changes).
+void AudioEngine::triggerDrum (VoiceId v, float levelGain, int semitoneOffset, float fraction, const GlobalPattern& gp)
+{
+    auto& slot = drumSlot (v);
+    const auto& pattern = playingStepsOf (v);
+    switch ((DrumEngine) slot.engine.load())
+    {
+        case DrumEngine::Kick:  slot.kick.trigger (semitoneOffset, levelGain, resolveKickVoicingOverrides (pattern, gp, fraction, v)); break;
+        case DrumEngine::Snare: slot.snare.trigger (levelGain, resolveSnareVoicingOverrides (pattern, gp, fraction, v)); break;
+        case DrumEngine::HiHat: slot.hihat.trigger (levelGain, resolveHiHatVoicingOverrides (pattern, gp, fraction, v)); break;
+        case DrumEngine::Perc:  slot.perc.trigger (levelGain, resolvePercVoicingOverrides (pattern, gp, fraction, v)); break;
+        case DrumEngine::Count: break;
+    }
+}
+
+// Renders the slot's active engine into `out`. When the engine index has
+// changed since the last chunk, every engine is silenced and the cut is covered
+// by a short linear decay of the last output sample, so nothing clicks and the
+// new engine starts clean.
+void AudioEngine::renderDrum (VoiceId v, float* out, int numSamples, double gain)
+{
+    auto& slot = drumSlot (v);
+    const int engineNow = slot.engine.load();
+    if (engineNow != slot.sounding)
+    {
+        slot.silenceAll();
+        slot.fadeFrom = slot.lastOut;
+        slot.fadeLeft = DrumVoice::fadeSamples;
+        slot.sounding = engineNow;
+    }
+    switch ((DrumEngine) engineNow)
+    {
+        case DrumEngine::Kick:  slot.kick.renderAdd (out, numSamples, gain); break;
+        case DrumEngine::Snare: slot.snare.renderAdd (out, numSamples, gain); break;
+        case DrumEngine::HiHat: slot.hihat.renderAdd (out, numSamples, gain); break;
+        case DrumEngine::Perc:  slot.perc.renderAdd (out, numSamples, gain); break;
+        case DrumEngine::Count: break;
+    }
+    for (int i = 0; i < numSamples && slot.fadeLeft > 0; ++i, --slot.fadeLeft)
+        out[i] += (float) (slot.fadeFrom * (double) slot.fadeLeft / (double) DrumVoice::fadeSamples);
+    if (numSamples > 0)
+        slot.lastOut = (double) out[numSamples - 1];
 }
 
 void AudioEngine::advanceStep()
@@ -480,8 +574,8 @@ void AudioEngine::advanceStep()
     if (playingSteps<VoiceId::Kick>().isOn (kickStep))
     {
         float kickFraction = kickLen > 1 ? (float) kickStep / (float) (kickLen - 1) : 0.0f;
-        auto kickOverrides = resolveKickVoicingOverrides (playingSteps<VoiceId::Kick>(), gp, kickFraction);
-        kick.trigger (playingSteps<VoiceId::Kick>().getSemitoneOffset (kickStep), stepLevelGain (playingSteps<VoiceId::Kick>().getLevel (kickStep)), kickOverrides);
+        triggerDrum (VoiceId::Kick, stepLevelGain (playingSteps<VoiceId::Kick>().getLevel (kickStep)),
+                     playingSteps<VoiceId::Kick>().getSemitoneOffset (kickStep), kickFraction, gp);
     }
 
     int snareLen = playingSteps<VoiceId::Snare>().getActiveLength();
@@ -489,8 +583,8 @@ void AudioEngine::advanceStep()
     if (playingSteps<VoiceId::Snare>().isOn (snareStep))
     {
         float snareFraction = snareLen > 1 ? (float) snareStep / (float) (snareLen - 1) : 0.0f;
-        auto snareOverrides = resolveSnareVoicingOverrides (playingSteps<VoiceId::Snare>(), gp, snareFraction);
-        snare.trigger (stepLevelGain (playingSteps<VoiceId::Snare>().getLevel (snareStep)), snareOverrides);
+        triggerDrum (VoiceId::Snare, stepLevelGain (playingSteps<VoiceId::Snare>().getLevel (snareStep)),
+                     playingSteps<VoiceId::Snare>().getSemitoneOffset (snareStep), snareFraction, gp);
     }
 
     int hihatLen = playingSteps<VoiceId::HiHat>().getActiveLength();
@@ -498,8 +592,8 @@ void AudioEngine::advanceStep()
     if (playingSteps<VoiceId::HiHat>().isOn (hihatStep))
     {
         float hihatFraction = hihatLen > 1 ? (float) hihatStep / (float) (hihatLen - 1) : 0.0f;
-        auto hihatOverrides = resolveHiHatVoicingOverrides (playingSteps<VoiceId::HiHat>(), gp, hihatFraction);
-        hihat.trigger (stepLevelGain (playingSteps<VoiceId::HiHat>().getLevel (hihatStep)), hihatOverrides);
+        triggerDrum (VoiceId::HiHat, stepLevelGain (playingSteps<VoiceId::HiHat>().getLevel (hihatStep)),
+                     playingSteps<VoiceId::HiHat>().getSemitoneOffset (hihatStep), hihatFraction, gp);
     }
 
     int percLen = playingSteps<VoiceId::Perc>().getActiveLength();
@@ -507,7 +601,8 @@ void AudioEngine::advanceStep()
     if (playingSteps<VoiceId::Perc>().isOn (percStep))
     {
         float percFraction = percLen > 1 ? (float) percStep / (float) (percLen - 1) : 0.0f;
-        perc.trigger (stepLevelGain (playingSteps<VoiceId::Perc>().getLevel (percStep)), resolvePercVoicingOverrides (playingSteps<VoiceId::Perc>(), gp, percFraction));
+        triggerDrum (VoiceId::Perc, stepLevelGain (playingSteps<VoiceId::Perc>().getLevel (percStep)),
+                     playingSteps<VoiceId::Perc>().getSemitoneOffset (percStep), percFraction, gp);
     }
 
     int leadLen = playingSteps<VoiceId::Lead>().getActiveLength();
@@ -650,12 +745,12 @@ void AudioEngine::renderInstrumentsAndDelay (float* outL, float* outR, int numSa
     // each instrument renders into its OWN buffer first, rather than
     // straight into the shared mix, so the send weighting below
     // never leaks into the dry mix itself
-    kick.renderAdd (kickScratch.data(), numSamples, mix[(size_t) VoiceId::Kick].gain());
+    renderDrum (VoiceId::Kick, kickScratch.data(), numSamples, mix[(size_t) VoiceId::Kick].gain());
     bass.renderAdd (bassScratch.data(), numSamples, mix[(size_t) VoiceId::Bass].gain());
     skank.renderAdd (skankScratch.data(), numSamples, mix[(size_t) VoiceId::Skank].gain());
-    snare.renderAdd (snareScratch.data(), numSamples, mix[(size_t) VoiceId::Snare].gain());
-    hihat.renderAdd (hihatScratch.data(), numSamples, mix[(size_t) VoiceId::HiHat].gain());
-    perc.renderAdd (percScratch.data(), numSamples, mix[(size_t) VoiceId::Perc].gain());
+    renderDrum (VoiceId::Snare, snareScratch.data(), numSamples, mix[(size_t) VoiceId::Snare].gain());
+    renderDrum (VoiceId::HiHat, hihatScratch.data(), numSamples, mix[(size_t) VoiceId::HiHat].gain());
+    renderDrum (VoiceId::Perc, percScratch.data(), numSamples, mix[(size_t) VoiceId::Perc].gain());
     lead.renderAdd (leadScratch.data(), numSamples, mix[(size_t) VoiceId::Lead].gain());
 
     // sends to return 0 (the delay) - "which instruments feed the delay,"
@@ -728,7 +823,7 @@ void AudioEngine::applyLiveEvent (const LiveEvent& e)
     switch (e.voice)
     {
         case VoiceId::Kick:
-            kick.trigger (0, stepLevelGain (StepLevel::Normal), resolveKickVoicingOverrides (playingSteps<VoiceId::Kick>(), manualGp, 0.0f));
+            triggerDrum (VoiceId::Kick, stepLevelGain (StepLevel::Normal), 0, 0.0f, manualGp);
             break;
         case VoiceId::Bass:
             bass.trigger (0, stepLevelGain (StepLevel::Normal), resolveBassVoicingOverrides (playingSteps<VoiceId::Bass>(), manualGp, 0.0f));
@@ -742,13 +837,13 @@ void AudioEngine::applyLiveEvent (const LiveEvent& e)
             break;
         }
         case VoiceId::Snare:
-            snare.trigger (stepLevelGain (StepLevel::Normal), resolveSnareVoicingOverrides (playingSteps<VoiceId::Snare>(), manualGp, 0.0f));
+            triggerDrum (VoiceId::Snare, stepLevelGain (StepLevel::Normal), 0, 0.0f, manualGp);
             break;
         case VoiceId::HiHat:
-            hihat.trigger (stepLevelGain (StepLevel::Normal), resolveHiHatVoicingOverrides (playingSteps<VoiceId::HiHat>(), manualGp, 0.0f));
+            triggerDrum (VoiceId::HiHat, stepLevelGain (StepLevel::Normal), 0, 0.0f, manualGp);
             break;
         case VoiceId::Perc:
-            perc.trigger (stepLevelGain (StepLevel::Normal), resolvePercVoicingOverrides (playingSteps<VoiceId::Perc>(), manualGp, 0.0f));
+            triggerDrum (VoiceId::Perc, stepLevelGain (StepLevel::Normal), 0, 0.0f, manualGp);
             break;
         case VoiceId::Lead:
             lead.trigger (0, stepLevelGain (StepLevel::Normal), resolveLeadVoicingOverrides (playingSteps<VoiceId::Lead>(), manualGp, 0.0f));

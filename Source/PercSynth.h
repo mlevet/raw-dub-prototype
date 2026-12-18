@@ -38,10 +38,16 @@ struct PercVoicingOverrides
 class PercSynth
 {
 public:
+    // The sample layer and Machine stage belong to the drum voice slot (voice scope, D5),
+    // not to the engine: a slot hands the same DrumLayers to all four of its engines.
+    PercSynth() : layers (ownedLayers) {}
+    explicit PercSynth (DrumLayers& shared) : layers (shared) {}
     void prepare (double sampleRate);
     void trigger (float levelGain = 1.0f, const PercVoicingOverrides& overrides = {});
     void renderAdd (float* out, int numSamples, double vol = (double) defaultMixLevel (VoiceId::Perc));
     void resetToDefaults();
+    void resetEngineToDefaults();   // everything but the voice-scope layers
+    void silence();                 // audio thread: stop at once (engine change)
     std::atomic<float>* getParam (PercParamID id);
 
     std::atomic<float> tuneHz   { 1050.0f };
@@ -54,7 +60,8 @@ public:
     std::atomic<int> modeSet { 3 };           // Block
     // Fader level, mute and the sends live in AudioEngine's MixStrip (MixStrip.h);
     // renderAdd takes the gain.
-    DrumLayers layers;
+    DrumLayers ownedLayers;   // used when constructed alone (tools, tests)
+    DrumLayers& layers;
 
 private:
     void renderSynth (double* out, int numSamples);

@@ -26,7 +26,7 @@ void KickSynth::prepare (double newSampleRate)
     dcR = 1.0 - (2.0 * juce::MathConstants<double>::pi * 5.0 / sampleRate);
 }
 
-void KickSynth::resetToDefaults()
+void KickSynth::resetEngineToDefaults()
 {
     tuneHz.store (40.0f);
     punchMs.store (43.5f);
@@ -42,7 +42,20 @@ void KickSynth::resetToDefaults()
     knockDecayMs.store (25.0f);
     clickLevel.store (0.07f);
     asym.store (0.12f);
+}
+
+void KickSynth::resetToDefaults()
+{
+    resetEngineToDefaults();
     layers.resetToDefaults();
+}
+
+void KickSynth::silence()
+{
+    active = false;
+    declickActive = false;
+    lastOutputSample = 0.0;
+    layers.silence();
 }
 
 std::atomic<float>* KickSynth::getParam (KickParamID id)
@@ -63,11 +76,6 @@ std::atomic<float>* KickSynth::getParam (KickParamID id)
         case KickParamID::KnockDecay: return &knockDecayMs;
         case KickParamID::Click:      return &clickLevel;
         case KickParamID::Asym:       return &asym;
-        case KickParamID::SampleLevel: return &layers.sampleLevel;
-        case KickParamID::SampleTune:  return &layers.sampleTune;
-        case KickParamID::SynthLevel:  return &layers.synthLevel;
-        case KickParamID::Bits:        return &layers.bits;
-        case KickParamID::Crush:       return &layers.crushHz;
         case KickParamID::Count:      break;
     }
     return nullptr;

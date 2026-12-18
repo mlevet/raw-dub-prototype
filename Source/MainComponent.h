@@ -403,6 +403,12 @@ private:
     std::array<juce::Label, 5> kickSectionLabels; // Body / Sweep / Knock / Click / Character
     // Factory presets (RawDub::kickPresets) - one button each, applied to
     // the base knobs only, see InstrumentPreset.h.
+    // D2: each drum tab is a drum voice slot; this picks the engine the slot runs
+    // (EditController::changeDrumEngine). The sliders below keep editing the
+    // slot's original engine, so with another engine selected they are inert.
+    std::array<juce::ComboBox, 4> drumEngineBoxes;
+    void setupDrumEngineBoxes();
+    void refreshDrumEngineBoxes();
     juce::Label kickPresetLabel { {}, "Preset" };
     std::vector<std::unique_ptr<juce::TextButton>> kickPresetButtons;
     std::array<ParamRow, 1> kickPlainRows; // Volume

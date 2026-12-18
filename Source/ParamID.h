@@ -117,12 +117,6 @@ enum class KickParamID
     KnockDecay,
     Click,
     Asym,
-    // Sample layer + Machine stage (SOUND_PLAN.txt Phase 3) - appended.
-    SampleLevel,
-    SampleTune,
-    SynthLevel,
-    Bits,
-    Crush,
     Count,
 };
 
@@ -147,12 +141,6 @@ enum class SnareParamID
     Resonance,
     Decay,
     Drive,
-    // Sample layer + Machine stage (SOUND_PLAN.txt Phase 3) - appended.
-    SampleLevel,
-    SampleTune,
-    SynthLevel,
-    Bits,
-    Crush,
     // Modal engine (SOUND_PLAN.txt Phase 6) - appended.
     Ring,
     Crack,
@@ -165,12 +153,6 @@ enum class HiHatParamID
     Resonance,
     Decay,
     Drive,
-    // Sample layer + Machine stage (SOUND_PLAN.txt Phase 3) - appended.
-    SampleLevel,
-    SampleTune,
-    SynthLevel,
-    Bits,
-    Crush,
     Count,
 };
 
@@ -185,6 +167,14 @@ enum class VoiceParamID
 {
     Send0,
     Send1,
+    // The drum voices' sample layer and Machine stage (DrumLayers, Sampler.h):
+    // shared by all of a drum slot's engines, so they are voice scope. Unused
+    // by the pitched voices.
+    SampleLevel,
+    SampleTune,
+    SynthLevel,
+    Bits,
+    Crush,
     Count,
 };
 constexpr int numVoiceParams = (int) VoiceParamID::Count;
@@ -210,11 +200,6 @@ enum class PercParamID
     Decay,
     Drive,
     Cutoff,
-    SampleLevel,
-    SampleTune,
-    SynthLevel,
-    Bits,
-    Crush,
     Count,
 };
 

@@ -63,6 +63,10 @@ struct KickVoicingOverrides
 class KickSynth
 {
 public:
+    // The sample layer and Machine stage belong to the drum voice slot (voice scope, D5),
+    // not to the engine: a slot hands the same DrumLayers to all four of its engines.
+    KickSynth() : layers (ownedLayers) {}
+    explicit KickSynth (DrumLayers& shared) : layers (shared) {}
     void prepare (double sampleRate);
     // semitoneOffset exists for symmetry with BassSynth's trigger() and is
     // applied to the pitch envelope, but nothing in the UI drives it yet
@@ -71,6 +75,8 @@ public:
     void trigger (int semitoneOffset = 0, float levelGain = 1.0f, const KickVoicingOverrides& overrides = {});
     void renderAdd (float* out, int numSamples, double vol = (double) defaultMixLevel (VoiceId::Kick));
     void resetToDefaults(); // for "New Project" - restores every param to its shipped default
+    void resetEngineToDefaults();   // everything but the voice-scope layers
+    void silence();                 // audio thread: stop at once (engine change)
 
     // The base knob for one continuous param, by id - what presets and
     // RawDubRender use so neither needs its own param-name table. nullptr
@@ -104,7 +110,8 @@ public:
     // blended with the synthesis, and the PCM drum-machine character
     // over both. Its knobs are layers.sampleLevel / sampleTune /
     // synthLevel / bits / crushHz (see getParam).
-    DrumLayers layers;       // 0 = odd harmonics only (old Drive), 1 = strongly even/tape-like
+    DrumLayers ownedLayers;   // used when constructed alone (tools, tests)
+    DrumLayers& layers;       // 0 = odd harmonics only (old Drive), 1 = strongly even/tape-like
     // Fader level, mute and the sends live in AudioEngine's MixStrip (MixStrip.h);
     // renderAdd takes the gain.
 

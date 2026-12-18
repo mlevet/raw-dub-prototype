@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "DrumVoice.h"
 #include "KickSynth.h"
 #include "BassSynth.h"
 #include "SkankSynth.h"
@@ -98,13 +99,17 @@ public:
     // are read live every block.
     std::array<MixStrip, numVoices> mix;
 
-    KickSynth kick;
+    // The four drum voices are slots (D2): each holds all four drum engines.
+    // kick / snare / hihat / perc are the engine of the same name inside the
+    // slot of the same name, i.e. what each slot runs when a project starts.
+    std::array<DrumVoice, numDrumSlots> drumSlots;
+    KickSynth& kick = drumSlots[0].kick;
+    SnareSynth& snare = drumSlots[1].snare;
+    HiHatSynth& hihat = drumSlots[2].hihat;
+    // tuned percussion voice (Resonator.h) - SOUND_PLAN.txt Phase 6
+    PercSynth& perc = drumSlots[3].perc;
     BassSynth bass;
     SkankSynth skank;
-    SnareSynth snare;
-    HiHatSynth hihat;
-    // tuned percussion voice (Resonator.h) - SOUND_PLAN.txt Phase 6
-    PercSynth perc;
     // melody voice (leads / horns) - SOUND_PLAN.txt Phase 7
     LeadSynth lead;
     // Send effect, not a per-instrument voice - see DubDelay.h. Applies
@@ -209,8 +214,25 @@ public:
     // false when the lane table is full or the id is not a parameter of the
     // voice. With no lane, rendering is exactly what it was before the grid.
     bool addContinuousParam (VoiceId v, int paramId);
-    // the knob (base value) of an engine-scope parameter, or nullptr
+    // the knob (base value) of an engine-scope parameter (of a drum slot's
+    // ACTIVE engine), or nullptr
     std::atomic<float>* baseParamOf (VoiceId v, int paramId);
+    // the knob of one engine of a drum slot, active or not
+    std::atomic<float>* drumEngineParam (VoiceId v, DrumEngine e, int paramId);
+    // what the engine's knobs are on a fresh start, by table id (a message-thread
+    // call: it builds a throwaway synth)
+    static std::vector<float> drumEngineDefaults (DrumEngine e);
+    // a voice-scope parameter's value cell (the sends, the drum sample layer), or nullptr
+    std::atomic<float>* voiceParamOf (VoiceId v, VoiceParamID id);
+
+    DrumVoice& drumSlot (VoiceId v) { return drumSlots[(size_t) drumSlotIndex (v)]; }
+    const DrumVoice& drumSlot (VoiceId v) const { return drumSlots[(size_t) drumSlotIndex (v)]; }
+    DrumEngine getDrumEngine (VoiceId v) const
+    {
+        return isDrumVoice (v) ? (DrumEngine) drumSlot (v).engine.load() : DrumEngine::Kick;
+    }
+    // Raw switch: nothing is reset here. Use EditController::changeDrumEngine.
+    void setDrumEngine (VoiceId v, DrumEngine e) { drumSlot (v).engine.store ((int) e); }
     void clearContinuousParams() { laneCount.store (0); }
     int getContinuousLaneCount() const { return laneCount.load(); }
     // The current chunk's per-sample values of a lane (at most controlGridSize
@@ -887,6 +909,9 @@ private:
     LaneObserver laneObserver = nullptr;
     void* laneObserverContext = nullptr;
     void evaluateLanes (double samplesPerStepNow);
+    // drum slots: trigger / render whichever engine the slot runs
+    void triggerDrum (VoiceId v, float levelGain, int semitoneOffset, float fraction, const GlobalPattern& gp);
+    void renderDrum (VoiceId v, float* out, int numSamples, double gain);
     int globalStep = 0;
     std::atomic<int> globalStepAtomic { 0 };
     StepObserver stepObserver = nullptr;

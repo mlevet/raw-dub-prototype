@@ -39,10 +39,16 @@ struct SnareVoicingOverrides
 class SnareSynth
 {
 public:
+    // The sample layer and Machine stage belong to the drum voice slot (voice scope, D5),
+    // not to the engine: a slot hands the same DrumLayers to all four of its engines.
+    SnareSynth() : layers (ownedLayers) {}
+    explicit SnareSynth (DrumLayers& shared) : layers (shared) {}
     void prepare (double sampleRate);
     void trigger (float levelGain = 1.0f, const SnareVoicingOverrides& overrides = {});
     void renderAdd (float* out, int numSamples, double vol = (double) defaultMixLevel (VoiceId::Snare));
     void resetToDefaults(); // for "New Project" - restores every param to its shipped default
+    void resetEngineToDefaults();   // everything but the voice-scope layers
+    void silence();                 // audio thread: stop at once (engine change)
     // the base knob for one continuous param, by id - see KickSynth::getParam
     std::atomic<float>* getParam (SnareParamID id);
 
@@ -54,7 +60,8 @@ public:
     std::atomic<float> drive     { 0.1f };   // saturation amount, applied after the filter
     // Fader level, mute and the sends live in AudioEngine's MixStrip (MixStrip.h);
     // renderAdd takes the gain.
-    DrumLayers layers;
+    DrumLayers ownedLayers;   // used when constructed alone (tools, tests)
+    DrumLayers& layers;
 
     // Modal engine (Resonator.h, SOUND_PLAN.txt Phase 6): the tonal body
     // becomes a bank of struck modes (Wood = TNT's snare, Ring = Jungle

@@ -570,6 +570,68 @@ void knownStaleModes()
 // audio device would (flag set around it), while a message-thread stand-in
 // pushes live triggers and mutes between blocks. Allocation inside the
 // flagged region must be zero.
+// S12: a drum slot changes engine while playing. The cut is covered, so the
+// output has no jump bigger than clickLimit (full scale 1.0; a 40 Hz kick at
+// full level moves about 0.006 per sample), nothing is non-finite or beyond
+// the stability peak, and the audio thread allocates nothing.
+void contractDrumEngineSwitch()
+{
+    std::cout << "drum engine switch while playing\n";
+    constexpr double sr = 48000.0;
+    constexpr int block = 64;
+    constexpr double clickLimit = 0.05;
+    AudioEngine engine;
+    engine.prepare (sr, block);
+    engine.setTempoBpm (120.0);                        // 6000 samples per step
+    for (int v = 0; v < numVoices; ++v)
+        for (int slot = 0; slot < AudioEngine::bankSize; ++slot)
+            engine.stepsAt ((VoiceId) v, slot).clearAll();
+    for (int step : { 0, 4, 8, 12 })
+    {
+        engine.stepsAt (VoiceId::Kick, 0).setOn (step, true);
+        engine.stepsAt (VoiceId::Snare, 0).setOn (step + 2, true);
+    }
+    engine.publishAllPatterns();
+    engine.play();
+
+    juce::AudioBuffer<float> buffer (2, block);
+    const int blocksPerBar = 24000 / block;            // one bar = 4 steps' worth of kicks (every 4th step)
+    double previous = 0.0, worstJump = 0.0, peak = 0.0;
+    long nonFinite = 0;
+    audioThreadAllocations.store (0);
+    int switches = 0;
+    for (int bar = 0; bar < 40; ++bar)
+        for (int b = 0; b < blocksPerBar; ++b)
+        {
+            if (b == 32)                               // 2048 samples after a hit: ringing
+            {
+                const auto next = (DrumEngine) ((bar + 1) % numDrumEngines);
+                engine.setDrumEngine (VoiceId::Kick, next);
+                ++switches;
+            }
+            buffer.clear();
+            inAudioCallback = true;
+            engine.renderNextBlock (buffer, block);
+            inAudioCallback = false;
+            if (b >= 32 && b <= 34)
+                for (int i = 0; i < block; ++i)
+                {
+                    const double x = buffer.getSample (0, i);
+                    if (! std::isfinite (x)) { ++nonFinite; continue; }
+                    worstJump = std::max (worstJump, std::abs (x - previous));
+                    peak = std::max (peak, std::abs (x));
+                    previous = x;
+                }
+            else if (b > 0)
+                previous = buffer.getSample (0, block - 1);
+        }
+    expect ("engine switches happened", switches == 40, juce::String (switches));
+    expect ("no non-finite sample across the switches", nonFinite == 0, juce::String (nonFinite));
+    expect ("peak across the switches is within the stability limit", peak < 2.0, juce::String (peak, 4));
+    expect ("no jump above the click limit " + juce::String (clickLimit) + " across 40 switches", worstJump <= clickLimit, "worst jump " + juce::String (worstJump, 4));
+    expect ("zero audio-thread allocations across 40 switches", audioThreadAllocations.load() == 0, juce::String (audioThreadAllocations.load()));
+}
+
 void realtimeNoAllocation (const juce::File& dir)
 {
     std::cout << "audio thread performs no heap allocation (demos in " << dir.getFullPathName() << ")\n";
@@ -696,6 +758,7 @@ int main (int argc, char** argv)
         contractModalSamePitch();
         contractSilenceIsRejected();
         contractDelayEcho();
+        contractDrumEngineSwitch();
     }
     if (group == "known-failures" || group == "all")
     {
