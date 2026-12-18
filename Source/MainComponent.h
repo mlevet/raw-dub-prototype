@@ -10,6 +10,7 @@
 #include "ValueBoxSlider.h"
 #include "ProjectIO.h"
 #include "DrumBoard.h"
+#include "PhysicalKeys.h"
 #include "InstrumentPreset.h"
 #include <array>
 #include <vector>
@@ -315,6 +316,16 @@ private:
     void refreshDrumsPage();
     void validateDrumFocus();
     juce::String drumKeyLabel (int slot) const;
+    std::array<juce::String, 16> keyLabels;
+    std::unique_ptr<RawDub::PhysicalKeys::Monitor> keyMonitor;
+    bool handlePadKey (const RawDub::PhysicalKeys::Event&);
+    void hitPad (int slot, bool recordIt);
+    RawDub::StepPattern& focusedPatternOf (RawDub::VoiceId v) { return engine.stepsAt (v, engine.getCurrentPatternIndex (v)); }
+    void releaseDelayThrows();
+    juce::TextButton drumRecordButton { "Rec" };
+    bool drumRecording = false;
+    struct Throw { bool active = false; float original = 0.0f; };
+    std::array<Throw, RawDub::numDrumSlots> delayThrows;
     std::uint64_t drumBoardSignature() const;
     std::uint64_t lastDrumBoardSignature = 0;
 

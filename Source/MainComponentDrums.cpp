@@ -21,13 +21,110 @@ int MainComponent::engineTabOf (DrumEngine e)
 
 juce::String MainComponent::drumKeyLabel (int slot) const
 {
-    // replaced by the physical-key mapping (PhysicalKeys) once it is installed
-    static const char* const qwerty[16] = { "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "A", "S", "D", "F", "G", "H" };
-    return slot >= 0 && slot < 16 ? juce::String (qwerty[slot]) : juce::String();
+    return slot >= 0 && slot < 16 ? keyLabels[(size_t) slot] : juce::String();
+}
+
+// ---- keyboard performance (C3, C5) ----
+// Keys are pads by physical position: key = hit, Shift+key = mute toggle, Alt+key (held) = delay throw, Space =
+// play/stop. Nothing happens while a text box has the keyboard, with a modal dialog up, with another window
+// active, or with Command/Control held (so Cmd-Z and friends are untouched). Auto-repeat is ignored.
+bool MainComponent::handlePadKey (const RawDub::PhysicalKeys::Event& e)
+{
+    if (juce::ModalComponentManager::getInstance()->getNumModalComponents() > 0)
+        return false;
+    auto* top = getTopLevelComponent();
+    if (top == nullptr || juce::TopLevelWindow::getActiveTopLevelWindow() != top)
+        return false;
+    if (dynamic_cast<juce::TextEditor*> (juce::Component::getCurrentlyFocusedComponent()) != nullptr)
+        return false;
+    if (e.commandOrControl)
+        return false;
+
+    if (e.space)
+    {
+        if (e.down && ! e.repeat)
+        {
+            if (engine.isPlaying())
+                engine.stop();
+            else
+                engine.play();
+        }
+        return true;
+    }
+    if (e.slot < 0)
+        return false;
+    const auto v = RawDub::drumSlotVoice (e.slot);
+    auto& throwState = delayThrows[(size_t) e.slot];
+    if (! e.down)
+    {
+        if (throwState.active)                      // the held key is let go: the send goes back
+        {
+            edit.setTransient (engine.mix[(size_t) v].sends[0], throwState.original);
+            throwState.active = false;
+        }
+        return true;
+    }
+    if (e.repeat || ! engine.isDrumUsed (v))
+        return true;
+    if (e.shift)
+    {
+        edit.setMuted (v, ! engine.mix[(size_t) v].mute.load());
+        drumBoard.repaint();
+    }
+    else if (e.alt)
+    {
+        if (! throwState.active)
+        {
+            throwState.active = true;
+            throwState.original = engine.mix[(size_t) v].sends[0].load();
+            edit.setTransient (engine.mix[(size_t) v].sends[0], 1.0f);
+        }
+        hitPad (e.slot, false);
+    }
+    else
+        hitPad (e.slot, true);
+    return true;
+}
+
+// The hit sounds at once; with Rec on and the transport running it is also written to the nearest step of the
+// pattern that is playing (one undo step, through the normal edit path). The nearest step is judged from the
+// transport position as of the last audio block, so it can be off by one block (about 10 ms).
+void MainComponent::hitPad (int slot, bool recordIt)
+{
+    const auto v = RawDub::drumSlotVoice (slot);
+    engine.requestTrigger (v);
+    if (recordIt && drumRecording && engine.isPlaying())
+    {
+        const int length = juce::jmax (1, focusedPatternOf (v).getActiveLength());
+        int step = engine.getCurrentStepOf (v);
+        if (engine.getStepPhase() >= 0.5f)
+            step = (step + 1) % length;
+        edit.setStepOn (v, step, true);
+        drumBoard.repaint();
+    }
+}
+
+void MainComponent::releaseDelayThrows()
+{
+    for (int i = 0; i < RawDub::numDrumSlots; ++i)
+        if (delayThrows[(size_t) i].active)
+        {
+            edit.setTransient (engine.mix[(size_t) RawDub::drumSlotVoice (i)].sends[0], delayThrows[(size_t) i].original);
+            delayThrows[(size_t) i].active = false;
+        }
 }
 
 void MainComponent::setupDrumsPage()
 {
+    for (int i = 0; i < 16; ++i)
+        keyLabels[(size_t) i] = juce::String::fromUTF8 (RawDub::PhysicalKeys::labelForSlot (i).c_str());
+    pageContent.addAndMakeVisible (drumRecordButton);
+    drumRecordButton.onClick = [this]
+    {
+        drumRecording = ! drumRecording;
+        drumRecordButton.setColour (juce::TextButton::buttonColourId, drumRecording ? juce::Colours::red : juce::Colours::white);
+        drumRecordButton.setColour (juce::TextButton::textColourOffId, drumRecording ? juce::Colours::white : juce::Colours::black);
+    };
     pageContent.addAndMakeVisible (drumBoard);
     drumBoard.keyLabel = [this] (int slot) { return drumKeyLabel (slot); };
     drumBoard.onGestureBegin = [this] { grabKeyboardFocus(); edit.beginGesture ("Step edit"); };
@@ -167,6 +264,8 @@ void MainComponent::setupDrumsPage()
     for (auto& b : drumChokeButtons) drumsComponents.push_back (&b);
     for (auto& b : drumBankButtons) drumsComponents.push_back (&b);
 
+    drumsComponents.push_back (&drumRecordButton);
+    keyMonitor = std::make_unique<RawDub::PhysicalKeys::Monitor> ([this] (const RawDub::PhysicalKeys::Event& e) { return handlePadKey (e); });
     hideLegacyDrumChrome();
     validateDrumFocus();
     bindDrumRows();
@@ -336,6 +435,7 @@ void MainComponent::layoutDrumsHead (juce::Rectangle<int>& area, ParamRow& volum
     // the shared view window
     {
         auto pageRow = area.removeFromTop (28);
+        drumRecordButton.setBounds (pageRow.removeFromRight (60));
         const int pages = drumBoard.numPages();
         for (int p = 0; p < maxPages; ++p)
         {

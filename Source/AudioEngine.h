@@ -87,6 +87,8 @@ public:
     int getCurrentPercStep() const { return globalStepAtomic.load() % getPlayingLength (VoiceId::Perc); }
     int getCurrentLeadStep() const { return globalStepAtomic.load() % getPlayingLength (VoiceId::Lead); }
     int getCurrentStepOf (VoiceId v) const { return globalStepAtomic.load() % getPlayingLength (v); }
+    // how far into the current step the transport is, 0..1 (updated once per audio block; for quantising live input)
+    float getStepPhase() const { return stepPhaseAtomic.load(); }
     // Delay isn't triggered like an instrument, but delayPattern still
     // has its own Length and position within it, driven by the same
     // global step counter - see delayPattern's comment.
@@ -928,6 +930,7 @@ private:
     // audio-thread-only transport state (mutated exclusively while
     // processing pendingCommand inside renderNextBlock)
     double samplePositionInStep = 0.0;
+    std::atomic<float> stepPhaseAtomic { 0.0f };
     // transport position in samples since Play, and the sample at which the
     // current step began: the grid and the musical position use integers, so
     // they do not depend on how the buffer is cut

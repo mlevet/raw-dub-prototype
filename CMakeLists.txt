@@ -22,6 +22,8 @@ target_sources(RawDubPrototype PRIVATE
     Source/MainComponentDrums.cpp
     Source/DrumBoard.h
     Source/DrumBoard.cpp
+    Source/PhysicalKeys.h
+    $<$<BOOL:${APPLE}>:Source/PhysicalKeys.mm>
     Source/AudioEngine.h
     Source/AudioEngine.cpp
     Source/KickSynth.h
@@ -65,6 +67,7 @@ target_compile_definitions(RawDubPrototype PUBLIC
 )
 
 target_link_libraries(RawDubPrototype PRIVATE
+    $<$<BOOL:${APPLE}>:-framework\ Carbon>
     juce::juce_audio_utils
     juce::juce_recommended_config_flags
     juce::juce_recommended_lto_flags

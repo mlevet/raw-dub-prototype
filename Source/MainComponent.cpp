@@ -2043,6 +2043,8 @@ void MainComponent::switchInstrumentTab (int tab, bool keepScroll)
 
 MainComponent::~MainComponent()
 {
+    keyMonitor.reset();
+    releaseDelayThrows();
     stopTimer();
     setLookAndFeel (nullptr);
     shutdownAudio();
@@ -2795,6 +2797,8 @@ int MainComponent::layoutSongSection (juce::Rectangle<int> area)
 
 void MainComponent::timerCallback()
 {
+    if (! juce::Process::isForegroundProcess())
+        releaseDelayThrows();                 // never leave a send raised when the app loses the keyboard
     updatePlayButtonText();
 
     // Mute lands in the engine at the next audio block (live-event queue),

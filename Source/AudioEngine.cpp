@@ -1120,6 +1120,10 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
     }
 
     blockClock += numSamples;
+    {
+        const double sp = samplesPerStep();
+        stepPhaseAtomic.store (playing.load() && sp > 0.0 ? (float) juce::jlimit (0.0, 1.0, samplePositionInStep / sp) : 0.0f);
+    }
 
     // master limiter, per channel
     for (int i = 0; i < numSamples; ++i)

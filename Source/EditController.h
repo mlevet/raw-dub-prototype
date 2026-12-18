@@ -229,6 +229,10 @@ public:
         noteAfter (p, (double) value);
     }
 
+    // A performance gesture that is not an edit: the value is set now and the caller restores it, with no undo
+    // step (the momentary delay throw of the DRUMS page).
+    void setTransient (std::atomic<float>& cell, float value) { cell.store (value); }
+
     // Mute goes through the live-event queue like a manual mute always did
     // (it lands at the next block); undo queues the previous state the same way.
     void setMuted (VoiceId v, bool muted)
