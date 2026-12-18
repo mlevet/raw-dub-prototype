@@ -9,6 +9,8 @@
 #include "LeadSynth.h"
 #include "DubDelay.h"
 #include "ParamID.h"
+#include "PatternBank.h"
+#include <tuple>
 #include "StepPattern.h"
 #include "SkankPatternSlot.h"
 #include <atomic>
@@ -110,58 +112,47 @@ public:
     // UI, 0-indexed internally.
     static constexpr int bankSize = 16;
 
-    std::vector<StepPattern> kickBank;
-    std::vector<StepPattern> bassBank;
-    std::vector<SkankPatternSlot> skankBank;
-    std::vector<StepPattern> snareBank;
-    std::vector<StepPattern> hihatBank;
-    std::vector<StepPattern> percBank;
-    std::vector<StepPattern> leadBank;
+    // One bank per voice (slots, selected index, clipboard), indexed by VoiceId.
+    // Order must match the VoiceId enum.
+    using Banks = std::tuple<PatternBank<StepPattern>, PatternBank<StepPattern>, PatternBank<SkankPatternSlot>,
+                             PatternBank<StepPattern>, PatternBank<StepPattern>, PatternBank<StepPattern>, PatternBank<StepPattern>>;
+    Banks banks;
 
-    int getCurrentKickPatternIndex() const { return currentKickIndex.load(); }
-    int getCurrentBassPatternIndex() const { return currentBassIndex.load(); }
-    int getCurrentSkankPatternIndex() const { return currentSkankIndex.load(); }
-    int getCurrentSnarePatternIndex() const { return currentSnareIndex.load(); }
-    int getCurrentHiHatPatternIndex() const { return currentHiHatIndex.load(); }
-    int getCurrentPercPatternIndex() const { return currentPercIndex.load(); }
-    int getCurrentLeadPatternIndex() const { return currentLeadIndex.load(); }
-    void setCurrentKickPatternIndex (int index) { currentKickIndex.store (juce::jlimit (0, bankSize - 1, index)); }
-    void setCurrentBassPatternIndex (int index) { currentBassIndex.store (juce::jlimit (0, bankSize - 1, index)); }
-    void setCurrentSkankPatternIndex (int index) { currentSkankIndex.store (juce::jlimit (0, bankSize - 1, index)); }
-    void setCurrentSnarePatternIndex (int index) { currentSnareIndex.store (juce::jlimit (0, bankSize - 1, index)); }
-    void setCurrentHiHatPatternIndex (int index) { currentHiHatIndex.store (juce::jlimit (0, bankSize - 1, index)); }
-    void setCurrentPercPatternIndex (int index) { currentPercIndex.store (juce::jlimit (0, bankSize - 1, index)); }
-    void setCurrentLeadPatternIndex (int index) { currentLeadIndex.store (juce::jlimit (0, bankSize - 1, index)); }
+    template <VoiceId V> auto& bank() { return std::get<(size_t) V> (banks); }
+    template <VoiceId V> const auto& bank() const { return std::get<(size_t) V> (banks); }
 
-    // Always refers to whichever bank slot is currently selected - the
-    // "live" pattern being edited/played, same mental model as before
-    // pattern banks existed, just now backed by a bank instead of a
-    // single instance. currentXIndex is atomic: selected from the UI
-    // thread, read every step from the audio thread.
-    StepPattern& kickPattern() { return kickBank[(size_t) currentKickIndex.load()]; }
-    const StepPattern& kickPattern() const { return kickBank[(size_t) currentKickIndex.load()]; }
-    StepPattern& bassPattern() { return bassBank[(size_t) currentBassIndex.load()]; }
-    const StepPattern& bassPattern() const { return bassBank[(size_t) currentBassIndex.load()]; }
-    StepPattern& skankPattern() { return skankBank[(size_t) currentSkankIndex.load()].steps; }
-    const StepPattern& skankPattern() const { return skankBank[(size_t) currentSkankIndex.load()].steps; }
-    // SawMix is a fully generic curve-capable param now, like every
-    // other one - its curve lives in skankPattern().curves (keyed by
-    // SkankParamID::SawMix), resolved via the standard resolveParam
-    // (curve > override > base) exactly like Tune/Decay/Drive - see
-    // advanceStep(). No dedicated accessor needed any more; the old
-    // SkankPatternSlot::sawMixCurve field only still exists as a
-    // one-time migration source for pre-existing saves (see
-    // ProjectIO::load).
-    SkankPatternSlot& skankPatternSlot() { return skankBank[(size_t) currentSkankIndex.load()]; }
-    const SkankPatternSlot& skankPatternSlot() const { return skankBank[(size_t) currentSkankIndex.load()]; }
-    StepPattern& snarePattern() { return snareBank[(size_t) currentSnareIndex.load()]; }
-    const StepPattern& snarePattern() const { return snareBank[(size_t) currentSnareIndex.load()]; }
-    StepPattern& hihatPattern() { return hihatBank[(size_t) currentHiHatIndex.load()]; }
-    const StepPattern& hihatPattern() const { return hihatBank[(size_t) currentHiHatIndex.load()]; }
-    StepPattern& percPattern() { return percBank[(size_t) currentPercIndex.load()]; }
-    const StepPattern& percPattern() const { return percBank[(size_t) currentPercIndex.load()]; }
-    StepPattern& leadPattern() { return leadBank[(size_t) currentLeadIndex.load()]; }
-    const StepPattern& leadPattern() const { return leadBank[(size_t) currentLeadIndex.load()]; }
+    int getCurrentKickPatternIndex() const { return bank<VoiceId::Kick>().getCurrentIndex(); }
+    int getCurrentBassPatternIndex() const { return bank<VoiceId::Bass>().getCurrentIndex(); }
+    int getCurrentSkankPatternIndex() const { return bank<VoiceId::Skank>().getCurrentIndex(); }
+    int getCurrentSnarePatternIndex() const { return bank<VoiceId::Snare>().getCurrentIndex(); }
+    int getCurrentHiHatPatternIndex() const { return bank<VoiceId::HiHat>().getCurrentIndex(); }
+    int getCurrentPercPatternIndex() const { return bank<VoiceId::Perc>().getCurrentIndex(); }
+    int getCurrentLeadPatternIndex() const { return bank<VoiceId::Lead>().getCurrentIndex(); }
+    void setCurrentKickPatternIndex (int index) { bank<VoiceId::Kick>().setCurrentIndex (index); }
+    void setCurrentBassPatternIndex (int index) { bank<VoiceId::Bass>().setCurrentIndex (index); }
+    void setCurrentSkankPatternIndex (int index) { bank<VoiceId::Skank>().setCurrentIndex (index); }
+    void setCurrentSnarePatternIndex (int index) { bank<VoiceId::Snare>().setCurrentIndex (index); }
+    void setCurrentHiHatPatternIndex (int index) { bank<VoiceId::HiHat>().setCurrentIndex (index); }
+    void setCurrentPercPatternIndex (int index) { bank<VoiceId::Perc>().setCurrentIndex (index); }
+    void setCurrentLeadPatternIndex (int index) { bank<VoiceId::Lead>().setCurrentIndex (index); }
+
+    // Always the currently selected slot of each bank (the "live" pattern).
+    StepPattern& kickPattern() { return bank<VoiceId::Kick>().current(); }
+    const StepPattern& kickPattern() const { return bank<VoiceId::Kick>().current(); }
+    StepPattern& bassPattern() { return bank<VoiceId::Bass>().current(); }
+    const StepPattern& bassPattern() const { return bank<VoiceId::Bass>().current(); }
+    StepPattern& skankPattern() { return bank<VoiceId::Skank>().current().steps; }
+    const StepPattern& skankPattern() const { return bank<VoiceId::Skank>().current().steps; }
+    SkankPatternSlot& skankPatternSlot() { return bank<VoiceId::Skank>().current(); }
+    const SkankPatternSlot& skankPatternSlot() const { return bank<VoiceId::Skank>().current(); }
+    StepPattern& snarePattern() { return bank<VoiceId::Snare>().current(); }
+    const StepPattern& snarePattern() const { return bank<VoiceId::Snare>().current(); }
+    StepPattern& hihatPattern() { return bank<VoiceId::HiHat>().current(); }
+    const StepPattern& hihatPattern() const { return bank<VoiceId::HiHat>().current(); }
+    StepPattern& percPattern() { return bank<VoiceId::Perc>().current(); }
+    const StepPattern& percPattern() const { return bank<VoiceId::Perc>().current(); }
+    StepPattern& leadPattern() { return bank<VoiceId::Lead>().current(); }
+    const StepPattern& leadPattern() const { return bank<VoiceId::Lead>().current(); }
 
     // Section-level voicing override (see project_raw_dub_song_architecture
     // memory: instrument params are the track's base identity, Global
@@ -315,6 +306,22 @@ public:
         // breakdown section wants Feedback pinned higher."
         OverrideSlots delayOverrides;
 
+        // The pattern index this Global Pattern holds for a voice.
+        int indexFor (VoiceId v) const
+        {
+            switch (v)
+            {
+                case VoiceId::Kick:  return kickIndex;
+                case VoiceId::Bass:  return bassIndex;
+                case VoiceId::Skank: return skankIndex;
+                case VoiceId::Snare: return snareIndex;
+                case VoiceId::HiHat: return hihatIndex;
+                case VoiceId::Perc:  return percIndex;
+                case VoiceId::Lead:  return leadIndex;
+            }
+            return 0;
+        }
+
         void reset()
         {
             used = false;
@@ -430,204 +437,54 @@ public:
 
     // Which Global Patterns (1-indexed slot numbers, used ones only)
     // reference a given instrument pattern index right now.
-    std::vector<int> globalPatternsReferencingKick (int kickIndex) const
+    // Which Global Patterns (1-indexed, used ones only) point at a voice's pattern index.
+    std::vector<int> globalPatternsReferencing (VoiceId v, int index) const
     {
         std::vector<int> result;
         for (int i = 0; i < globalPatternBankSize; ++i)
-            if (globalPatterns[(size_t) i].used && globalPatterns[(size_t) i].kickIndex == kickIndex)
+            if (globalPatterns[(size_t) i].used && globalPatterns[(size_t) i].indexFor (v) == index)
                 result.push_back (i + 1);
         return result;
     }
-    std::vector<int> globalPatternsReferencingBass (int bassIndex) const
-    {
-        std::vector<int> result;
-        for (int i = 0; i < globalPatternBankSize; ++i)
-            if (globalPatterns[(size_t) i].used && globalPatterns[(size_t) i].bassIndex == bassIndex)
-                result.push_back (i + 1);
-        return result;
-    }
-    std::vector<int> globalPatternsReferencingSkank (int skankIndex) const
-    {
-        std::vector<int> result;
-        for (int i = 0; i < globalPatternBankSize; ++i)
-            if (globalPatterns[(size_t) i].used && globalPatterns[(size_t) i].skankIndex == skankIndex)
-                result.push_back (i + 1);
-        return result;
-    }
-    std::vector<int> globalPatternsReferencingSnare (int snareIndex) const
-    {
-        std::vector<int> result;
-        for (int i = 0; i < globalPatternBankSize; ++i)
-            if (globalPatterns[(size_t) i].used && globalPatterns[(size_t) i].snareIndex == snareIndex)
-                result.push_back (i + 1);
-        return result;
-    }
-    std::vector<int> globalPatternsReferencingHiHat (int hihatIndex) const
-    {
-        std::vector<int> result;
-        for (int i = 0; i < globalPatternBankSize; ++i)
-            if (globalPatterns[(size_t) i].used && globalPatterns[(size_t) i].hihatIndex == hihatIndex)
-                result.push_back (i + 1);
-        return result;
-    }
-    std::vector<int> globalPatternsReferencingLead (int leadIndex) const
-    {
-        std::vector<int> result;
-        for (int i = 0; i < globalPatternBankSize; ++i)
-            if (globalPatterns[(size_t) i].used && globalPatterns[(size_t) i].leadIndex == leadIndex)
-                result.push_back (i + 1);
-        return result;
-    }
-    std::vector<int> globalPatternsReferencingPerc (int percIndex) const
-    {
-        std::vector<int> result;
-        for (int i = 0; i < globalPatternBankSize; ++i)
-            if (globalPatterns[(size_t) i].used && globalPatterns[(size_t) i].percIndex == percIndex)
-                result.push_back (i + 1);
-        return result;
-    }
+    std::vector<int> globalPatternsReferencingKick (int index) const { return globalPatternsReferencing (VoiceId::Kick, index); }
+    std::vector<int> globalPatternsReferencingBass (int index) const { return globalPatternsReferencing (VoiceId::Bass, index); }
+    std::vector<int> globalPatternsReferencingSkank (int index) const { return globalPatternsReferencing (VoiceId::Skank, index); }
+    std::vector<int> globalPatternsReferencingSnare (int index) const { return globalPatternsReferencing (VoiceId::Snare, index); }
+    std::vector<int> globalPatternsReferencingHiHat (int index) const { return globalPatternsReferencing (VoiceId::HiHat, index); }
+    std::vector<int> globalPatternsReferencingPerc (int index) const { return globalPatternsReferencing (VoiceId::Perc, index); }
+    std::vector<int> globalPatternsReferencingLead (int index) const { return globalPatternsReferencing (VoiceId::Lead, index); }
 
     // Finds a bank slot with no notes on - safe to treat as an available
     // fork destination, since instrument pattern banks (unlike Global
     // Patterns) have no explicit "used" flag of their own to check instead.
-    int findEmptyKickPatternSlot() const
-    {
-        for (int i = 0; i < bankSize; ++i)
-            if (kickBank[(size_t) i].isEmpty())
-                return i;
-        return -1;
-    }
-    int findEmptyBassPatternSlot() const
-    {
-        for (int i = 0; i < bankSize; ++i)
-            if (bassBank[(size_t) i].isEmpty())
-                return i;
-        return -1;
-    }
-    int findEmptySkankPatternSlot() const
-    {
-        for (int i = 0; i < bankSize; ++i)
-            if (skankBank[(size_t) i].isEmpty())
-                return i;
-        return -1;
-    }
-    int findEmptySnarePatternSlot() const
-    {
-        for (int i = 0; i < bankSize; ++i)
-            if (snareBank[(size_t) i].isEmpty())
-                return i;
-        return -1;
-    }
-    int findEmptyHiHatPatternSlot() const
-    {
-        for (int i = 0; i < bankSize; ++i)
-            if (hihatBank[(size_t) i].isEmpty())
-                return i;
-        return -1;
-    }
-    int findEmptyLeadPatternSlot() const
-    {
-        for (int i = 0; i < bankSize; ++i)
-            if (leadBank[(size_t) i].isEmpty())
-                return i;
-        return -1;
-    }
-    int findEmptyPercPatternSlot() const
-    {
-        for (int i = 0; i < bankSize; ++i)
-            if (percBank[(size_t) i].isEmpty())
-                return i;
-        return -1;
-    }
+    int findEmptyKickPatternSlot() const { return bank<VoiceId::Kick>().findEmptySlot(); }
+    int findEmptyBassPatternSlot() const { return bank<VoiceId::Bass>().findEmptySlot(); }
+    int findEmptySkankPatternSlot() const { return bank<VoiceId::Skank>().findEmptySlot(); }
+    int findEmptySnarePatternSlot() const { return bank<VoiceId::Snare>().findEmptySlot(); }
+    int findEmptyHiHatPatternSlot() const { return bank<VoiceId::HiHat>().findEmptySlot(); }
+    int findEmptyPercPatternSlot() const { return bank<VoiceId::Perc>().findEmptySlot(); }
+    int findEmptyLeadPatternSlot() const { return bank<VoiceId::Lead>().findEmptySlot(); }
 
     // Forks the CURRENT pattern into a free bank slot and rewires only
     // the current Global Pattern to it - other Global Patterns that
     // shared the old slot keep pointing at it, untouched. Returns the
     // new slot index (0-indexed), or -1 if the bank is full.
-    int makeKickPatternUnique()
+    template <VoiceId V>
+    int makeUnique()
     {
-        int currentIdx = getCurrentKickPatternIndex();
-        int freeSlot = findEmptyKickPatternSlot();
+        int freeSlot = bank<V>().forkCurrentIntoFreeSlot();
         if (freeSlot < 0)
             return -1;
-
-        kickBank[(size_t) freeSlot].copyFrom (kickBank[(size_t) currentIdx]);
-        setCurrentKickPatternIndex (freeSlot);
         saveCurrentAsGlobalPattern (getCurrentGlobalPatternSlot());
         return freeSlot;
     }
-    int makeBassPatternUnique()
-    {
-        int currentIdx = getCurrentBassPatternIndex();
-        int freeSlot = findEmptyBassPatternSlot();
-        if (freeSlot < 0)
-            return -1;
-
-        bassBank[(size_t) freeSlot].copyFrom (bassBank[(size_t) currentIdx]);
-        setCurrentBassPatternIndex (freeSlot);
-        saveCurrentAsGlobalPattern (getCurrentGlobalPatternSlot());
-        return freeSlot;
-    }
-    int makeSkankPatternUnique()
-    {
-        int currentIdx = getCurrentSkankPatternIndex();
-        int freeSlot = findEmptySkankPatternSlot();
-        if (freeSlot < 0)
-            return -1;
-
-        skankBank[(size_t) freeSlot].copyFrom (skankBank[(size_t) currentIdx]);
-        setCurrentSkankPatternIndex (freeSlot);
-        saveCurrentAsGlobalPattern (getCurrentGlobalPatternSlot());
-        return freeSlot;
-    }
-    int makeSnarePatternUnique()
-    {
-        int currentIdx = getCurrentSnarePatternIndex();
-        int freeSlot = findEmptySnarePatternSlot();
-        if (freeSlot < 0)
-            return -1;
-
-        snareBank[(size_t) freeSlot].copyFrom (snareBank[(size_t) currentIdx]);
-        setCurrentSnarePatternIndex (freeSlot);
-        saveCurrentAsGlobalPattern (getCurrentGlobalPatternSlot());
-        return freeSlot;
-    }
-    int makeLeadPatternUnique()
-    {
-        int currentIdx = getCurrentLeadPatternIndex();
-        int freeSlot = findEmptyLeadPatternSlot();
-        if (freeSlot < 0)
-            return -1;
-
-        leadBank[(size_t) freeSlot].copyFrom (leadBank[(size_t) currentIdx]);
-        setCurrentLeadPatternIndex (freeSlot);
-        saveCurrentAsGlobalPattern (getCurrentGlobalPatternSlot());
-        return freeSlot;
-    }
-    int makePercPatternUnique()
-    {
-        int currentIdx = getCurrentPercPatternIndex();
-        int freeSlot = findEmptyPercPatternSlot();
-        if (freeSlot < 0)
-            return -1;
-
-        percBank[(size_t) freeSlot].copyFrom (percBank[(size_t) currentIdx]);
-        setCurrentPercPatternIndex (freeSlot);
-        saveCurrentAsGlobalPattern (getCurrentGlobalPatternSlot());
-        return freeSlot;
-    }
-    int makeHiHatPatternUnique()
-    {
-        int currentIdx = getCurrentHiHatPatternIndex();
-        int freeSlot = findEmptyHiHatPatternSlot();
-        if (freeSlot < 0)
-            return -1;
-
-        hihatBank[(size_t) freeSlot].copyFrom (hihatBank[(size_t) currentIdx]);
-        setCurrentHiHatPatternIndex (freeSlot);
-        saveCurrentAsGlobalPattern (getCurrentGlobalPatternSlot());
-        return freeSlot;
-    }
+    int makeKickPatternUnique() { return makeUnique<VoiceId::Kick>(); }
+    int makeBassPatternUnique() { return makeUnique<VoiceId::Bass>(); }
+    int makeSkankPatternUnique() { return makeUnique<VoiceId::Skank>(); }
+    int makeSnarePatternUnique() { return makeUnique<VoiceId::Snare>(); }
+    int makeHiHatPatternUnique() { return makeUnique<VoiceId::HiHat>(); }
+    int makePercPatternUnique() { return makeUnique<VoiceId::Perc>(); }
+    int makeLeadPatternUnique() { return makeUnique<VoiceId::Lead>(); }
 
     // Copy/Paste - a general-purpose way to move one pattern's content
     // into ANY other slot (not just the first empty one, like Make
@@ -642,32 +499,29 @@ public:
     // Paste OVERWRITES the destination slot's content in place - unlike
     // Make Unique, it never changes which slot is selected, so no
     // Global Pattern reference needs rewiring.
-    void copyCurrentKickPattern() { kickClipboard.copyFrom (kickPattern()); kickClipboardHasContent = true; }
-    void copyCurrentBassPattern() { bassClipboard.copyFrom (bassPattern()); bassClipboardHasContent = true; }
-    void copyCurrentSkankPattern() { skankClipboard.copyFrom (skankPatternSlot()); skankClipboardHasContent = true; }
-    void copyCurrentSnarePattern() { snareClipboard.copyFrom (snarePattern()); snareClipboardHasContent = true; }
-    void copyCurrentHiHatPattern() { hihatClipboard.copyFrom (hihatPattern()); hihatClipboardHasContent = true; }
-    void copyCurrentPercPattern() { percClipboard.copyFrom (percPattern()); percClipboardHasContent = true; }
-    void copyCurrentLeadPattern() { leadClipboard.copyFrom (leadPattern()); leadClipboardHasContent = true; }
+    void copyCurrentKickPattern() { bank<VoiceId::Kick>().copyCurrentToClipboard(); }
+    void copyCurrentBassPattern() { bank<VoiceId::Bass>().copyCurrentToClipboard(); }
+    void copyCurrentSkankPattern() { bank<VoiceId::Skank>().copyCurrentToClipboard(); }
+    void copyCurrentSnarePattern() { bank<VoiceId::Snare>().copyCurrentToClipboard(); }
+    void copyCurrentHiHatPattern() { bank<VoiceId::HiHat>().copyCurrentToClipboard(); }
+    void copyCurrentPercPattern() { bank<VoiceId::Perc>().copyCurrentToClipboard(); }
+    void copyCurrentLeadPattern() { bank<VoiceId::Lead>().copyCurrentToClipboard(); }
 
-    bool hasKickClipboard() const { return kickClipboardHasContent; }
-    bool hasBassClipboard() const { return bassClipboardHasContent; }
-    bool hasSkankClipboard() const { return skankClipboardHasContent; }
-    bool hasSnareClipboard() const { return snareClipboardHasContent; }
-    bool hasHiHatClipboard() const { return hihatClipboardHasContent; }
-    bool hasPercClipboard() const { return percClipboardHasContent; }
-    bool hasLeadClipboard() const { return leadClipboardHasContent; }
+    bool hasKickClipboard() const { return bank<VoiceId::Kick>().hasClipboard(); }
+    bool hasBassClipboard() const { return bank<VoiceId::Bass>().hasClipboard(); }
+    bool hasSkankClipboard() const { return bank<VoiceId::Skank>().hasClipboard(); }
+    bool hasSnareClipboard() const { return bank<VoiceId::Snare>().hasClipboard(); }
+    bool hasHiHatClipboard() const { return bank<VoiceId::HiHat>().hasClipboard(); }
+    bool hasPercClipboard() const { return bank<VoiceId::Perc>().hasClipboard(); }
+    bool hasLeadClipboard() const { return bank<VoiceId::Lead>().hasClipboard(); }
 
-    // No-ops if nothing has been copied yet for this instrument - see
-    // hasXClipboard above, checked by the UI to grey out Paste until
-    // then rather than silently pasting an empty pattern.
-    void pasteToCurrentKickPattern()  { if (kickClipboardHasContent)  kickPattern().copyFrom (kickClipboard); }
-    void pasteToCurrentBassPattern()  { if (bassClipboardHasContent)  bassPattern().copyFrom (bassClipboard); }
-    void pasteToCurrentSkankPattern() { if (skankClipboardHasContent) skankPatternSlot().copyFrom (skankClipboard); }
-    void pasteToCurrentSnarePattern() { if (snareClipboardHasContent) snarePattern().copyFrom (snareClipboard); }
-    void pasteToCurrentHiHatPattern() { if (hihatClipboardHasContent) hihatPattern().copyFrom (hihatClipboard); }
-    void pasteToCurrentPercPattern() { if (percClipboardHasContent) percPattern().copyFrom (percClipboard); }
-    void pasteToCurrentLeadPattern() { if (leadClipboardHasContent) leadPattern().copyFrom (leadClipboard); }
+    void pasteToCurrentKickPattern() { bank<VoiceId::Kick>().pasteClipboardToCurrent(); }
+    void pasteToCurrentBassPattern() { bank<VoiceId::Bass>().pasteClipboardToCurrent(); }
+    void pasteToCurrentSkankPattern() { bank<VoiceId::Skank>().pasteClipboardToCurrent(); }
+    void pasteToCurrentSnarePattern() { bank<VoiceId::Snare>().pasteClipboardToCurrent(); }
+    void pasteToCurrentHiHatPattern() { bank<VoiceId::HiHat>().pasteClipboardToCurrent(); }
+    void pasteToCurrentPercPattern() { bank<VoiceId::Perc>().pasteClipboardToCurrent(); }
+    void pasteToCurrentLeadPattern() { bank<VoiceId::Lead>().pasteClipboardToCurrent(); }
 
     // Song Mode - see project_raw_dub_song_architecture memory, "Song:
     // deliberately stupid - just an ordered list of Global Pattern
@@ -787,24 +641,7 @@ private:
     }
     std::atomic<int> songLength { 0 };
 
-    // Copy/Paste clipboards - see the public methods above. Sized the
-    // same as a normal bank slot; content is meaningless until
-    // xClipboardHasContent is true (mirrors PointCurve/StepPattern's own
-    // "flat/empty is a valid default, not a special case" convention).
-    StepPattern kickClipboard { numSteps };
-    StepPattern bassClipboard { StepPattern::maxLength };
-    SkankPatternSlot skankClipboard { StepPattern::maxLength };
-    StepPattern snareClipboard { numSteps };
-    StepPattern hihatClipboard { numSteps };
-    StepPattern percClipboard { numSteps };
-    StepPattern leadClipboard { StepPattern::maxLength };
-    bool kickClipboardHasContent = false;
-    bool bassClipboardHasContent = false;
-    bool skankClipboardHasContent = false;
-    bool snareClipboardHasContent = false;
-    bool hihatClipboardHasContent = false;
-    bool percClipboardHasContent = false;
-    bool leadClipboardHasContent = false;
+    // Bank, selected index and clipboard of every voice live in `banks`.
 
     enum class TransportCmd { None, Play, Stop };
 
@@ -836,13 +673,6 @@ private:
     // loop and the "stopped but letting a manual hit ring out" branch).
     void renderInstrumentsAndDelay (float* out, int numSamples);
 
-    std::atomic<int> currentKickIndex { 0 };
-    std::atomic<int> currentBassIndex { 0 };
-    std::atomic<int> currentSkankIndex { 0 };
-    std::atomic<int> currentSnareIndex { 0 };
-    std::atomic<int> currentHiHatIndex { 0 };
-    std::atomic<int> currentPercIndex { 0 };
-    std::atomic<int> currentLeadIndex { 0 };
     std::atomic<int> currentGlobalPatternSlot { 0 }; // always valid, defaults to Pattern 1
 
     double sampleRate = 44100.0;

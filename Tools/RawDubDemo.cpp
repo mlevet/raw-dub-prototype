@@ -241,37 +241,37 @@ void buildSteppers (AudioEngine& engine)
 
     // kick: steppers, bar 4 drops beats 3-4 for the fill (slot 0); plain
     // four-to-the-floor (slot 1)
-    hits (engine.kickBank[0], "X...x...x...x... X...x...x...x... X...x...x...x... X...x...........");
-    hits (engine.kickBank[1], "X...x...x...x...");
+    hits (engine.bank<VoiceId::Kick>()[0], "X...x...x...x... X...x...x...x... X...x...x...x... X...x...........");
+    hits (engine.bank<VoiceId::Kick>()[1], "X...x...x...x...");
     // hats: offbeat accents over 16th ghosts; slot 1 = offbeats only (intro)
-    hits (engine.hihatBank[0], ".gXg.gXg.gXg.gXg .gXg.gXg.gXg.gXg .gXg.gXg.gXg.gXg .gXg.gXg.gXgXgXg");
-    hits (engine.hihatBank[1], "..x...x...x...x.");
+    hits (engine.bank<VoiceId::HiHat>()[0], ".gXg.gXg.gXg.gXg .gXg.gXg.gXg.gXg .gXg.gXg.gXg.gXg .gXg.gXg.gXgXgXg");
+    hits (engine.bank<VoiceId::HiHat>()[1], "..x...x...x...x.");
     // snare 2 & 4 with ghosts, bar 4 fill; throw on the last fill hit
-    hits (engine.snareBank[0], "....X.......X... ....X......gX... ....X.......X... ....X...g.xgXgXX");
-    throws (engine.snareBank[0], (int) SnareParamID::DelaySend, { { 63, 0.7f } });
+    hits (engine.bank<VoiceId::Snare>()[0], "....X.......X... ....X......gX... ....X.......X... ....X...g.xgXgXX");
+    throws (engine.bank<VoiceId::Snare>()[0], (int) SnareParamID::DelaySend, { { 63, 0.7f } });
     // dub section snare: only beat 4 of bars 2 and 4, thrown
-    hits (engine.snareBank[1], "................ ............X... ................ ............X...");
-    throws (engine.snareBank[1], (int) SnareParamID::DelaySend, { { 28, 0.8f }, { 60, 0.8f } });
-    hits (engine.percBank[0], "...g...x...g...X");
+    hits (engine.bank<VoiceId::Snare>()[1], "................ ............X... ................ ............X...");
+    throws (engine.bank<VoiceId::Snare>()[1], (int) SnareParamID::DelaySend, { { 28, 0.8f }, { 60, 0.8f } });
+    hits (engine.bank<VoiceId::Perc>()[0], "...g...x...g...X");
     // Babylon's bassline (REFERENCE_MEASUREMENTS.txt), offsets from F1
-    notes (engine.bassBank[0], { 0, R, 9, R, 6, R, 7, 8, 7, R, R, R, 7, R, 14, R,
+    notes (engine.bank<VoiceId::Bass>()[0], { 0, R, 9, R, 6, R, 7, 8, 7, R, R, R, 7, R, 14, R,
                                  13, 0, R, R, 2, R, 7, R, 5, R, 6, R, 1, 0, R, R });
     // B: same line answered higher in its second bar
-    notes (engine.bassBank[1], { 0, R, 9, R, 6, R, 7, 8, 7, R, R, R, 7, R, 14, R,
+    notes (engine.bank<VoiceId::Bass>()[1], { 0, R, 9, R, 6, R, 7, 8, 7, R, R, R, 7, R, 14, R,
                                  12, R, 14, R, 9, R, 7, R, 6, R, 7, R, 1, 0, R, R });
     // skank: offbeats, throws at the end of bars 2 and 4
-    hits (engine.skankBank[0].steps, "..x...x...x...x. ..x...x...x...X. ..x...x...x...x. ..x...x...x...X.");
-    throws (engine.skankBank[0].steps, (int) SkankParamID::DelaySend, { { 30, 0.5f }, { 62, 0.8f } });
+    hits (engine.bank<VoiceId::Skank>()[0].steps, "..x...x...x...x. ..x...x...x...X. ..x...x...x...x. ..x...x...x...X.");
+    throws (engine.bank<VoiceId::Skank>()[0].steps, (int) SkankParamID::DelaySend, { { 30, 0.5f }, { 62, 0.8f } });
     // dub skank: sparse, every hit thrown
-    hits (engine.skankBank[1].steps, "......x......... ..............x. ......x......... ..x.......x.....");
-    throws (engine.skankBank[1].steps, (int) SkankParamID::DelaySend, { { 6, 0.8f }, { 30, 0.8f }, { 38, 0.7f }, { 50, 0.9f } });
-    minorChords (engine.skankBank[0]);
-    minorChords (engine.skankBank[1]);
+    hits (engine.bank<VoiceId::Skank>()[1].steps, "......x......... ..............x. ......x......... ..x.......x.....");
+    throws (engine.bank<VoiceId::Skank>()[1].steps, (int) SkankParamID::DelaySend, { { 6, 0.8f }, { 30, 0.8f }, { 38, 0.7f }, { 50, 0.9f } });
+    minorChords (engine.bank<VoiceId::Skank>()[0]);
+    minorChords (engine.bank<VoiceId::Skank>()[1]);
     // lead: call and response, last note of each phrase thrown
-    notes (engine.leadBank[0], { 0, R, 3, R, 5, R, 7, R, 10, R, 7, R, 5, 3, R, R,
+    notes (engine.bank<VoiceId::Lead>()[0], { 0, R, 3, R, 5, R, 7, R, 10, R, 7, R, 5, 3, R, R,
                                  R, R, R, R, 12, R, 10, R, 7, R, 5, R, 3, R, 0, R },
            "x.x.x.x.X.x.xg.. ....X.x.x.x.x.x.");
-    throws (engine.leadBank[0], (int) LeadParamID::DelaySend, { { 13, 0.6f }, { 30, 0.8f } });
+    throws (engine.bank<VoiceId::Lead>()[0], (int) LeadParamID::DelaySend, { { 13, 0.6f }, { 30, 0.8f } });
 
     buildSections (engine, {
         { 1, 0, -1, -1, 1, -1, -1 },            // 1 Intro: kick, bass, light hats
@@ -350,62 +350,62 @@ void buildRockers96 (AudioEngine& engine)
     // their pitch falling through each fill.
     const float hatDecay = engine.hihat.decayMs.load();
 
-    hits (engine.kickBank[0], "X...x...x...x... X...x...x...x.x. X...x...x...x... X...x...x.......");
-    hits (engine.kickBank[1], "X...x...x...x...");
+    hits (engine.bank<VoiceId::Kick>()[0], "X...x...x...x... X...x...x...x.x. X...x...x...x... X...x...x.......");
+    hits (engine.bank<VoiceId::Kick>()[1], "X...x...x...x...");
     // break: the kick leaves the floor - syncopated, pushing into each bar
-    hits (engine.kickBank[2], "X.....x...x..... X.....x...X...x. X.....x...x..... X..x..x...x.x.x.");
+    hits (engine.bank<VoiceId::Kick>()[2], "X.....x...x..... X.....x...X...x. X.....x...x..... X..x..x...x.x.x.");
 
-    hits (engine.snareBank[0], "....X.......X... ....X..g....X.g. ....X.......X..g ....X...g.g.X...");
-    throws (engine.snareBank[0], (int) SnareParamID::DelaySend, { { 44, 0.7f } });
-    hits (engine.snareBank[1], "....X.......X... ......g.....X... ....X...g...X..g .g..X.......XgXg");
-    throws (engine.snareBank[1], (int) SnareParamID::DelaySend, { { 28, 0.8f } });
-    hits (engine.snareBank[2], "................ ............X... ................ ............X...");
-    throws (engine.snareBank[2], (int) SnareParamID::DelaySend, { { 28, 0.8f }, { 60, 0.9f } });
+    hits (engine.bank<VoiceId::Snare>()[0], "....X.......X... ....X..g....X.g. ....X.......X..g ....X...g.g.X...");
+    throws (engine.bank<VoiceId::Snare>()[0], (int) SnareParamID::DelaySend, { { 44, 0.7f } });
+    hits (engine.bank<VoiceId::Snare>()[1], "....X.......X... ......g.....X... ....X...g...X..g .g..X.......XgXg");
+    throws (engine.bank<VoiceId::Snare>()[1], (int) SnareParamID::DelaySend, { { 28, 0.8f } });
+    hits (engine.bank<VoiceId::Snare>()[2], "................ ............X... ................ ............X...");
+    throws (engine.bank<VoiceId::Snare>()[2], (int) SnareParamID::DelaySend, { { 28, 0.8f }, { 60, 0.9f } });
 
     // hats: 8ths, offbeats accented, ghost pickups; two open hats per phrase
-    hits (engine.hihatBank[0], "x.X.x.X.x.X.x.X. x.X.x.Xgx.X.x.Xg x.X.x.X.x.X.xgX. x.X.x.X.x.X.XgXg");
-    ramps (engine.hihatBank[0], (int) HiHatParamID::Decay, 20.0f, 400.0f, hatDecay, { { 14, 14, 260.0f, 260.0f }, { 46, 46, 260.0f, 260.0f } });
-    hits (engine.hihatBank[1], "..X...X...X...X.");
-    hits (engine.hihatBank[2], "XgxgXgxgXgxgXgxg Xgx.Xgx.XgxgX.xg XgxgXgxgXgxgXgxg Xgx.XgxgX.X.XXXX");
+    hits (engine.bank<VoiceId::HiHat>()[0], "x.X.x.X.x.X.x.X. x.X.x.Xgx.X.x.Xg x.X.x.X.x.X.xgX. x.X.x.X.x.X.XgXg");
+    ramps (engine.bank<VoiceId::HiHat>()[0], (int) HiHatParamID::Decay, 20.0f, 400.0f, hatDecay, { { 14, 14, 260.0f, 260.0f }, { 46, 46, 260.0f, 260.0f } });
+    hits (engine.bank<VoiceId::HiHat>()[1], "..X...X...X...X.");
+    hits (engine.bank<VoiceId::HiHat>()[2], "XgxgXgxgXgxgXgxg Xgx.Xgx.XgxgX.xg XgxgXgxgXgxgXgxg Xgx.XgxgX.X.XXXX");
 
     // toms: an answer in bar 2, a falling fill in bar 4 (where the kick stops)
-    hits (engine.percBank[0], "................ ..........X..x.. ................ ............XxXx");
-    ramps (engine.percBank[0], (int) PercParamID::Tune, 60.0f, 4000.0f, 210.0f, { { 60, 63, 260.0f, 120.0f } });
+    hits (engine.bank<VoiceId::Perc>()[0], "................ ..........X..x.. ................ ............XxXx");
+    ramps (engine.bank<VoiceId::Perc>()[0], (int) PercParamID::Tune, 60.0f, 4000.0f, 210.0f, { { 60, 63, 260.0f, 120.0f } });
     // break toms: call and response, then a long fall, thrown into the delay
-    hits (engine.percBank[1], "......X...x..... ............x.x. ......X...x..... ........XxXxXxXx");
-    ramps (engine.percBank[1], (int) PercParamID::Tune, 60.0f, 4000.0f, 210.0f, { { 28, 30, 240.0f, 170.0f }, { 56, 63, 320.0f, 100.0f } });
-    throws (engine.percBank[1], (int) PercParamID::DelaySend, { { 30, 0.7f }, { 63, 0.9f } });
+    hits (engine.bank<VoiceId::Perc>()[1], "......X...x..... ............x.x. ......X...x..... ........XxXxXxXx");
+    ramps (engine.bank<VoiceId::Perc>()[1], (int) PercParamID::Tune, 60.0f, 4000.0f, 210.0f, { { 28, 30, 240.0f, 170.0f }, { 56, 63, 320.0f, 100.0f } });
+    throws (engine.bank<VoiceId::Perc>()[1], (int) PercParamID::DelaySend, { { 30, 0.7f }, { 63, 0.9f } });
 
     // bass A: root pushes, a climb to the fifth, the octave answer
-    notes (engine.bassBank[0], { 0, R, R, 0, R, R, 3, R, 5, R, R, 3, R, 0, R, R,
+    notes (engine.bank<VoiceId::Bass>()[0], { 0, R, R, 0, R, R, 3, R, 5, R, R, 3, R, 0, R, R,
                                  -2, R, R, -2, R, R, 0, R, 3, R, 5, R, 7, R, 5, R },
            "X..x..x.X..x.x.. X..x..x.x.x.X.x.");
     // bass B: from the fifth back down to the root through the flat seventh
-    notes (engine.bassBank[1], { 7, R, R, 7, R, R, 5, R, 3, R, R, 5, R, 3, R, R,
+    notes (engine.bank<VoiceId::Bass>()[1], { 7, R, R, 7, R, R, 5, R, 3, R, R, 5, R, 3, R, R,
                                  0, R, R, 0, R, R, -2, R, 0, R, R, R, -5, R, -2, R },
            "X..x..x.x..x.x.. X..x..x.X...x.x.");
 
     // wild skank: doubled offbeats, accents on the second, the filter swept
     // open over bars 1-2, shut, then opened wider over bars 3-4
-    hits (engine.skankBank[0].steps, "..gX..gX..gX..gX ..gX..gX..gX..gX ..gX..gX..gX..gX ..gX..gX..gXgXgX");
-    ramps (engine.skankBank[0].steps, (int) SkankParamID::Cutoff, 200.0f, 20000.0f, 1200.0f,
+    hits (engine.bank<VoiceId::Skank>()[0].steps, "..gX..gX..gX..gX ..gX..gX..gX..gX ..gX..gX..gX..gX ..gX..gX..gXgXgX");
+    ramps (engine.bank<VoiceId::Skank>()[0].steps, (int) SkankParamID::Cutoff, 200.0f, 20000.0f, 1200.0f,
            { { 0, 30, 700.0f, 5000.0f }, { 32, 63, 900.0f, 9000.0f } });
-    throws (engine.skankBank[0].steps, (int) SkankParamID::DelaySend, { { 31, 0.6f }, { 63, 0.8f } });
-    hits (engine.skankBank[1].steps, "......X......... ..............X. ......X......... ..X.......X.....");
-    throws (engine.skankBank[1].steps, (int) SkankParamID::DelaySend, { { 6, 0.8f }, { 30, 0.8f }, { 50, 0.9f } });
-    minorChords (engine.skankBank[0]);
-    minorChords (engine.skankBank[1]);
+    throws (engine.bank<VoiceId::Skank>()[0].steps, (int) SkankParamID::DelaySend, { { 31, 0.6f }, { 63, 0.8f } });
+    hits (engine.bank<VoiceId::Skank>()[1].steps, "......X......... ..............X. ......X......... ..X.......X.....");
+    throws (engine.bank<VoiceId::Skank>()[1].steps, (int) SkankParamID::DelaySend, { { 6, 0.8f }, { 30, 0.8f }, { 50, 0.9f } });
+    minorChords (engine.bank<VoiceId::Skank>()[0]);
+    minorChords (engine.bank<VoiceId::Skank>()[1]);
 
     // horns: stabs on the root, a rise to the seventh, the answer falls
-    notes (engine.leadBank[0], { 0, R, 0, R, 3, R, R, 5, R, R, 7, R, R, R, R, R,
+    notes (engine.bank<VoiceId::Lead>()[0], { 0, R, 0, R, 3, R, R, 5, R, R, 7, R, R, R, R, R,
                                  10, R, R, 7, R, R, 5, R, 7, R, 3, R, 0, R, R, R },
            "X.x.x..x..X..... X..x..x.x.x.X...");
-    throws (engine.leadBank[0], (int) LeadParamID::DelaySend, { { 10, 0.6f }, { 28, 0.8f } });
+    throws (engine.bank<VoiceId::Lead>()[0], (int) LeadParamID::DelaySend, { { 10, 0.6f }, { 28, 0.8f } });
     // horns B: the same idea an octave up, for the last riddim
-    notes (engine.leadBank[1], { 12, R, 12, R, 10, R, R, 7, R, R, 10, R, R, R, R, R,
+    notes (engine.bank<VoiceId::Lead>()[1], { 12, R, 12, R, 10, R, R, 7, R, R, 10, R, R, R, R, R,
                                  15, R, R, 12, R, R, 10, R, 12, R, 7, R, R, R, R, R },
            "X.x.x..x..X..... X..x..x.X.x.....");
-    throws (engine.leadBank[1], (int) LeadParamID::DelaySend, { { 10, 0.6f }, { 26, 0.9f } });
+    throws (engine.bank<VoiceId::Lead>()[1], (int) LeadParamID::DelaySend, { { 10, 0.6f }, { 26, 0.9f } });
 
     buildSections (engine, {
         { 1, -1, 1, -1, 1, -1, -1 },            // 0 Intro: kick, hats, thrown skank
@@ -443,35 +443,35 @@ void buildRoots (AudioEngine& engine)
     engine.lead.volume.store (0.4f);
 
     // one-drop: kick + rim together on 3, nothing on 1
-    hits (engine.kickBank[0], "........X....... ........X....... ........X....... ........X...x...");
+    hits (engine.bank<VoiceId::Kick>()[0], "........X....... ........X....... ........X....... ........X...x...");
     // rockers variation: kick on 1 and 3
-    hits (engine.kickBank[1], "X.......X.......");
-    hits (engine.snareBank[0], "........X....... ........X....... ........X....... ........X.g.X.gX");
-    throws (engine.snareBank[0], (int) SnareParamID::DelaySend, { { 63, 1.0f } });
-    hits (engine.snareBank[1], "........X.......");
-    throws (engine.snareBank[1], (int) SnareParamID::DelaySend, { { 8, 0.9f } });
+    hits (engine.bank<VoiceId::Kick>()[1], "X.......X.......");
+    hits (engine.bank<VoiceId::Snare>()[0], "........X....... ........X....... ........X....... ........X.g.X.gX");
+    throws (engine.bank<VoiceId::Snare>()[0], (int) SnareParamID::DelaySend, { { 63, 1.0f } });
+    hits (engine.bank<VoiceId::Snare>()[1], "........X.......");
+    throws (engine.bank<VoiceId::Snare>()[1], (int) SnareParamID::DelaySend, { { 8, 0.9f } });
     // roots hats: ghost, accent on the "&", ghosts leading into the next beat
-    hits (engine.hihatBank[0], "g.X.g.Xgg.X.g.Xg");
-    hits (engine.percBank[0], "......g.....g.x. ......g.....g.x. ......g.....g.x. ......g...g.g.xx");
+    hits (engine.bank<VoiceId::HiHat>()[0], "g.X.g.Xgg.X.g.Xg");
+    hits (engine.bank<VoiceId::Perc>()[0], "......g.....g.x. ......g.....g.x. ......g.....g.x. ......g...g.g.xx");
     // bass: the Solomon And Sheba roll - legato 16ths on the pedal,
     // pickups into the bar (offsets from C2)
-    notes (engine.bassBank[0], { -4, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -4, -5,
+    notes (engine.bank<VoiceId::Bass>()[0], { -4, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -4, -5,
                                  -5, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, -5, -5 },
            "Xxxgxgxgxgxgxgxx Xxgxgxxgxgxgxgxx");
     // drop bass: the pedal only, spaced out
-    notes (engine.bassBank[1], { 0, R, R, R, 0, R, R, R, 0, R, R, R, 0, R, -5, R });
+    notes (engine.bank<VoiceId::Bass>()[1], { 0, R, R, R, 0, R, R, R, 0, R, R, R, 0, R, -5, R });
     // organ bubble: pairs on the offbeats, first of each pair ghosted
-    hits (engine.skankBank[0].steps, "..gx..gx..gx..gx ..gx..gx..gx..gX");
-    throws (engine.skankBank[0].steps, (int) SkankParamID::DelaySend, { { 31, 0.8f } });
-    hits (engine.skankBank[1].steps, "...x...........x ...........x....");
-    throws (engine.skankBank[1].steps, (int) SkankParamID::DelaySend, { { 3, 0.8f }, { 27, 0.9f } });
-    minorChords (engine.skankBank[0]);
-    minorChords (engine.skankBank[1]);
+    hits (engine.bank<VoiceId::Skank>()[0].steps, "..gx..gx..gx..gx ..gx..gx..gx..gX");
+    throws (engine.bank<VoiceId::Skank>()[0].steps, (int) SkankParamID::DelaySend, { { 31, 0.8f } });
+    hits (engine.bank<VoiceId::Skank>()[1].steps, "...x...........x ...........x....");
+    throws (engine.bank<VoiceId::Skank>()[1].steps, (int) SkankParamID::DelaySend, { { 3, 0.8f }, { 27, 0.9f } });
+    minorChords (engine.bank<VoiceId::Skank>()[0]);
+    minorChords (engine.bank<VoiceId::Skank>()[1]);
     // melodica: a slow, sparse phrase in C minor
-    notes (engine.leadBank[0], { 7, R, R, R, 10, R, 7, R, 3, R, R, R, 5, R, 3, R,
+    notes (engine.bank<VoiceId::Lead>()[0], { 7, R, R, R, 10, R, 7, R, 3, R, R, R, 5, R, 3, R,
                                  0, R, R, R, R, R, R, R, 3, R, 5, R, 7, R, R, R },
            "X...x.x.x...x.x. x.......x.x.X...");
-    throws (engine.leadBank[0], (int) LeadParamID::DelaySend, { { 28, 0.9f } });
+    throws (engine.bank<VoiceId::Lead>()[0], (int) LeadParamID::DelaySend, { { 28, 0.9f } });
 
     buildSections (engine, {
         { -1, 0, 0, -1, -1, -1, -1 },          // 1 Intro: bass roll + organ

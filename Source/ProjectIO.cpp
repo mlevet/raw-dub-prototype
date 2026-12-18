@@ -327,7 +327,7 @@ void migrateLegacyKick (AudioEngine& engine)
     kick.clickLevel.store (0.0f);
     kick.asym.store (0.0f);
 
-    for (auto& pattern : engine.kickBank)
+    for (auto& pattern : engine.bank<VoiceId::Kick>())
     {
         if (auto* curve = pattern.findCurve (tuneId))
             remapCurve (*curve, 30.0f, 150.0f, 15.0f, 120.0f, halve);
@@ -351,7 +351,7 @@ void migrateLegacyKick (AudioEngine& engine)
 juce::var kickBankToVar (AudioEngine& engine)
 {
     juce::Array<juce::var> arr;
-    for (auto& p : engine.kickBank)
+    for (auto& p : engine.bank<VoiceId::Kick>())
         arr.add (patternToVar (p));
     return arr;
 }
@@ -359,7 +359,7 @@ juce::var kickBankToVar (AudioEngine& engine)
 juce::var bassBankToVar (AudioEngine& engine)
 {
     juce::Array<juce::var> arr;
-    for (auto& p : engine.bassBank)
+    for (auto& p : engine.bank<VoiceId::Bass>())
         arr.add (patternToVar (p));
     return arr;
 }
@@ -367,7 +367,7 @@ juce::var bassBankToVar (AudioEngine& engine)
 juce::var snareBankToVar (AudioEngine& engine)
 {
     juce::Array<juce::var> arr;
-    for (auto& p : engine.snareBank)
+    for (auto& p : engine.bank<VoiceId::Snare>())
         arr.add (patternToVar (p));
     return arr;
 }
@@ -375,7 +375,7 @@ juce::var snareBankToVar (AudioEngine& engine)
 juce::var hihatBankToVar (AudioEngine& engine)
 {
     juce::Array<juce::var> arr;
-    for (auto& p : engine.hihatBank)
+    for (auto& p : engine.bank<VoiceId::HiHat>())
         arr.add (patternToVar (p));
     return arr;
 }
@@ -383,7 +383,7 @@ juce::var hihatBankToVar (AudioEngine& engine)
 juce::var percBankToVar (AudioEngine& engine)
 {
     juce::Array<juce::var> arr;
-    for (auto& p : engine.percBank)
+    for (auto& p : engine.bank<VoiceId::Perc>())
         arr.add (patternToVar (p));
     return arr;
 }
@@ -399,7 +399,7 @@ const std::pair<const char*, PercParamID> percParamKeys[] = {
 juce::var leadBankToVar (AudioEngine& engine)
 {
     juce::Array<juce::var> arr;
-    for (auto& p : engine.leadBank)
+    for (auto& p : engine.bank<VoiceId::Lead>())
         arr.add (patternToVar (p));
     return arr;
 }
@@ -415,7 +415,7 @@ const std::pair<const char*, LeadParamID> leadParamKeys[] = {
 juce::var skankBankToVar (AudioEngine& engine)
 {
     juce::Array<juce::var> arr;
-    for (auto& slot : engine.skankBank)
+    for (auto& slot : engine.bank<VoiceId::Skank>())
     {
         auto* obj = new juce::DynamicObject();
         // SawMix's curve rides along inside "pattern" now (steps.curves,
@@ -711,13 +711,13 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         if (bankArr != nullptr)
         {
             for (int i = 0; i < AudioEngine::bankSize && i < bankArr->size(); ++i)
-                patternFromVar ((*bankArr)[i], engine.kickBank[(size_t) i]);
+                patternFromVar ((*bankArr)[i], engine.bank<VoiceId::Kick>()[(size_t) i]);
             engine.setCurrentKickPatternIndex ((int) kickVar.getProperty ("currentPatternIndex", 0));
         }
         else
         {
             // legacy single-pattern save, from before pattern banks existed
-            patternFromVar (kickVar.getProperty ("pattern", juce::var()), engine.kickBank[0]);
+            patternFromVar (kickVar.getProperty ("pattern", juce::var()), engine.bank<VoiceId::Kick>()[0]);
             engine.setCurrentKickPatternIndex (0);
         }
     }
@@ -754,12 +754,12 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         if (bankArr != nullptr)
         {
             for (int i = 0; i < AudioEngine::bankSize && i < bankArr->size(); ++i)
-                patternFromVar ((*bankArr)[i], engine.bassBank[(size_t) i]);
+                patternFromVar ((*bankArr)[i], engine.bank<VoiceId::Bass>()[(size_t) i]);
             engine.setCurrentBassPatternIndex ((int) bassVar.getProperty ("currentPatternIndex", 0));
         }
         else
         {
-            patternFromVar (bassVar.getProperty ("pattern", juce::var()), engine.bassBank[0]);
+            patternFromVar (bassVar.getProperty ("pattern", juce::var()), engine.bank<VoiceId::Bass>()[0]);
             engine.setCurrentBassPatternIndex (0);
         }
     }
@@ -794,8 +794,8 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
             for (int i = 0; i < AudioEngine::bankSize && i < bankArr->size(); ++i)
             {
                 auto slotVar = (*bankArr)[i];
-                patternFromVar (slotVar.getProperty ("pattern", juce::var()), engine.skankBank[(size_t) i].steps);
-                migrateLegacySawMixCurve (slotVar, engine.skankBank[(size_t) i].steps);
+                patternFromVar (slotVar.getProperty ("pattern", juce::var()), engine.bank<VoiceId::Skank>()[(size_t) i].steps);
+                migrateLegacySawMixCurve (slotVar, engine.bank<VoiceId::Skank>()[(size_t) i].steps);
 
                 // absent entirely = legacy save from before per-step chord
                 // quality existed - every step defaults to major (false),
@@ -803,15 +803,15 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
                 auto* chordArr = slotVar.getProperty ("chordIsMinor", juce::var()).getArray();
                 if (chordArr != nullptr)
                     for (int step = 0; step < StepPattern::maxLength && step < chordArr->size(); ++step)
-                        engine.skankBank[(size_t) i].setChordIsMinor (step, (bool) (*chordArr)[step]);
+                        engine.bank<VoiceId::Skank>()[(size_t) i].setChordIsMinor (step, (bool) (*chordArr)[step]);
             }
             engine.setCurrentSkankPatternIndex ((int) skankVar.getProperty ("currentPatternIndex", 0));
         }
         else
         {
             // legacy single-pattern save
-            patternFromVar (skankVar.getProperty ("pattern", juce::var()), engine.skankBank[0].steps);
-            migrateLegacySawMixCurve (skankVar, engine.skankBank[0].steps);
+            patternFromVar (skankVar.getProperty ("pattern", juce::var()), engine.bank<VoiceId::Skank>()[0].steps);
+            migrateLegacySawMixCurve (skankVar, engine.bank<VoiceId::Skank>()[0].steps);
             engine.setCurrentSkankPatternIndex (0);
         }
     }
@@ -840,7 +840,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         if (bankArr != nullptr)
         {
             for (int i = 0; i < AudioEngine::bankSize && i < bankArr->size(); ++i)
-                patternFromVar ((*bankArr)[i], engine.snareBank[(size_t) i]);
+                patternFromVar ((*bankArr)[i], engine.bank<VoiceId::Snare>()[(size_t) i]);
             engine.setCurrentSnarePatternIndex ((int) snareVar.getProperty ("currentPatternIndex", 0));
         }
     }
@@ -862,7 +862,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         if (bankArr != nullptr)
         {
             for (int i = 0; i < AudioEngine::bankSize && i < bankArr->size(); ++i)
-                patternFromVar ((*bankArr)[i], engine.hihatBank[(size_t) i]);
+                patternFromVar ((*bankArr)[i], engine.bank<VoiceId::HiHat>()[(size_t) i]);
             engine.setCurrentHiHatPatternIndex ((int) hihatVar.getProperty ("currentPatternIndex", 0));
         }
     }
@@ -871,7 +871,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
     // Perc, never whatever the previously open project had
     auto percVar = rootVar.getProperty ("perc", juce::var());
     engine.perc.resetToDefaults();
-    for (auto& pattern : engine.percBank)
+    for (auto& pattern : engine.bank<VoiceId::Perc>())
     {
         pattern.clearAll();
         pattern.setActiveLength (numSteps);
@@ -893,7 +893,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         if (auto* bankArr = percVar.getProperty ("patternBank", juce::var()).getArray())
         {
             for (int i = 0; i < AudioEngine::bankSize && i < bankArr->size(); ++i)
-                patternFromVar ((*bankArr)[i], engine.percBank[(size_t) i]);
+                patternFromVar ((*bankArr)[i], engine.bank<VoiceId::Perc>()[(size_t) i]);
             engine.setCurrentPercPatternIndex ((int) percVar.getProperty ("currentPatternIndex", 0));
         }
     }
@@ -901,7 +901,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
     // Lead (Phase 7) - absent = saved before it existed: an empty, default Lead
     auto leadVar = rootVar.getProperty ("lead", juce::var());
     engine.lead.resetToDefaults();
-    for (auto& pattern : engine.leadBank)
+    for (auto& pattern : engine.bank<VoiceId::Lead>())
     {
         pattern.clearAll();
         pattern.setActiveLength (numSteps);
@@ -925,7 +925,7 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
         if (auto* bankArr = leadVar.getProperty ("patternBank", juce::var()).getArray())
         {
             for (int i = 0; i < AudioEngine::bankSize && i < bankArr->size(); ++i)
-                patternFromVar ((*bankArr)[i], engine.leadBank[(size_t) i]);
+                patternFromVar ((*bankArr)[i], engine.bank<VoiceId::Lead>()[(size_t) i]);
             engine.setCurrentLeadPatternIndex ((int) leadVar.getProperty ("currentPatternIndex", 0));
         }
     }

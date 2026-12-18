@@ -53,9 +53,9 @@ void writeLegacyProject (const juce::File& file)
     engine.kick.tuneHz.store (60.0f);    // old meaning: sweep START pitch, range 30-150
     engine.kick.decayMs.store (220.0f);  // old range 50-800
 
-    auto& tuneCurve = engine.kickBank[0].getOrCreateCurve (tuneId, 0.25f);   // 0.25 of 30-150 = 60 Hz
+    auto& tuneCurve = engine.bank<VoiceId::Kick>()[0].getOrCreateCurve (tuneId, 0.25f);   // 0.25 of 30-150 = 60 Hz
     tuneCurve.setPointValue (tuneCurve.getPointCount() - 1, 1.0f);           // 150 Hz
-    auto& decayCurve = engine.kickBank[0].getOrCreateCurve (decayId, 0.0f);  // 50 ms
+    auto& decayCurve = engine.bank<VoiceId::Kick>()[0].getOrCreateCurve (decayId, 0.0f);  // 50 ms
     decayCurve.setPointValue (decayCurve.getPointCount() - 1, 1.0f);         // 800 ms
 
     auto& tuneOverride = AudioEngine::getOrCreateOverride (engine.globalPatterns[0].kickOverrides, tuneId);
@@ -90,8 +90,8 @@ void testLegacyKickMigration (const juce::File& file)
     expectNear ("Asym off", kick.asym.load(), 0.0);
     expectNear ("Decay unchanged", kick.decayMs.load(), 220.0, 1e-3);
 
-    auto* tuneCurve = engine.kickBank[0].findCurve (tuneId);
-    auto* decayCurve = engine.kickBank[0].findCurve (decayId);
+    auto* tuneCurve = engine.bank<VoiceId::Kick>()[0].findCurve (tuneId);
+    auto* decayCurve = engine.bank<VoiceId::Kick>()[0].findCurve (decayId);
     if (tuneCurve == nullptr || decayCurve == nullptr)
     {
         ++failures;
@@ -112,7 +112,7 @@ void testCurrentKickRoundTrip (const juce::File& file)
     AudioEngine engine;
     applyPreset (engine.kick, kickPresets()[2]);
     engine.kick.knockHz.store (333.0f);
-    auto& tuneCurve = engine.kickBank[0].getOrCreateCurve (tuneId, 0.4f);
+    auto& tuneCurve = engine.bank<VoiceId::Kick>()[0].getOrCreateCurve (tuneId, 0.4f);
     ProjectIO::save (engine, file);
 
     AudioEngine loaded;
@@ -120,7 +120,7 @@ void testCurrentKickRoundTrip (const juce::File& file)
     for (int id = 0; id < (int) KickParamID::Count; ++id)
         if (auto* param = loaded.kick.getParam ((KickParamID) id))
             expectNear ("param " + juce::String (id), param->load(), engine.kick.getParam ((KickParamID) id)->load());
-    auto* loadedCurve = loaded.kickBank[0].findCurve (tuneId);
+    auto* loadedCurve = loaded.bank<VoiceId::Kick>()[0].findCurve (tuneId);
     expectNear ("Tune curve not rescaled", loadedCurve != nullptr ? loadedCurve->getPointValue (0) : -1.0, tuneCurve.getPointValue (0));
 }
 
@@ -648,6 +648,69 @@ void testParamInfo()
     });
 }
 
+// S2: every voice's bank (copy/paste, make-unique, find-empty, reset) through
+// the same generic code. Exercised via the named forwarders the UI uses.
+template <VoiceId V>
+void checkVoiceBank (const char* name, AudioEngine& e, StepPattern& (AudioEngine::*cur)(),
+                     int (AudioEngine::*getIdx)() const, void (AudioEngine::*setIdx)(int),
+                     void (AudioEngine::*copy)(), void (AudioEngine::*paste)(), bool (AudioEngine::*has)() const,
+                     int (AudioEngine::*unique)(), int (AudioEngine::*findEmpty)() const)
+{
+    juce::String n (name);
+    auto& b = e.bank<V>();
+    expect (n + " bank size", b.size() == AudioEngine::bankSize);
+    expect (n + " starts at slot 0", (e.*getIdx)() == 0);
+    expect (n + " slot 0 empty", (e.*findEmpty)() == 0);
+
+    (e.*cur)().setOn (3, true);
+    expect (n + " slot 0 now has a note, next empty is 1", (e.*findEmpty)() == 1);
+    expect (n + " no clipboard yet", ! (e.*has)());
+
+    (e.*copy)();
+    expect (n + " clipboard after copy", (e.*has)());
+    (e.*setIdx)(5);
+    expect (n + " set index", (e.*getIdx)() == 5 && &(e.*cur)() == &stepsOf (b[5]));
+    expect (n + " slot 5 empty before paste", stepsOf (b[5]).isEmpty());
+    (e.*paste)();
+    expect (n + " paste filled slot 5", ! stepsOf (b[5]).isEmpty());
+    expect (n + " paste kept selection", (e.*getIdx)() == 5);
+
+    (e.*setIdx)(99);
+    expect (n + " index clamps high", (e.*getIdx)() == AudioEngine::bankSize - 1);
+    (e.*setIdx)(-4);
+    expect (n + " index clamps low", (e.*getIdx)() == 0);
+
+    (e.*setIdx)(0);
+    expect (n + " make unique forks into slot 1", (e.*unique)() == 1 && (e.*getIdx)() == 1 && ! stepsOf (b[1]).isEmpty());
+    expect (n + " references: global pattern 1 follows the fork", e.globalPatternsReferencing (V, 1).size() == 1);
+}
+
+void testVoiceBanks()
+{
+    std::cout << "\n== VoiceId / PatternBank\n";
+    AudioEngine e;
+    using AE = AudioEngine;
+    checkVoiceBank<VoiceId::Kick> ("Kick", e, (StepPattern& (AE::*)()) &AE::kickPattern, &AE::getCurrentKickPatternIndex, &AE::setCurrentKickPatternIndex,
+                                    &AE::copyCurrentKickPattern, &AE::pasteToCurrentKickPattern, &AE::hasKickClipboard, &AE::makeKickPatternUnique, &AE::findEmptyKickPatternSlot);
+    checkVoiceBank<VoiceId::Bass> ("Bass", e, (StepPattern& (AE::*)()) &AE::bassPattern, &AE::getCurrentBassPatternIndex, &AE::setCurrentBassPatternIndex,
+                                    &AE::copyCurrentBassPattern, &AE::pasteToCurrentBassPattern, &AE::hasBassClipboard, &AE::makeBassPatternUnique, &AE::findEmptyBassPatternSlot);
+    checkVoiceBank<VoiceId::Skank> ("Skank", e, (StepPattern& (AE::*)()) &AE::skankPattern, &AE::getCurrentSkankPatternIndex, &AE::setCurrentSkankPatternIndex,
+                                     &AE::copyCurrentSkankPattern, &AE::pasteToCurrentSkankPattern, &AE::hasSkankClipboard, &AE::makeSkankPatternUnique, &AE::findEmptySkankPatternSlot);
+    checkVoiceBank<VoiceId::Snare> ("Snare", e, (StepPattern& (AE::*)()) &AE::snarePattern, &AE::getCurrentSnarePatternIndex, &AE::setCurrentSnarePatternIndex,
+                                     &AE::copyCurrentSnarePattern, &AE::pasteToCurrentSnarePattern, &AE::hasSnareClipboard, &AE::makeSnarePatternUnique, &AE::findEmptySnarePatternSlot);
+    checkVoiceBank<VoiceId::HiHat> ("HiHat", e, (StepPattern& (AE::*)()) &AE::hihatPattern, &AE::getCurrentHiHatPatternIndex, &AE::setCurrentHiHatPatternIndex,
+                                     &AE::copyCurrentHiHatPattern, &AE::pasteToCurrentHiHatPattern, &AE::hasHiHatClipboard, &AE::makeHiHatPatternUnique, &AE::findEmptyHiHatPatternSlot);
+    checkVoiceBank<VoiceId::Perc> ("Perc", e, (StepPattern& (AE::*)()) &AE::percPattern, &AE::getCurrentPercPatternIndex, &AE::setCurrentPercPatternIndex,
+                                    &AE::copyCurrentPercPattern, &AE::pasteToCurrentPercPattern, &AE::hasPercClipboard, &AE::makePercPatternUnique, &AE::findEmptyPercPatternSlot);
+    checkVoiceBank<VoiceId::Lead> ("Lead", e, (StepPattern& (AE::*)()) &AE::leadPattern, &AE::getCurrentLeadPatternIndex, &AE::setCurrentLeadPatternIndex,
+                                    &AE::copyCurrentLeadPattern, &AE::pasteToCurrentLeadPattern, &AE::hasLeadClipboard, &AE::makeLeadPatternUnique, &AE::findEmptyLeadPatternSlot);
+
+    e.resetToDefaults();
+    expect ("reset: kick back to slot 0", e.getCurrentKickPatternIndex() == 0);
+    expect ("reset: kick slot 5 cleared", e.bank<VoiceId::Kick>()[5].isEmpty());
+    expect ("reset: skank slot 1 cleared", e.bank<VoiceId::Skank>()[1].isEmpty());
+}
+
 int main()
 {
     juce::TemporaryFile temp (".json");
@@ -662,6 +725,7 @@ int main()
     testSampler();
     testSampleInProject (temp.getFile());
     testParamInfo();
+    testVoiceBanks();
 
     std::cout << (failures == 0 ? "\nall tests passed\n" : "\n" + std::to_string (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;

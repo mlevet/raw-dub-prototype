@@ -211,25 +211,14 @@ PercVoicingOverrides resolvePercVoicingOverrides (const StepPattern& pattern, co
 }
 }
 AudioEngine::AudioEngine()
+    : banks (BankSpec { bankSize, numSteps,               numSteps },               // Kick
+             BankSpec { bankSize, StepPattern::maxLength, StepPattern::maxLength }, // Bass
+             BankSpec { bankSize, StepPattern::maxLength, StepPattern::maxLength }, // Skank
+             BankSpec { bankSize, numSteps,               numSteps },               // Snare
+             BankSpec { bankSize, numSteps,               numSteps },               // HiHat
+             BankSpec { bankSize, numSteps,               numSteps },               // Perc
+             BankSpec { bankSize, numSteps,               StepPattern::maxLength }) // Lead
 {
-    kickBank.reserve ((size_t) bankSize);
-    bassBank.reserve ((size_t) bankSize);
-    skankBank.reserve ((size_t) bankSize);
-    snareBank.reserve ((size_t) bankSize);
-    hihatBank.reserve ((size_t) bankSize);
-    percBank.reserve ((size_t) bankSize);
-    leadBank.reserve ((size_t) bankSize);
-
-    for (int i = 0; i < bankSize; ++i)
-    {
-        kickBank.emplace_back (numSteps);
-        bassBank.emplace_back (StepPattern::maxLength);
-        skankBank.emplace_back (StepPattern::maxLength);
-        snareBank.emplace_back (numSteps);
-        hihatBank.emplace_back (numSteps);
-        percBank.emplace_back (numSteps);
-        leadBank.emplace_back (numSteps);
-    }
 }
 
 void AudioEngine::prepare (double newSampleRate, int blockSizeHint)
@@ -274,51 +263,16 @@ void AudioEngine::resetToDefaults()
     stop();
     tempoBpm.store (120.0);
 
-    for (auto& p : kickBank)
-    {
-        p.clearAll();
-        p.setActiveLength (numSteps);
-    }
-    for (auto& p : bassBank)
-    {
-        p.clearAll();
-        p.setActiveLength (StepPattern::maxLength);
-    }
-    for (auto& s : skankBank)
-    {
-        s.steps.clearAll();
-        s.steps.setActiveLength (StepPattern::maxLength);
-    }
-    for (auto& p : snareBank)
-    {
-        p.clearAll();
-        p.setActiveLength (numSteps);
-    }
-    for (auto& p : hihatBank)
-    {
-        p.clearAll();
-        p.setActiveLength (numSteps);
-    }
-    for (auto& p : percBank)
-    {
-        p.clearAll();
-        p.setActiveLength (numSteps);
-    }
-    for (auto& p : leadBank)
-    {
-        p.clearAll();
-        p.setActiveLength (numSteps);
-    }
+    bank<VoiceId::Kick>().resetToDefaults();
+    bank<VoiceId::Bass>().resetToDefaults();
+    bank<VoiceId::Skank>().resetToDefaults();
+    bank<VoiceId::Snare>().resetToDefaults();
+    bank<VoiceId::HiHat>().resetToDefaults();
+    bank<VoiceId::Perc>().resetToDefaults();
+    bank<VoiceId::Lead>().resetToDefaults();
     delayPattern.clearAll();
     delayPattern.setActiveLength (numSteps);
 
-    currentKickIndex.store (0);
-    currentBassIndex.store (0);
-    currentSkankIndex.store (0);
-    currentSnareIndex.store (0);
-    currentHiHatIndex.store (0);
-    currentPercIndex.store (0);
-    currentLeadIndex.store (0);
     currentGlobalPatternSlot.store (0);
 
     for (auto& gp : globalPatterns)
