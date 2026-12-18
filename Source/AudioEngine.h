@@ -86,6 +86,7 @@ public:
     int getCurrentHiHatStep() const { return globalStepAtomic.load() % getPlayingLength (VoiceId::HiHat); }
     int getCurrentPercStep() const { return globalStepAtomic.load() % getPlayingLength (VoiceId::Perc); }
     int getCurrentLeadStep() const { return globalStepAtomic.load() % getPlayingLength (VoiceId::Lead); }
+    int getCurrentStepOf (VoiceId v) const { return globalStepAtomic.load() % getPlayingLength (v); }
     // Delay isn't triggered like an instrument, but delayPattern still
     // has its own Length and position within it, driven by the same
     // global step counter - see delayPattern's comment.

@@ -3346,6 +3346,43 @@ static void testDrumFormatV4 (const juce::File& file)
     expect ("slot 5 was never a voice", ! back.isDrumUsed (drumSlotVoice (5)));
     expect ("loading a project over another resets who is a voice", [&] { AudioEngine other; other.drumSlot (drumSlotVoice (9)).used.store (true); return ProjectIO::load (other, file) && ! other.isDrumUsed (drumSlotVoice (9)); }());
 
+
+    // the edit-controller operations behind the board
+    {
+        AudioEngine eng;
+        EditController ed (eng);
+        VoiceId nv {};
+        expect ("a voice can be added", ed.addDrumVoice (DrumEngine::Perc, nv) && nv == drumSlotVoice (4) && eng.isDrumUsed (nv));
+        expect ("it is named from its engine, uniquely", eng.drumSlot (nv).name == "Perc 2");
+        ed.renameDrumVoice (nv, "Wood");
+        expect ("rename", eng.drumSlot (nv).name == "Wood");
+        ed.renameDrumVoice (nv, "Kick");
+        expect ("a name already in use gets a number", eng.drumSlot (nv).name == "Kick 2");
+        ed.setDrumChokeGroup (nv, 1);
+        expect ("choke group set", eng.drumSlot (nv).chokeGroup.load() == 1);
+        ed.undo();
+        expect ("choke group undo", eng.drumSlot (nv).chokeGroup.load() == 0);
+        ed.undo();
+        expect ("add undone: the slot is free again", ! eng.isDrumUsed (nv));
+        ed.redo();
+        expect ("add redone", eng.isDrumUsed (nv));
+        ed.setStepOn (nv, 3, true);
+        expect ("a voice holding a note cannot be removed", ! ed.removeDrumVoice (nv) && eng.isDrumUsed (nv));
+        ed.setStepOn (nv, 3, false);
+        expect ("an empty one can", ed.removeDrumVoice (nv) && ! eng.isDrumUsed (nv));
+        ed.undo();
+        expect ("remove undone", eng.isDrumUsed (nv));
+        // slots stay stable: removing slot 4 and adding again reuses the lowest free one
+        ed.removeDrumVoice (nv);
+        VoiceId again {};
+        ed.addDrumVoice (DrumEngine::Snare, again);
+        expect ("the lowest free slot is reused", again == nv);
+        // sixteen voices at most
+        for (int i = 0; i < 20; ++i) { VoiceId x {}; ed.addDrumVoice (DrumEngine::Kick, x); }
+        VoiceId none {};
+        expect ("no seventeenth voice", ! ed.addDrumVoice (DrumEngine::Kick, none) && eng.firstFreeDrumSlot() == -1);
+    }
+
     // version 3 (and any other) is refused with the reason, and nothing is touched
     auto root = juce::JSON::parse (file.loadFileAsString());
     root.getDynamicObject()->setProperty ("formatVersion", 3);

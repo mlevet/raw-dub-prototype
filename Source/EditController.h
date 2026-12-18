@@ -91,6 +91,81 @@ public:
         engine.publishPattern (v);
     }
 
+    // Sets a step on or off (the DRUMS board's sweep gesture). Turning a step on gives it the Normal level, as toggleStep does.
+    void setStepOn (VoiceId v, int step, bool on)
+    {
+        if (current (v).isOn (step) == on)
+            return;
+        Gesture g (*this, "Step on/off");
+        touchCurrentSlot (v);
+        if (on)
+            current (v).setLevel (step, StepLevel::Normal);
+        current (v).setOn (step, on);
+        engine.publishPattern (v);
+    }
+
+    // ---- drum voices of the project (Phase C) ----
+    // A new voice takes the lowest free slot (so its key and its choke priority never move), starts from the
+    // defaults of its engine, and gets a name made once from the engine's name. Returns the voice or false.
+    bool addDrumVoice (DrumEngine kind, VoiceId& added)
+    {
+        const int slot = engine.firstFreeDrumSlot();
+        if (slot < 0)
+            return false;
+        const auto v = drumSlotVoice (slot);
+        Gesture g (*this, "Add voice");
+        auto* e = &engine;
+        auto* used = &engine.drumSlot (v).used;
+        touchCell (used, 0.0, [e, v] (double d) { e->drumSlot (v).used.store (d != 0.0); });
+        engine.resetDrumVoice (v);                         // a free slot: nothing of anyone's is lost
+        engine.setDrumEngine (v, kind);
+        for (int i = 0; i < AudioEngine::globalPatternBankSize; ++i)
+        {
+            engine.globalPatterns[(size_t) i].patternIndex[(size_t) v] = 0;
+            for (auto& ov : engine.globalPatterns[(size_t) i].overrides[(size_t) v].engine)
+                AudioEngine::resetOverrideSlot (ov);
+        }
+        engine.drumSlot (v).used.store (true);
+        engine.drumSlot (v).name = engine.uniqueDrumName (AudioEngine::drumEngineName (kind), slot);
+        noteAfter (used, 1.0);
+        engine.publishPattern (v);
+        added = v;
+        return true;
+    }
+    // A voice can be removed only when it holds no note in any of its 16 patterns (nothing is destroyed). Undoable.
+    bool removeDrumVoice (VoiceId v)
+    {
+        if (! engine.isDrumUsed (v))
+            return false;
+        for (int i = 0; i < AudioEngine::bankSize; ++i)
+            if (! engine.stepsAt (v, i).isEmpty())
+                return false;
+        Gesture g (*this, "Remove voice");
+        auto* e = &engine;
+        auto* used = &engine.drumSlot (v).used;
+        touchCell (used, 1.0, [e, v] (double d) { e->drumSlot (v).used.store (d != 0.0); });
+        engine.drumSlot (v).used.store (false);
+        noteAfter (used, 0.0);
+        return true;
+    }
+    // Names are not part of undo (like tempo): a rename is the one edit with no step.
+    void renameDrumVoice (VoiceId v, const juce::String& name)
+    {
+        if (engine.isDrumUsed (v))
+            engine.drumSlot (v).name = engine.uniqueDrumName (name, drumSlotIndex (v));
+    }
+    void setDrumChokeGroup (VoiceId v, int group)
+    {
+        if (! isDrumVoice (v))
+            return;
+        group = juce::jlimit (0, 2, group);
+        Gesture g (*this, "Choke group");
+        auto* key = &engine.drumSlot (v).chokeGroup;
+        touchCell (key, (double) key->load(), [key] (double d) { key->store ((int) d); });
+        key->store (group);
+        noteAfter (key, (double) group);
+    }
+
     void setStepPitch (VoiceId v, int step, int semitones)
     {
         Gesture g (*this, "Step pitch");
