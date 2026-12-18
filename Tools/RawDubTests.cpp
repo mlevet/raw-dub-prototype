@@ -2532,6 +2532,85 @@ static void testBassArticulation()
     }
 }
 
+// P6: lanes at every sample rate, with hostile automation. Block-size invariance, finite and bounded output, repeatability.
+static std::vector<float> renderBassRandomCurves (double fs, int block, std::uint64_t seed)
+{
+    AudioEngine e;
+    e.prepare (fs, 2048);
+    e.setTempoBpm (140.0);
+    auto& pat = e.bank<VoiceId::Bass>()[0];
+    pat.setActiveLength (16);
+    juce::Random rnd ((juce::int64) seed);
+    for (int i = 0; i < 16; i += 2) { pat.setOn (i, true); pat.setSemitoneOffset (i, rnd.nextInt (13) - 6); if (rnd.nextInt (3) == 0) pat.setLevel (i, StepLevel::Accent); }
+    e.bass.legato.store (rnd.nextBool());
+    e.bass.getParam (BassParamID::Length)->store (300.0f);
+    e.bass.getParam (BassParamID::AccentMetalFold)->store (1.0f);
+    e.bass.getParam (BassParamID::AccentFocus)->store (1.0f);
+    e.bass.getParam (BassParamID::Settle)->store (60.0f);
+    for (auto id : { BassParamID::Weight, BassParamID::Grit, BassParamID::Focus, BassParamID::Fold, BassParamID::Metal, BassParamID::Instability })
+    {
+        auto& curve = pat.getOrCreateCurve ((int) id, rnd.nextFloat());
+        for (int k = 0; k < curve.getPointCount(); ++k) curve.setPointValue (k, rnd.nextFloat());   // a hard, random automation
+    }
+    e.publishAllPatterns();
+    e.play();
+    const int total = (int) (fs * 3.0);
+    std::vector<float> out ((size_t) total, 0.0f);
+    juce::AudioBuffer<float> buf (2, block);
+    for (int pos = 0; pos < total; pos += block)
+    {
+        const int n = std::min (block, total - pos);
+        buf.clear();
+        e.renderNextBlock (buf, n);
+        for (int i = 0; i < n; ++i) out[(size_t) (pos + i)] = buf.getSample (0, i);
+    }
+    return out;
+}
+
+static void testBassLanesRobust()
+{
+    std::cout << "\n== Bass V2 lanes: sample rates, random curves, accents and Settle together (P6)\n";
+    for (double fs : { 44100.0, 48000.0, 96000.0 })
+    {
+        bool finite = true, bounded = true, identical = true, repeatable = true;
+        for (std::uint64_t seed : { 11ull, 12ull, 13ull })
+        {
+            const auto ref = renderBassRandomCurves (fs, 512, seed);
+            for (float x : ref) { finite = finite && std::isfinite (x); bounded = bounded && std::abs (x) < 1.0f; }
+            identical = identical && renderBassRandomCurves (fs, 64, seed) == ref && renderBassRandomCurves (fs, 2048, seed) == ref;
+            repeatable = repeatable && renderBassRandomCurves (fs, 512, seed) == ref;
+        }
+        const juce::String r = juce::String ((int) fs) + " Hz: ";
+        expect (r + "random DRAW curves on all six lanes with accents and Settle: finite", finite);
+        expect (r + "output stays inside full scale after the master", bounded);
+        expect (r + "bit-identical at block sizes 64, 512 and 2048", identical);
+        expect (r + "repeatable (same seed, same samples)", repeatable);
+    }
+    // a hard step in a lane value (every 32 samples a new random value) is finite, bounded and repeatable at the voice level
+    auto steps = [] (std::uint64_t seed)
+    {
+        BassVoice v; v.prepare (44100.0);
+        juce::Random rnd ((juce::int64) seed);
+        std::vector<float> out (44100 * 2, 0.0f), lane[6];
+        for (auto& l : lane) l.assign (32, 0.0f);
+        v.trigger (0, 1.15f, {}, true);
+        BassLaneView view;
+        const BassParamID ids[6] = { BassParamID::Weight, BassParamID::Grit, BassParamID::Focus, BassParamID::Fold, BassParamID::Metal, BassParamID::Instability };
+        for (int i = 0; i < (int) out.size(); i += 32)
+        {
+            for (int k = 0; k < 6; ++k) { std::fill (lane[k].begin(), lane[k].end(), rnd.nextFloat()); view.v[(size_t) ids[k]] = lane[k].data(); }
+            v.renderAdd (out.data() + i, std::min (32, (int) out.size() - i), 1.0, &view);
+        }
+        return out;
+    };
+    const auto a = steps (5), b = steps (5);
+    bool fin = true; double pk = 0;
+    for (float x : a) { fin = fin && std::isfinite (x); pk = std::max (pk, (double) std::abs (x)); }
+    expect ("hard lane steps every 32 samples: finite", fin);
+    expect ("hard lane steps every 32 samples: peak below 1.8 before the mix gain", pk < 1.8);
+    expect ("hard lane steps every 32 samples: repeatable", a == b);
+}
+
 static void testControlGrid()
 {
     std::cout << "\n== control grid and continuous rate (D5)\n";
@@ -3042,6 +3121,7 @@ int main()
     testBassLowNotes();
     testBassDraw();
     testBassArticulation();
+    testBassLanesRobust();
     testLanesLeaveOtherVoicesAlone();
     testDrumEngineChange (temp.getFile());
     testHitAtEngineSwitch();
