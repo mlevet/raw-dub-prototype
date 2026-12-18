@@ -133,6 +133,20 @@ A bass sine at +9 dBFS in the soft clip takes the kick line down by 10.9 dB (at 
 | P6 | lanes read by the voice (DRAW), lane cap (D8), block-size and sample-rate tests | invariance tests |
 | P7 | UI, presets, demos, gain staging (D6), goldens re-recorded with consent | before/after listening |
 
-## 10. Decisions remaining (summary)
+## 10. Decisions (settled with the user, 2026-12-18) and what remains
 
-D1 accents (3 parameters or DRAW only) · D2 Fold/Focus/Metal tapers · D3 infrasonic protection and its criterion · D4 decimator latency · D5 behaviour at 88.2/96 kHz · D6 final voice gain · D7 accent scope (per note or carry-over) · D8 lane cap · D9 transition smoothing on VPS · D10 format version 3 and unknown keys · D11 Drift · plus: Speed's fate, Settle's range, Nomadix's 4 dB residual (optional), the benchmark pass criterion, Salvation file.
+| # | Decision |
+|---|---|
+| D1 | Three accent parameters: Metal+Fold amount, Focus amount, Decay. Amounts default 0, Decay 150 ms. The existing one-gesture Accent step stays the only trigger. |
+| D2 | Fixed nonlinear sliders, stored as normalised 0..1 (so retuning a table later changes what stored values mean: treat the tables as frozen once files exist). Fold, Focus, Metal and Instability use bite-based tapers (`Tools/analysis/e8b_tapers.py`, `Source/BassV2Tables.h`); Weight is `1.5 u^2`; Grit is M5. Focus: the non-monotonicity is physical (bite dips 10.9 dB, deepest at f 0.071, dips between f 0.059 and 0.513), no monotone map removes it; the taper compresses each dip into about 3% of the travel instead of skipping timbres. |
+| D3 | Moderate-setting criterion (<= -20 dB re the fundamental between 2 Hz and 0.6 f0, B0/E1/C2) provisionally approved; also report absolute energy below 20 Hz; extreme settings including C7 keep infrasonic protection. Remedy chosen after the P3 measurement. |
+| D4 | No latency compensation for now (0.3 to 0.4 ms). |
+| D5 | Fixed 8x at all sample rates. |
+| D6 | Start at -6.6 dB re the 0.5/A voice gain; validate in P7. |
+| D7 | Pending listening (`E9d/wav/D7_*`); the user prefers carry-over. Does not change the parameter table. |
+| D8 | 16 continuous lanes (done in P2: `maxContinuousLanes = 16`). |
+| D9 | Compare no smoothing with 0.5 to 2 ms before accepting clicks; preserve sharp articulations. Offline comparison rendered (`E9d/wav/D9_*`). |
+| D10 | Project format version 3, no backward compatibility. |
+| D11 | Drift retained provisionally, default 0. Speed stays provisional. The Nomadix residual is left alone. |
+
+**P2 as built differs from the table in section 9 in one respect.** The cut-over (replacing the old Bass parameter table, serialising the new one, project format 3, retiring `BassSynth`) cannot coexist with "old path still renders, goldens unchanged": the Bass voice id has one table and one voice. P2 therefore adds the new table, mappings, tapers, lane cap and a silent `BassVoice` skeleton **beside** the old path, tested, not wired. The cut-over, format 3 and the golden re-record (with consent) move to P3 together with the DSP.

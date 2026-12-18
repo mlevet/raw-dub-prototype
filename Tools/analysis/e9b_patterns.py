@@ -39,7 +39,7 @@ def f0_of(semi):
     return TUNE * 2 ** (semi / 12)
 
 
-def build(pat, tau):
+def build(pat, tau, gate=False):
     n = int((BARS * 16 * STEP + 1.2) * SR)
     P = L.const(n, f0=TUNE, **pat['base'])
     env = np.zeros(n)
@@ -54,7 +54,7 @@ def build(pat, tau):
         e[-nr:] *= 0.5 + 0.5 * np.cos(np.pi * np.arange(nr) / nr)
         env[a:b] = e
         if acc:
-            d = np.zeros(n); d[a:] = np.exp(-np.arange(n - a) / SR / tau)
+            d = np.zeros(n); end = b if gate else n; d[a:end] = np.exp(-np.arange(end - a) / SR / tau)   # gate=True: the accent is cut with the note (D7 per-note); False: carries over
             for k, v in ACC[acc].items():
                 P[k] = P[k] + v * d
             acc_log.append((bar, st, acc))
