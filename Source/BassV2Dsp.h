@@ -1,6 +1,6 @@
 // Bass V2 voice DSP (P3), ported unchanged from the validated Tools/bench/bassv2_voice.h (P1). Mirrors Tools/analysis/e6_lib.py render(lock='corr', comp=True,
 // focus='vps_full', os_=8) with the production-oriented structure: 32-sample control tick, shaper at 8x in blocks of 256, polyphase halfband decimation,
-// causal one-cycle correlation lock with a variable window, 20 Hz Butterworth high-pass, analytic compensation target.
+// causal one-cycle correlation lock with a variable window, 4th-order 25 Hz Butterworth high-pass (D3), analytic compensation target (bounded at +12 dB).
 // Evidence: halfband design verified on a dense grid (FIR-DESIGN-TECHNIQUES-001); all approximation coefficients fitted in this repo (coeffs.h).
 #pragma once
 #include <algorithm>
@@ -155,9 +155,9 @@ struct Halfband
 struct Biquad
 {
     double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
-    void design (bool high, double fc, double fs)
+    void design (bool high, double fc, double fs, double q = 0.70710678118654752)
     {
-        const double K = std::tan (kPi * fc / fs), r2 = std::sqrt (2.0), a0 = 1 + r2 * K + K * K;
+        const double K = std::tan (kPi * fc / fs), r2 = 1.0 / q, a0 = 1 + r2 * K + K * K;   // r2 = 1/Q (sqrt 2 for the 2nd-order Butterworth)
         if (high) { b0 = 1 / a0; b1 = -2 / a0; b2 = 1 / a0; }
         else      { b0 = K * K / a0; b1 = 2 * K * K / a0; b2 = K * K / a0; }
         a1 = 2 * (K * K - 1) / a0; a2 = (1 - r2 * K + K * K) / a0;
@@ -194,7 +194,9 @@ public:
         hb[1].design (4 * fs, protectHz, 100, 0.02, kBlock / 2);
         hb[2].design (2 * fs, protectHz, 100, 0.02, kBlock / 4);
         tauOs = hb[0].c + 2 * hb[1].c + 4 * hb[2].c;           // group delay in 8x samples
-        hp.design (true, 20.0, fs);
+        // D3 (approved): 4th-order Butterworth at 25 Hz = two sections, Q = 1/(2 cos(pi/8)) and 1/(2 cos(3 pi/8)); the Sub Lock compensates the product of their responses at f0
+        hp[0].design (true, kHpHz, fs, 0.54119610014619698);
+        hp[1].design (true, kHpHz, fs, 1.3065629648763766);
         nlp.design (false, 1500.0, fs);
         {   // unit-variance normalisation of the Instability noise: output std of the lowpass for white unit-variance input = sqrt(sum h^2)
             Biquad t = nlp; double e = 0;
@@ -208,7 +210,7 @@ public:
     {
         for (auto& h : hb) h.reset();
         std::fill (ringS.begin(), ringS.end(), 0.0); std::fill (ringC.begin(), ringC.end(), 0.0);
-        phase = 0; psi = 0; primed = false; sumS = sumC = 0; Lcur = 0; pos = 0; hp.z1 = hp.z2 = 0; nlp.z1 = nlp.z2 = 0; nzPrev = 0; rng = 0x9E3779B97F4A7C15ull;
+        phase = 0; psi = 0; primed = false; sumS = sumC = 0; Lcur = 0; pos = 0; hp[0].z1 = hp[0].z2 = hp[1].z1 = hp[1].z2 = 0; nlp.z1 = nlp.z2 = 0; nzPrev = 0; rng = 0x9E3779B97F4A7C15ull;
     }
     double latencySamples() const { return (double) tauOs / kOS; }
     int halfbandTaps (int i) const { return hb[i].N; }
@@ -276,7 +278,11 @@ public:
         hb[0].process (s_, a, kBlock); hb[1].process (a, b2, kBlock / 2); hb[2].process (b2, y, kBlock / 4);
 
         // base-rate: lock + high-pass
-        const std::complex<double> DT = kA / hp.response (f0f, fs);
+        // compensation bounded at +12 dB: below about 18 Hz the fundamental is simply attenuated by the high-pass (infrasonic by design) instead of being forced up
+        std::complex<double> hr = hp[0].response (f0f, fs) * hp[1].response (f0f, fs);
+        const double hmag = std::abs (hr);
+        if (hmag < kMaxComp) hr *= kMaxComp / hmag;
+        const std::complex<double> DT = kA / hr;
         for (int i = 0; i < kTick; ++i)
         {
             const double f0i = f0f + (f0to - f0f) * ((double) i / kTick);
@@ -291,7 +297,7 @@ public:
             ++pos;
             const double Ds = sumS / Lt, Dc = sumC / Lt;
             const double lk = (DT.real() - Ds) * sn + (DT.imag() - Dc) * cn;
-            out[i] = (float) hp.tick (Y + lk);
+            out[i] = (float) hp[1].tick (hp[0].tick (Y + lk));
         }
         if ((pos & 0xFFFFF) == 0) resync();
     }
@@ -303,7 +309,8 @@ private:
     static constexpr int kMaxL = 8192;
     double fs = 44100;
     Halfband hb[3];
-    Biquad hp, nlp;
+    Biquad hp[2], nlp;
+    static constexpr double kHpHz = 25.0, kMaxComp = 0.25;   // |H| floor: the compensation never exceeds 1/0.25 = +12 dB
     double noiseGain = 1;
     std::vector<double> ringS, ringC;
     double sumS = 0, sumC = 0; long Lcur = 0, pos = 0;

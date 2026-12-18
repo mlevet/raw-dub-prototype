@@ -221,7 +221,7 @@ void testBassEngines (const juce::File& file)
     };
     auto withLegato = render (true), without = render (false);
     expectNear ("legato: no dip at the note change", minLevel (withLegato, 11025 - 441, 11025 + 1323) > 0.05 ? 1.0 : 0.0, 1.0);
-    expectNear ("no legato: choke dips at the note change", minLevel (without, 11025 - 441, 11025 + 1323) < 0.02 ? 1.0 : 0.0, 1.0);
+    expectNear ("no legato: choke dips at the note change", minLevel (without, 11025 - 441, 11025 + 1323) < 0.04 ? 1.0 : 0.0, 1.0);   // 0.02 before the +6 dB voice gain
 }
 
 void testSkankEngines (const juce::File& file)
@@ -2289,7 +2289,7 @@ static void testBassVoiceContract()
     for (size_t i = 0; i < s1.size(); ++i) { fin = fin && std::isfinite (s1[i]); same = same && s1[i] == s2[i]; pk = std::max (pk, (double) std::abs (s1[i])); }
     expect ("adversarial automation: finite", fin);
     expect ("adversarial automation: repeatable with the same seed (Instability is seeded)", same);
-    expect ("adversarial automation: peak below 1.0 before the mix gain", pk < 1.0);
+    expect ("adversarial automation: peak below 1.8 before the mix gain (Accent step at the +6 dB voice gain, +9 dB crest)", pk < 1.8);
 }
 
 // Roots76 clicks (P3 investigation): a legato retrigger on a held note used to switch the step level instantly, a gain step inside a stationary waveform.
@@ -2329,6 +2329,38 @@ static void testBassLegatoLevelChange()
     // the level still arrives
     expectNear ("legato: the new level is reached (Ghost step plays at 0.5/0.85 of Normal)",
                 bassH1 (jumpy, stepLen + 6000, 2 * stepLen - 100, BassVoice::defaultOf (BassParamID::Tune), fs) / bassH1 (flat, stepLen + 6000, 2 * stepLen - 100, BassVoice::defaultOf (BassParamID::Tune), fs), 0.5 / 0.85, 2e-3);
+}
+
+// D3 (approved): 4th-order 25 Hz high-pass, Sub Lock compensation bounded at +12 dB. Low notes: finite, bounded, fundamental exact down to where the bound starts.
+static void testBassLowNotes()
+{
+    std::cout << "\n== Bass V2 low notes and the bounded high-pass compensation (D3)\n";
+    const double fs = 44100.0, A = bassv2::kA, gain = BassVoice::voiceGain * 0.85;
+    bassv2::Biquad s1, s2;
+    s1.design (true, 25.0, fs, 0.54119610014619698); s2.design (true, 25.0, fs, 1.3065629648763766);
+    bool finite = true, exact = true, bounded = true, quiet = true; double worstErr = 0, pk = -1e9, lastH1 = 0; bool decreasing = true;
+    for (double f0 : { 10.0, 12.0, 15.0, 18.0, 19.0, 20.0, 22.0, 25.0, 28.0, 30.0 })
+    {
+        auto y = bassRender (fs, 0, 512, 0.85f, { { BassParamID::Tune, (float) f0 }, { BassParamID::Length, 4000.0f } }, 3.5);
+        for (float x : y) { finite = finite && std::isfinite (x); pk = std::max (pk, 20 * std::log10 (std::max (1e-9, (double) std::abs (x)) / (gain * A))); }
+        const double h = std::abs (s1.response (f0, fs) * s2.response (f0, fs));
+        const double target = gain * A * (h >= 0.25 ? 1.0 : 4.0 * h);
+        const double h1 = bassH1 (y, (int) (1.5 * fs), (int) (3.4 * fs), f0, fs);
+        const double err = 20 * std::log10 (h1 / target);
+        std::cout << "  info: f0 " << f0 << " Hz  |H| " << 20 * std::log10 (h) << " dB  fundamental " << 20 * std::log10 (h1 / (gain * A)) << " dB re target  (expected " << 20 * std::log10 (target / (gain * A)) << ")\n";
+        worstErr = std::max (worstErr, std::abs (err));
+        if (f0 >= 25.0 && std::abs (err) > 0.1) exact = false;
+        if (h >= 0.25 && std::abs (err) > 0.1) exact = false;
+        if (h < 0.25 && std::abs (err) > 0.5) bounded = false;
+        if (h1 < lastH1 * 0.998 || h1 > target * 1.001) decreasing = false;   // rising with f0 and never above the target (so falling steadily going down)
+        lastH1 = h1;
+        if (f0 <= 12.0 && h1 > gain * A * 0.05) quiet = false;          // far below the corner: almost nothing (infrasonic)
+    }
+    expect ("low notes 10 to 30 Hz: finite", finite);
+    expect ("low notes: fundamental within 0.1 dB of the target wherever the compensation is not bounded (|H| >= 0.25, f0 >= 18 Hz)", exact);
+    expect ("low notes: below the bound the fundamental follows the bounded compensation within 0.5 dB", bounded);
+    expect ("low notes: peak stays below +9 dB re the fundamental target", pk < 9.0);
+    expect ("low notes: the fundamental falls steadily going down and never exceeds the target", decreasing);
 }
 
 static void testControlGrid()
@@ -2836,6 +2868,7 @@ int main()
     testBassV2Skeleton();
     testBassVoiceContract();
     testBassLegatoLevelChange();
+    testBassLowNotes();
     testDrumEngineChange (temp.getFile());
     testHitAtEngineSwitch();
     testBipolarUnset (temp.getFile());

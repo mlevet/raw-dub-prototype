@@ -18,7 +18,7 @@ struct BassVoicingOverrides
     float operator[] (BassParamID id) const { return v[(size_t) id]; }
 };
 
-// Bass V2 voice (P3): asymmetric shaped sine at a fixed 8x, polyphase decimation, one-cycle correlation Sub Lock and a 20 Hz high-pass compensation
+// Bass V2 voice (P3): asymmetric shaped sine at a fixed 8x, polyphase decimation, one-cycle correlation Sub Lock and a 4th-order 25 Hz high-pass compensation
 // (Source/BassV2Dsp.h, validated in Tools/bench against the offline prototype), followed by the note envelope and the step level.
 // Gains are applied AFTER the lock (the lock must see the unscaled signal). One 32-sample tick of control, the same grid the lanes use.
 // P3 reads the continuous knobs once per tick (live) unless the note resolved a curve/override value; Settle, Speed and the accent amounts are stored
@@ -50,8 +50,8 @@ public:
     }
 
     std::atomic<bool> legato { false };
-    // D6: one constexpr, no control. 0.209 is -6.6 dB re 0.5/A (the E9 voice gain); a Normal step (0.85) plays at exactly this gain.
-    static constexpr double voiceGain = 0.209 / 0.85;
+    // D6: one constexpr, no control. E9 voice gain 0.209 (-6.6 dB re 0.5/A) plus the +6 dB approved after the P3 listening; a Normal step (0.85) plays at 0.209 * 1.9953.
+    static constexpr double voiceGain = 0.209 * 1.9952623149688795 / 0.85;
     double latencySamples() const { return voice.latencySamples(); }
 
 private:

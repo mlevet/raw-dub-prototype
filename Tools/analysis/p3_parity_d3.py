@@ -10,13 +10,15 @@ import e6_lib as L
 
 e2, binp, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
+from scipy.signal import butter
 L.load_m5(e2); A, _ = L.A_ref(); SR = 44100
+L.SOS_HP = butter(4, 25 / (SR / 2), 'high', output='sos')   # D3 (approved): the production high-pass, 4th order 25 Hz
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../Source/BassV2Tables.h')).read()
 def tab(n):
     m = re.search(r'k%sTaper\[33\] = \{([^}]*)\}' % n, src); return np.array([float(x.strip().rstrip('f')) for x in m.group(1).split(',')])
 T = {k: tab(k) for k in ('Fold', 'Focus', 'Metal', 'Instab')}
 tp = lambda k, u: float(np.interp(u * 32, np.arange(33), T[k]))
-GAIN = 0.209                                                          # Normal step: voiceGain * 0.85
+GAIN = 0.209 * 10 ** (6 / 20)                                         # Normal step: voiceGain * 0.85 (E9 gain + the approved 6 dB)
 
 SET = {
     'default':  dict(),
