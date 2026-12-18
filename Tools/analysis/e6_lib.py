@@ -138,22 +138,28 @@ def A_ref():
 
 
 # ---------------------------------------------------------------- voice
-def _noise(n, rs):
-    z = sosfilt(butter(2, 1500 / (SR * OS / 2), output='sos'), rs.standard_normal(n))
-    return z / z.std()
+def _noise(n, rs, os_=OS):
+    """Instability noise: generated at the BASE rate (rms 1, lowpass 1.5 kHz) and interpolated, so every oversampling factor sees the same signal."""
+    nb = n // os_ + 2
+    z = sosfilt(butter(2, 1500 / (SR / 2), output='sos'), rs.standard_normal(nb))
+    z = z / z.std()
+    return np.interp(np.arange(n) / os_, np.arange(nb), z)
 
 
 GRID = 32          # ControlGrid.h: controlGridSize
 
 
-def lanes(P, keys=('b', 'g', 'w', 'f', 'I', 'sig')):
+def lanes(P, keys=('b', 'g', 'w', 'f', 'I', 'sig'), grid=None):
     """emulate ControlGrid lanes: targets sampled at grid points, per-sample linear ramp from the previous target (one period late)."""
     n = len(P['f0'])
+    gr = GRID if grid is None else grid
     i = np.arange(n)
-    k, fr = i // GRID, (i % GRID) / GRID
+    if gr == 0:                                  # ideal: every parameter exactly per sample, no lane
+        return dict(P), i // GRID, np.zeros(n)
+    k, fr = i // gr, (i % gr) / gr
     out = dict(P)
     for key in keys:
-        T = P[key][::GRID]
+        T = P[key][::gr]
         prev = T[np.maximum(k - 1, 0)]
         out[key] = prev + (T[np.minimum(k, len(T) - 1)] - prev) * fr
     return out, k, fr
@@ -176,11 +182,11 @@ def Pl_t(Pl, key, idx):
 N_QUAD = 512
 
 
-def render(P, A, lock='none', comp=True, focus='none', os_=OS, seed=1, nquad=None):
+def render(P, A, lock='none', comp=True, focus='none', os_=OS, seed=1, nquad=None, grid=None):
     """P: dict of arrays (length n at SR): f0, b, g, w, f, I, R, sig. Returns dict(y, pre, lock, theta)."""
     n = len(P['f0'])
     raw = P
-    P, kk_, fr_ = lanes(P)
+    P, kk_, fr_ = lanes(P, grid=grid)
     P['_raw'] = raw
     up = lambda a: np.interp(np.arange(n * os_) / os_, np.arange(n), a)
     f0o = up(P['f0'])
@@ -191,7 +197,7 @@ def render(P, A, lock='none', comp=True, focus='none', os_=OS, seed=1, nquad=Non
     if focus.startswith('vps'):
         v_sr = vps_map(P['f'], focus)
         v = up(v_sr)
-    nz = _noise(n * os_, np.random.default_rng(seed)) if np.any(P['sig'] > 0) else 0.0
+    nz = _noise(n * os_, np.random.default_rng(seed), os_) if np.any(P['sig'] > 0) else 0.0
     Io, Ro, so = up(P['I']), float(P['R'][0]), up(P['sig'])      # R is constant within a note
     arg = 2 * np.pi * gv(phi_w, v) - np.pi / 2 + Io * np.sin(2 * np.pi * Ro * phi_u + so * nz)
     y = shaper(np.sin(arg), up(P['b']), g2k(up(P['g'])), up(P['w']))
