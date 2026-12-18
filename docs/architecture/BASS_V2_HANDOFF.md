@@ -49,7 +49,7 @@ The assessment's DSP source rule applies: the DSP Integration Sheet is the bindi
 
 - **Voice model:** `VoiceId::Bass` is a legacy voice (7 legacy + 12 extra drum voices, 19 in all). Bass has no engine slots.
 - **Parameters:** one `constexpr` table per scope in `ParamInfo.h` (name, min, max, `curveCapable`, `rate`, `scope`).
-  `BassParamID` today has 19 entries, appended in order **only because saved projects needed it**; the
+  `BassParamID` today has 20 entries, appended in order **only because saved projects needed it**; the
   assessment says to renumber once when the engines go.
 - **Continuous rate:** `ParamRate::continuous` parameters are evaluated every 32 samples from the transport
   (`ControlGrid.h`), ramped linearly per sample; lanes are registered with `AudioEngine` and read with
