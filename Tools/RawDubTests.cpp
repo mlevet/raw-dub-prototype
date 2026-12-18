@@ -2437,6 +2437,37 @@ static void testBassDraw()
     expect ("a constant Fold lane renders exactly what the same knob renders", render (&dummy) == render (nullptr));
 }
 
+// P4: the Bass lanes must not change any other voice (the grid does not cut render chunks). Roots76 at 48 kHz was the case that showed it: Skank, Hi-Hat and Perc differed
+// when the engine rendered in chunks of 32 samples. The render of everything but the bass is bit-identical with the Bass lanes present and absent.
+static void testLanesLeaveOtherVoicesAlone()
+{
+    std::cout << "\n== Bass lanes leave the other voices unchanged\n";
+    auto demo = juce::File (__FILE__).getParentDirectory().getParentDirectory().getChildFile ("demos/Roots76.json");
+    auto render = [&] (bool lanes)
+    {
+        AudioEngine e;
+        if (! (demo.existsAsFile() && ProjectIO::load (e, demo))) return std::vector<float>();
+        e.prepare (48000.0, 512);
+        e.mix[(size_t) VoiceId::Bass].mute.store (true);
+        if (! lanes) e.clearContinuousParams();
+        e.requestPlaySong();
+        e.play();
+        const int total = 48000 * 8;                         // the first difference used to be at 3.75 s
+        std::vector<float> out ((size_t) total);
+        juce::AudioBuffer<float> buf (2, 512);
+        for (int pos = 0; pos < total; pos += 512)
+        {
+            const int n = std::min (512, total - pos);
+            e.renderNextBlock (buf, n);
+            for (int i = 0; i < n; ++i) out[(size_t) (pos + i)] = buf.getSample (0, i) + 0.5f * buf.getSample (1, i);
+        }
+        return out;
+    };
+    const auto withLanes = render (true), without = render (false);
+    expect ("Roots76 loads for the lane test", ! withLanes.empty());
+    expect ("everything but the bass renders bit-identically with the Bass lanes present (48 kHz, 8 s)", withLanes == without);
+}
+
 static void testControlGrid()
 {
     std::cout << "\n== control grid and continuous rate (D5)\n";
@@ -2946,6 +2977,7 @@ int main()
     testBassLegatoLevelChange();
     testBassLowNotes();
     testBassDraw();
+    testLanesLeaveOtherVoicesAlone();
     testDrumEngineChange (temp.getFile());
     testHitAtEngineSwitch();
     testBipolarUnset (temp.getFile());

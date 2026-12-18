@@ -251,6 +251,7 @@ void AudioEngine::prepare (double newSampleRate, int blockSizeHint)
     for (auto& scratch : returnScratch)
         scratch.assign ((size_t) scratchSize, 0.0f);
     dummyRight.assign ((size_t) scratchSize, 0.0f);
+    ensureLaneCapacity (scratchSize);
 }
 
 void AudioEngine::play() { pendingCommand.store (TransportCmd::Play); }
@@ -417,6 +418,16 @@ std::atomic<float>* AudioEngine::voiceParamOf (VoiceId v, VoiceParamID id)
     return nullptr;
 }
 
+void AudioEngine::ensureLaneCapacity (int numSamples)
+{
+    // message thread (prepare) normally; the audio thread only if a host sends a call larger than announced, like the scratch buffers
+    if (numSamples <= laneCapacity)
+        return;
+    laneCapacity = numSamples;
+    for (auto& lane : lanes)
+        lane.out.assign ((size_t) laneCapacity, 0.0f);
+}
+
 bool AudioEngine::addContinuousParam (VoiceId v, int paramId)
 {
     const int n = laneCount.load();
@@ -425,16 +436,17 @@ bool AudioEngine::addContinuousParam (VoiceId v, int paramId)
     lanes[(size_t) n] = ContinuousLane {};
     lanes[(size_t) n].voice = v;
     lanes[(size_t) n].paramId = paramId;
+    lanes[(size_t) n].out.assign ((size_t) laneCapacity, 0.0f);
     laneCount.store (n + 1);
     return true;
 }
 
 // The lane targets at a grid point: the value the curve (or section override)
 // gives at the musical position, the fraction of the pattern played so far.
-void AudioEngine::evaluateLanes (double spStep)
+void AudioEngine::evaluateLanes (double spStep, int offset)
 {
     const auto& gp = globalPatterns[(size_t) currentGlobalPatternSlot.load()];
-    const double intoStep = spStep > 0.0 ? juce::jlimit (0.0, 0.999999, (double) (transportSample - stepStartSample) / spStep) : 0.0;
+    const double intoStep = spStep > 0.0 ? juce::jlimit (0.0, 0.999999, (double) (transportSample + offset - stepStartSample) / spStep) : 0.0;
     const int n = laneCount.load();
     for (int i = 0; i < n; ++i)
     {
@@ -898,6 +910,7 @@ void AudioEngine::applyLiveEvent (const LiveEvent& e)
 void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamples)
 {
     buffer.clear();
+    ensureLaneCapacity (numSamples);
 
     // Transport start re-syncs the audio thread's pattern copies from the
     // model (whatever was set up before Play is what plays); while stopped
@@ -1002,22 +1015,28 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
             if (rolls.pending())
                 chunk = juce::jmin ((long long) chunk, juce::jmax (1LL, rolls.nextDue() - transportSample));
 
-            // D5: with continuous lanes, chunks also end at control grid points
-            // (counted from the transport start) and each lane is evaluated at
-            // the start of its period. No lanes: nothing here runs.
+            // D5: with continuous lanes, each lane is evaluated at every control grid point
+            // inside the chunk (counted from the transport start) and its per-sample values
+            // for the whole chunk are written. The chunk itself is NOT cut at grid points,
+            // so voices that do not read a lane render exactly as they would without lanes.
             const int laneN = laneCount.load();
             lanesLive = laneN > 0;
             if (laneN > 0)
             {
-                const int intoPeriod = (int) (transportSample % controlGridSize);
-                chunk = juce::jmin (chunk, controlGridSize - intoPeriod);
-                if (intoPeriod == 0)
-                    evaluateLanes (spStep);
-                for (int i = 0; i < laneN; ++i)
+                for (int pos = 0; pos < chunk;)
                 {
-                    lanes[(size_t) i].fill (intoPeriod, chunk);
-                    if (laneObserver != nullptr)
-                        laneObserver (laneObserverContext, i, transportSample, lanes[(size_t) i].out.data(), chunk);
+                    const int intoPeriod = (int) ((transportSample + pos) % controlGridSize);
+                    const int n = juce::jmin (chunk - pos, controlGridSize - intoPeriod);
+                    if (intoPeriod == 0)
+                        evaluateLanes (spStep, pos);
+                    for (int i = 0; i < laneN; ++i)
+                    {
+                        float* dst = lanes[(size_t) i].out.data() + pos;
+                        lanes[(size_t) i].fill (intoPeriod, n, dst);
+                        if (laneObserver != nullptr)
+                            laneObserver (laneObserverContext, i, transportSample + pos, dst, n);
+                    }
+                    pos += n;
                 }
             }
 

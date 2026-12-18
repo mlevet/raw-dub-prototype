@@ -255,11 +255,11 @@ public:
     void setDrumEngine (VoiceId v, DrumEngine e) { drumSlot (v).engine.store ((int) e); }
     void clearContinuousParams() { laneCount.store (0); }
     int getContinuousLaneCount() const { return laneCount.load(); }
-    // The current chunk's per-sample values of a lane (at most controlGridSize
-    // samples, valid while the chunk renders); how a synth reads them later.
+    // The current chunk's per-sample values of a lane (the whole chunk, valid
+    // while the chunk renders); how a synth reads them.
     const float* getLaneValues (int lane) const { return lanes[(size_t) lane].out.data(); }
-    // Test seam, audio thread: once per lane per chunk, with the transport
-    // sample of the chunk's first sample.
+    // Test seam, audio thread: once per lane per grid period inside a chunk (at most
+    // controlGridSize values), with the transport sample of the first value.
     using LaneObserver = void (*) (void* context, int lane, std::int64_t firstTransportSample, const float* values, int n);
     void setLaneObserver (LaneObserver f, void* context) { laneObserver = f; laneObserverContext = context; }
 
@@ -886,12 +886,14 @@ private:
     std::int64_t stepStartSample = 0;
     std::array<ContinuousLane, maxContinuousLanes> lanes;
     std::atomic<int> laneCount { 0 };
+    int laneCapacity = 0;
     bool lanesLive = false;   // audio thread: the lanes' out[] hold this chunk's values (transport running, lanes present)
     HitObserver hitObserver = nullptr;
     void* hitObserverContext = nullptr;
     LaneObserver laneObserver = nullptr;
     void* laneObserverContext = nullptr;
-    void evaluateLanes (double samplesPerStepNow);
+    void evaluateLanes (double samplesPerStepNow, int sampleOffsetInChunk);
+    void ensureLaneCapacity (int numSamples);
     // drum slots: trigger / render whichever engine the slot runs
     int syncDrumEngine (DrumVoice& slot);   // returns the engine now sounding
     void triggerDrum (VoiceId v, float levelGain, int semitoneOffset, float fraction, const GlobalPattern& gp, float decayScale = 1.0f);
