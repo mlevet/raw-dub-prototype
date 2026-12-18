@@ -22,9 +22,13 @@ target_sources(RawDubPrototype PRIVATE
     Source/AudioEngine.h
     Source/AudioEngine.cpp
     Source/KickSynth.h
+    Source/BassVoice.h
+    Source/BassV2Dsp.h
+    Source/BassV2Mapping.h
+    Source/BassV2Tables.h
+    Source/BassV2Coeffs.h
     Source/KickSynth.cpp
-    Source/BassSynth.h
-    Source/BassSynth.cpp
+    Source/BassVoice.cpp
     Source/SkankSynth.h
     Source/SkankSynth.cpp
     Source/SnareSynth.h
@@ -75,7 +79,7 @@ juce_generate_juce_header(RawDubRender)
 target_sources(RawDubRender PRIVATE
     Tools/RawDubRender.cpp
     Source/KickSynth.cpp
-    Source/BassSynth.cpp
+    Source/BassVoice.cpp
     Source/SkankSynth.cpp
     Source/SnareSynth.cpp
     Source/HiHatSynth.cpp
@@ -108,7 +112,7 @@ target_sources(RawDubTests PRIVATE
     Source/AudioEngine.cpp
     Source/ProjectIO.cpp
     Source/KickSynth.cpp
-    Source/BassSynth.cpp
+    Source/BassVoice.cpp
     Source/SkankSynth.cpp
     Source/SnareSynth.cpp
     Source/HiHatSynth.cpp
@@ -142,7 +146,7 @@ target_sources(RawDubDemo PRIVATE
     Source/AudioEngine.cpp
     Source/ProjectIO.cpp
     Source/KickSynth.cpp
-    Source/BassSynth.cpp
+    Source/BassVoice.cpp
     Source/SkankSynth.cpp
     Source/SnareSynth.cpp
     Source/HiHatSynth.cpp
@@ -170,7 +174,7 @@ set(RAWDUB_ENGINE_SOURCES
     Source/AudioEngine.cpp
     Source/ProjectIO.cpp
     Source/KickSynth.cpp
-    Source/BassSynth.cpp
+    Source/BassVoice.cpp
     Source/SkankSynth.cpp
     Source/SnareSynth.cpp
     Source/HiHatSynth.cpp

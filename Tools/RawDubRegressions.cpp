@@ -33,7 +33,7 @@
 #include "../Source/AudioEngine.h"
 #include "../Source/ProjectIO.h"
 #include "../Source/KickSynth.h"
-#include "../Source/BassSynth.h"
+#include "../Source/BassVoice.h"
 #include "../Source/SkankSynth.h"
 #include "../Source/SnareSynth.h"
 #include "../Source/HiHatSynth.h"
@@ -264,18 +264,15 @@ void skankCase (const juce::String& label, float cutoff, float res, double peakL
     }, peakLimit);
 }
 
-// Bass on a key-tracked engine: a note `semitones` above the base pushes the
-// effective cutoff up by the same ratio (BassSynth.cpp, filter key tracking).
-void bassCase (const juce::String& label, BassEngine engine, float cutoff, float res, int semitones, double peakLimit)
+// Bass V2 at one setting (normalised sliders), a note `semitones` above the base.
+void bassCase (const juce::String& label, std::initializer_list<std::pair<BassParamID, float>> set, int semitones, double peakLimit)
 {
     judgeRates ("Bass " + label, [&] (double sr)
     {
-        BassSynth v;
+        BassVoice v;
         v.prepare (sr);
-        v.engine.store ((int) engine);
-        v.cutoffHz.store (cutoff);
-        v.resonance.store (res);
-        return renderVoice (sr, runSeconds, fourHits, [&] { v.trigger (semitones); }, [&] (float* o, int n) { v.renderAdd (o, n); });
+        for (auto& kv : set) v.getParam (kv.first)->store (kv.second);
+        return renderVoice (sr, runSeconds, fourHits, [&] { v.trigger (semitones, 0.85f); }, [&] (float* o, int n) { v.renderAdd (o, n); });
     }, peakLimit);
 }
 
@@ -287,7 +284,7 @@ void contractSilence()
     for (double sr : rates)
     {
         KickSynth kick;   kick.prepare (sr);
-        BassSynth bass;   bass.prepare (sr);
+        BassVoice bass;   bass.prepare (sr);
         SkankSynth skank; skank.prepare (sr);
         SnareSynth snare; snare.prepare (sr);
         HiHatSynth hihat; hihat.prepare (sr);
@@ -315,7 +312,7 @@ void contractDemoSettings()
     hihatCase ("6 kHz res 0.1", 6000.0f, 0.1f, 2.0);
     percCase ("filter off, drive 0.1", 20000.0f, 0.1f, 2.0);
     skankCase ("2.5 kHz res 0.78", 2490.0f, 0.78f, 2.0);
-    bassCase ("Analog default cutoff", BassEngine::Analog, 1200.0f, 0.1f, 0, 2.0);
+    bassCase ("default", {}, 0, 2.0);
 }
 
 void contractCutoffJumps()
@@ -387,7 +384,7 @@ void knownFilterInstability()
     hihatCase ("12 kHz res 0.1", 12000.0f, 0.1f, 2.0);
     kickCase ("10 kHz res 0", 10000.0f, 0.0f, 2.0);
     skankCase ("15 kHz res 0.1", 15000.0f, 0.1f, 2.0);
-    bassCase ("Analog 4 kHz res 0.1, +36 st (key tracking)", BassEngine::Analog, 4000.0f, 0.1f, 36, 2.0);
+    bassCase ("everything high, +36 st", { { BassParamID::Weight, 1.0f }, { BassParamID::Grit, 1.0f }, { BassParamID::Focus, 1.0f }, { BassParamID::Fold, 1.0f }, { BassParamID::Metal, 1.0f }, { BassParamID::Instability, 1.0f } }, 36, 2.0);
 }
 
 void contractPercIntoDelay()

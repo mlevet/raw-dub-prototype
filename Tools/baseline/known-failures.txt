@@ -1,7 +1,5 @@
 # Known DSP failures: one ID per failing check of `RawDubRegressions known-failures` (group | label).
 # Tools/check.sh fails on any ID not listed here; it reports listed IDs that now pass (remove them).
-Chamberlin filters in their unstable region | Bass Analog 4 kHz res 0.1, +36 st (key tracking) @ 44100 Hz
-Chamberlin filters in their unstable region | Bass Analog 4 kHz res 0.1, +36 st (key tracking) @ 48000 Hz
 Chamberlin filters in their unstable region | Hi-Hat 12 kHz res 0.1 @ 44100 Hz
 Chamberlin filters in their unstable region | Hi-Hat 12 kHz res 0.1 @ 48000 Hz
 Chamberlin filters in their unstable region | Kick 10 kHz res 0 @ 44100 Hz

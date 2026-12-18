@@ -16,9 +16,9 @@ namespace ProjectIO
     bool save (AudioEngine& engine, const juce::File& file);
     // The version this build writes and the only one it reads (D7): older
     // files are refused, never migrated.
-    constexpr int formatVersion = 2;
+    constexpr int formatVersion = 3;
 
-    // False if the file is missing, damaged or not formatVersion 2; the
+    // False if the file is missing, damaged or not formatVersion 3; the
     // reason goes to errorMessage, and the engine is left untouched (the
     // whole file is checked before the first change).
     bool load (AudioEngine& engine, const juce::File& file, juce::String* errorMessage = nullptr);

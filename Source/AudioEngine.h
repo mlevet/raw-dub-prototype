@@ -3,7 +3,7 @@
 #include "DrumVoice.h"
 #include "RollScheduler.h"
 #include "KickSynth.h"
-#include "BassSynth.h"
+#include "BassVoice.h"
 #include "SkankSynth.h"
 #include "SnareSynth.h"
 #include "HiHatSynth.h"
@@ -109,7 +109,7 @@ public:
     HiHatSynth& hihat = drumSlots[2].hihat;
     // tuned percussion voice (Resonator.h) - SOUND_PLAN.txt Phase 6
     PercSynth& perc = drumSlots[3].perc;
-    BassSynth bass;
+    BassVoice bass;
     SkankSynth skank;
     // melody voice (leads / horns) - SOUND_PLAN.txt Phase 7
     LeadSynth lead;

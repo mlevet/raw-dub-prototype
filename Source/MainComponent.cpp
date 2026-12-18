@@ -659,34 +659,6 @@ MainComponent::MainComponent()
     pageContent.addAndMakeVisible (bassTitleLabel);
     bassTitleLabel.setFont (juce::Font (20.0f, juce::Font::bold));
 
-    pageContent.addAndMakeVisible (bassHarmonicModeButton);
-    bassHarmonicModeButton.onClick = [this]
-    {
-        bool nowAM = ! engine.bass.useAMMode.load();
-        edit.setValue (engine.bass.useAMMode, nowAM);
-        bassHarmonicModeButton.setButtonText (nowAM ? "Harmonic: AM" : "Harmonic: Drive");
-    };
-
-    pageContent.addAndMakeVisible (bassAmRatioLabel);
-
-    {
-        const char* ratioLabels[3] = { "1:1", "2:1", "3:1" };
-        const float ratioValues[3] = { 1.0f, 2.0f, 3.0f };
-
-        for (int i = 0; i < 3; ++i)
-        {
-            auto& b = bassAmRatioButtons[(size_t) i];
-            pageContent.addAndMakeVisible (b);
-            b.setButtonText (ratioLabels[i]);
-            b.setClickingTogglesState (true);
-            b.setRadioGroupId (5001);
-            b.setToggleState (i == 0, juce::dontSendNotification);
-
-            float value = ratioValues[i];
-            b.onClick = [this, value] { edit.setValue (engine.bass.amRatio, value); };
-        }
-    }
-
     {
         using RawDub::BassParamID;
         // every continuous Bass param is curve+override-capable now (see
@@ -700,54 +672,38 @@ MainComponent::MainComponent()
         // (saturation) -> filter (Cutoff/Resonance) -> envelope (Length),
         // AM Depth, then the three Transient modules. currentInstrumentTab
         // 1 = Bass, see switchInstrumentTab.
-        setupCurveableParam (bassCurveRows[0], "Tune",   engine.bass.tuneHz,    30.0,  120.0,  1.0,  (int) BassParamID::Tune,   1, bassPattern, bassOverrides);
-        setupCurveableParam (bassCurveRows[1], "Drive",  engine.bass.drive,     0.0,   1.0,    0.01, (int) BassParamID::Drive,  1, bassPattern, bassOverrides);
-        setupCurveableParam (bassCurveRows[2], "Cutoff", engine.bass.cutoffHz,  100.0, 4000.0, 10.0, (int) BassParamID::Cutoff, 1, bassPattern, bassOverrides);
-        setupCurveableParam (bassCurveRows[3], "Resonance", engine.bass.resonance, 0.0, 0.95, 0.01,  (int) BassParamID::Resonance, 1, bassPattern, bassOverrides);
-        setupCurveableParam (bassCurveRows[4], "Length", engine.bass.decayMs,   50.0,  4000.0, 10.0, (int) BassParamID::Length, 1, bassPattern, bassOverrides);
-        setupCurveableParam (bassCurveRows[5], "AM Depth", engine.bass.amDepth, 0.0,   1.0,    0.01, (int) BassParamID::AmDepth, 1, bassPattern, bassOverrides);
-        setupCurveableParam (bassCurveRows[6], "Amount", engine.bass.pitchEnvAmount,   0.0, 12.0,   0.1,  (int) BassParamID::PitchEnvAmount, 1, bassPattern, bassOverrides);
-        setupCurveableParam (bassCurveRows[7], "Decay",  engine.bass.pitchEnvDecayMs,  10.0, 300.0, 5.0,  (int) BassParamID::PitchEnvDecay, 1, bassPattern, bassOverrides);
-        setupCurveableParam (bassCurveRows[8], "Amount", engine.bass.filterEnvAmount,  0.0, 3000.0, 10.0, (int) BassParamID::FilterEnvAmount, 1, bassPattern, bassOverrides);
-        setupCurveableParam (bassCurveRows[9], "Decay",  engine.bass.filterEnvDecayMs, 10.0, 300.0, 5.0,  (int) BassParamID::FilterEnvDecay, 1, bassPattern, bassOverrides);
-        setupCurveableParam (bassCurveRows[10], "Amount", engine.bass.driveTransientAmount, 0.0, 1.0, 0.01, (int) BassParamID::DriveTransientAmount, 1, bassPattern, bassOverrides);
-        setupCurveableParam (bassCurveRows[11], "Delay Send", engine.mix[(size_t) RawDub::VoiceId::Bass].sends[0], 0.0, 1.0, 0.01, RawDub::voiceParamId (RawDub::VoiceParamID::Send0), 1, bassPattern, bassOverrides);
-
-        // engine + motion rows - ranges must match resolveBassVoicingOverrides
-        struct EngineRowSpec { const char* name; BassParamID id; double minV, maxV, step; };
-        const EngineRowSpec engineSpecs[] = {
-            { "Color",       BassParamID::Color,      0.0, 1.0,    0.01 },
-            { "Color Env",   BassParamID::ColorEnv,   0.0, 1.0,    0.01 },
-            { "Color Decay", BassParamID::ColorDecay, 5.0, 1000.0, 1.0 },
-            { "Sub",         BassParamID::Sub,        0.0, 1.0,    0.01 },
-            { "Ratio",       BassParamID::Ratio,      0.5, 8.0,    0.5 },
-            { "Feedback",    BassParamID::Feedback,   0.0, 1.0,    0.01 },
-            { "Warmth",      BassParamID::Warmth,     0.0, 1.0,    0.01 },
-            { "Glide",       BassParamID::Glide,      0.0, 300.0,  1.0 },
-            { "Drift",       BassParamID::Drift,      0.0, 50.0,   0.5 },
+        // the sixteen Bass V2 parameters in BassParamID order; the six timbre ones store a normalised 0..1 value (tapers in BassV2Mapping.h)
+        struct RowSpec { const char* name; BassParamID id; double minV, maxV, step; };
+        const RowSpec specs[] = {
+            { "Tune",        BassParamID::Tune,            30.0, 120.0,  1.0 },
+            { "Weight",      BassParamID::Weight,          0.0,  1.0,    0.01 },
+            { "Grit",        BassParamID::Grit,            0.0,  1.0,    0.01 },
+            { "Focus",       BassParamID::Focus,           0.0,  1.0,    0.01 },
+            { "Fold",        BassParamID::Fold,            0.0,  1.0,    0.01 },
+            { "Metal",       BassParamID::Metal,           0.0,  1.0,    0.01 },
+            { "Metal Ratio", BassParamID::MetalRatio,      1.0,  8.0,    0.01 },
+            { "Instability", BassParamID::Instability,     0.0,  1.0,    0.01 },
+            { "Settle",      BassParamID::Settle,         -100.0, 100.0, 1.0 },
+            { "Speed",       BassParamID::Speed,           20.0, 500.0,  1.0 },
+            { "Length",      BassParamID::Length,          50.0, 4000.0, 10.0 },
+            { "Glide",       BassParamID::Glide,           0.0,  300.0,  1.0 },
+            { "Drift",       BassParamID::Drift,           0.0,  50.0,   0.5 },
+            { "Accent Metal+Fold", BassParamID::AccentMetalFold, 0.0, 1.0, 0.01 },
+            { "Accent Focus",      BassParamID::AccentFocus,     0.0, 1.0, 0.01 },
+            { "Accent Decay",      BassParamID::AccentDecay,     20.0, 1000.0, 1.0 },
         };
-        static_assert (std::size (engineSpecs) == std::tuple_size<decltype (bassEngineRows)>::value);
-        for (size_t i = 0; i < bassEngineRows.size(); ++i)
-            setupCurveableParam (bassEngineRows[i], engineSpecs[i].name, *engine.bass.getParam (engineSpecs[i].id),
-                                 engineSpecs[i].minV, engineSpecs[i].maxV, engineSpecs[i].step, (int) engineSpecs[i].id, 1, bassPattern, bassOverrides);
+        static_assert (std::size (specs) == (size_t) BassParamID::Count);
+        for (size_t i = 0; i < std::size (specs); ++i)
+            setupCurveableParam (bassCurveRows[i], specs[i].name, *engine.bass.getParam (specs[i].id), specs[i].minV, specs[i].maxV, specs[i].step, (int) specs[i].id, 1, bassPattern, bassOverrides);
+        setupCurveableParam (bassCurveRows[(size_t) BassParamID::Count], "Delay Send", engine.mix[(size_t) RawDub::VoiceId::Bass].sends[0], 0.0, 1.0, 0.01, RawDub::voiceParamId (RawDub::VoiceParamID::Send0), 1, bassPattern, bassOverrides);
+        // stored and curve-capable, but not audible before P5 (articulation): hidden until they do something
+        for (auto id : { BassParamID::Settle, BassParamID::Speed, BassParamID::AccentMetalFold, BassParamID::AccentFocus, BassParamID::AccentDecay })
+            bassCurveRows[(size_t) id].hidden = true;
 
         for (auto* heading : { &bassSoundHeading, &bassMotionHeading })
         {
             pageContent.addAndMakeVisible (*heading);
             heading->setFont (juce::Font (14.0f, juce::Font::bold));
-        }
-        pageContent.addAndMakeVisible (bassEngineLabel);
-        const char* engineNames[] = { "Classic", "Analog", "PD", "FM" };
-        for (int i = 0; i < (int) bassEngineButtons.size(); ++i)
-        {
-            auto& btn = bassEngineButtons[(size_t) i];
-            btn.setButtonText (engineNames[i]);
-            pageContent.addAndMakeVisible (btn);
-            btn.onClick = [this, i]
-            {
-                edit.setValue (engine.bass.engine, i);
-                refreshBassEngine();
-            };
         }
         pageContent.addAndMakeVisible (bassLegatoButton);
         bassLegatoButton.onClick = [this]
@@ -764,8 +720,6 @@ MainComponent::MainComponent()
             {
                 edit.applyPreset (engine.bass, preset);
                 for (auto& row : bassCurveRows)
-                    refreshOverrideControls (row);
-                for (auto& row : bassEngineRows)
                     refreshOverrideControls (row);
                 refreshBassEngine();
             };
@@ -794,12 +748,6 @@ MainComponent::MainComponent()
             gestureOnDrag (row.slider);
         }
 
-        pageContent.addAndMakeVisible (bassPitchTransientLabel);
-        pageContent.addAndMakeVisible (bassFilterTransientLabel);
-        pageContent.addAndMakeVisible (bassDriveTransientLabel);
-        bassPitchTransientLabel.setFont (juce::Font (14.0f, juce::Font::bold));
-        bassFilterTransientLabel.setFont (juce::Font (14.0f, juce::Font::bold));
-        bassDriveTransientLabel.setFont (juce::Font (14.0f, juce::Font::bold));
     }
 
     // --- Skank (sequenced, see SkankSynth.h) ---
@@ -1876,7 +1824,6 @@ MainComponent::MainComponent()
     for (auto& btn : kickPatternBankButtons) kickComponents.push_back (&btn);
 
     bassComponents = { &bassTriggerButton, &bassClearButton, &bassMuteButton, &bassTitleLabel, &bassLengthLabel, &bassPatternBankLabel,
-                        &bassHarmonicModeButton, &bassAmRatioLabel,
                         &bassSharedLabel, &bassMakeUniqueButton, &bassCopyButton, &bassPasteButton, &bassPitchRangeLabel };
     for (auto& btn : bassStepButtons) bassComponents.push_back (&btn);
     for (auto& row : bassCurveRows)
@@ -1886,22 +1833,11 @@ MainComponent::MainComponent()
         bassComponents.push_back (&row.curveEditor);
     }
     for (auto& row : bassPlainRows) { bassComponents.push_back (&row.label); bassComponents.push_back (&row.slider); }
-    bassComponents.push_back (&bassPitchTransientLabel);
-    bassComponents.push_back (&bassFilterTransientLabel);
-    bassComponents.push_back (&bassDriveTransientLabel);
     for (auto& btn : bassLengthButtons) bassComponents.push_back (&btn);
     for (auto& btn : bassPageButtons) bassComponents.push_back (&btn);
     for (auto& btn : bassPatternBankButtons) bassComponents.push_back (&btn);
-    for (auto& btn : bassAmRatioButtons) bassComponents.push_back (&btn);
-    for (auto& row : bassEngineRows)
-    {
-        bassComponents.push_back (&row.label);
-        bassComponents.push_back (&row.slider);
-        bassComponents.push_back (&row.curveEditor);
-    }
-    for (auto* c : std::initializer_list<juce::Component*> { &bassEngineLabel, &bassLegatoButton, &bassPresetLabel, &bassSoundHeading, &bassMotionHeading })
+    for (auto* c : std::initializer_list<juce::Component*> { &bassLegatoButton, &bassPresetLabel, &bassSoundHeading, &bassMotionHeading })
         bassComponents.push_back (c);
-    for (auto& btn : bassEngineButtons) bassComponents.push_back (&btn);
     for (auto& btn : bassPresetButtons) bassComponents.push_back (btn.get());
 
     skankComponents = { &skankTriggerButton, &skankClearButton, &skankMuteButton, &skankTitleLabel, &skankMajorButton, &skankMinorButton,
@@ -2381,8 +2317,6 @@ int MainComponent::layoutBassSection (juce::Rectangle<int> area)
     bassClearButton.setBounds (bassHeader.removeFromLeft (70));
     bassHeader.removeFromLeft (6);
     bassMuteButton.setBounds (bassHeader.removeFromLeft (70));
-    bassHeader.removeFromLeft (6);
-    bassHarmonicModeButton.setBounds (bassHeader.removeFromLeft (120));
 
     area.removeFromTop (8);
 
@@ -2422,13 +2356,6 @@ int MainComponent::layoutBassSection (juce::Rectangle<int> area)
     area.removeFromTop (8);
 
     auto bassEngineRow = area.removeFromTop (28);
-    bassEngineLabel.setBounds (bassEngineRow.removeFromLeft (60));
-    for (auto& btn : bassEngineButtons)
-    {
-        btn.setBounds (bassEngineRow.removeFromLeft (70));
-        bassEngineRow.removeFromLeft (6);
-    }
-    bassEngineRow.removeFromLeft (14);
     bassLegatoButton.setBounds (bassEngineRow.removeFromLeft (80));
 
     area.removeFromTop (8);
@@ -2442,25 +2369,6 @@ int MainComponent::layoutBassSection (juce::Rectangle<int> area)
     }
 
     area.removeFromTop (8);
-
-    // AM ratio and the Drive/AM switch are Classic-engine controls
-    bool classic = engine.bass.engine.load() == (int) RawDub::BassEngine::Classic;
-    bassHarmonicModeButton.setVisible (classic && currentInstrumentTab == 1);
-    bassAmRatioLabel.setVisible (classic && currentInstrumentTab == 1);
-    for (auto& btn : bassAmRatioButtons)
-        btn.setVisible (classic && currentInstrumentTab == 1);
-    if (classic)
-    {
-        auto bassAmRatioRow = area.removeFromTop (28);
-        bassAmRatioLabel.setBounds (bassAmRatioRow.removeFromLeft (70));
-        for (auto& btn : bassAmRatioButtons)
-        {
-            btn.setBounds (bassAmRatioRow.removeFromLeft (50));
-            bassAmRatioRow.removeFromLeft (6);
-        }
-
-        area.removeFromTop (8);
-    }
 
     // Bass needs real vertical room: it's the only voice with pitch, and at
     // 50px (Kick's height) each semitone gets under 2px - indistinguishable.
@@ -2483,7 +2391,7 @@ int MainComponent::layoutBassSection (juce::Rectangle<int> area)
     // this became curveable.
     auto layoutCurveRow = [&] (CurveableParamRow& row)
     {
-        // rows for another engine take no space (see refreshBassEngine)
+        // hidden rows (Bass articulation, before P5) take no space
         row.label.setVisible (! row.hidden && currentInstrumentTab == 1);
         row.slider.setVisible (! row.hidden && currentInstrumentTab == 1);
         if (row.hidden)
@@ -2501,50 +2409,29 @@ int MainComponent::layoutBassSection (juce::Rectangle<int> area)
         }
     };
 
-    layoutCurveRow (bassCurveRows[0]);
-    layoutCurveRow (bassCurveRows[1]);
-    layoutCurveRow (bassCurveRows[2]);
-    layoutCurveRow (bassCurveRows[3]);
-    layoutCurveRow (bassCurveRows[4]);
-    layoutCurveRow (bassCurveRows[5]); // AM Depth
-
-    for (auto& row : bassPlainRows)
-    {
-        auto rowArea = area.removeFromTop (36);
-        row.label.setBounds (rowArea.removeFromLeft (90));
-        row.slider.setBounds (rowArea);
-        area.removeFromTop (8);
-    }
-
+    using RawDub::BassParamID;
+    auto row = [&] (BassParamID id) { layoutCurveRow (bassCurveRows[(size_t) id]); };
     bassSoundHeading.setBounds (area.removeFromTop (22));
     area.removeFromTop (4);
-    for (size_t r = 0; r < 7; ++r)
-        layoutCurveRow (bassEngineRows[r]);
+    for (auto id : { BassParamID::Weight, BassParamID::Grit, BassParamID::Focus, BassParamID::Fold, BassParamID::Metal, BassParamID::MetalRatio, BassParamID::Instability })
+        row (id);
 
     area.removeFromTop (6);
     bassMotionHeading.setBounds (area.removeFromTop (22));
     area.removeFromTop (4);
-    layoutCurveRow (bassEngineRows[7]);
-    layoutCurveRow (bassEngineRows[8]);
+    for (auto id : { BassParamID::Tune, BassParamID::Length, BassParamID::Glide, BassParamID::Drift,
+                     BassParamID::Settle, BassParamID::Speed, BassParamID::AccentMetalFold, BassParamID::AccentFocus, BassParamID::AccentDecay })
+        row (id);
 
     area.removeFromTop (6);
-    bassPitchTransientLabel.setBounds (area.removeFromTop (22));
-    area.removeFromTop (4);
-    layoutCurveRow (bassCurveRows[6]);
-    layoutCurveRow (bassCurveRows[7]);
-
-    area.removeFromTop (6);
-    bassFilterTransientLabel.setBounds (area.removeFromTop (22));
-    area.removeFromTop (4);
-    layoutCurveRow (bassCurveRows[8]);
-    layoutCurveRow (bassCurveRows[9]);
-
-    area.removeFromTop (6);
-    bassDriveTransientLabel.setBounds (area.removeFromTop (22));
-    area.removeFromTop (4);
-    layoutCurveRow (bassCurveRows[10]);
-
-    layoutCurveRow (bassCurveRows[11]); // Delay Send
+    for (auto& r : bassPlainRows)
+    {
+        auto rowArea = area.removeFromTop (36);
+        r.label.setBounds (rowArea.removeFromLeft (90));
+        r.slider.setBounds (rowArea);
+        area.removeFromTop (8);
+    }
+    layoutCurveRow (bassCurveRows[(size_t) BassParamID::Count]); // Delay Send
 
     return area.getY();
 }
@@ -3514,13 +3401,6 @@ void MainComponent::refreshParamSlidersFromEngine()
     bassPlainRows[0].slider.setValue ((double) engine.mix[(size_t) RawDub::VoiceId::Bass].level.load(), juce::dontSendNotification);
     refreshMuteButton (bassMuteButton, engine.mix[(size_t) RawDub::VoiceId::Bass].mute.load());
 
-    bool useAM = engine.bass.useAMMode.load();
-    bassHarmonicModeButton.setButtonText (useAM ? "Harmonic: AM" : "Harmonic: Drive");
-    float ratio = engine.bass.amRatio.load();
-    bassAmRatioButtons[0].setToggleState (ratio == 1.0f, juce::dontSendNotification);
-    bassAmRatioButtons[1].setToggleState (ratio == 2.0f, juce::dontSendNotification);
-    bassAmRatioButtons[2].setToggleState (ratio == 3.0f, juce::dontSendNotification);
-
     skankPlainRows[0].slider.setValue ((double) engine.mix[(size_t) RawDub::VoiceId::Skank].level.load(), juce::dontSendNotification);
     refreshMuteButton (skankMuteButton, engine.mix[(size_t) RawDub::VoiceId::Skank].mute.load());
     refreshPatternSharingIndicators();
@@ -3722,30 +3602,10 @@ void MainComponent::refreshLayerPanel (LayerPanel& panel)
 
 void MainComponent::refreshBassEngine()
 {
-    using RawDub::BassEngine;
-    int current = engine.bass.engine.load();
-    for (int i = 0; i < (int) bassEngineButtons.size(); ++i)
-    {
-        bool isActive = (i == current);
-        bassEngineButtons[(size_t) i].setColour (juce::TextButton::buttonColourId, isActive ? juce::Colours::black : juce::Colours::white);
-        bassEngineButtons[(size_t) i].setColour (juce::TextButton::textColourOffId, isActive ? juce::Colours::white : juce::Colours::black);
-    }
     bool legato = engine.bass.legato.load();
     bassLegatoButton.setColour (juce::TextButton::buttonColourId, legato ? juce::Colours::black : juce::Colours::white);
     bassLegatoButton.setColour (juce::TextButton::textColourOffId, legato ? juce::Colours::white : juce::Colours::black);
-
-    bool classic = current == (int) BassEngine::Classic;
-    bassCurveRows[5].hidden = ! classic;                              // AM Depth
-    for (size_t r = 0; r < 3; ++r)
-        bassEngineRows[r].hidden = classic;                           // Color, Color Env, Color Decay
-    bassEngineRows[3].hidden = current != (int) BassEngine::Analog;   // Sub
-    bassEngineRows[4].hidden = current != (int) BassEngine::FM;       // Ratio
-    bassEngineRows[5].hidden = current != (int) BassEngine::FM;       // Feedback
-
     resized();
-    refreshCurveRow (bassCurveRows[5]);
-    for (auto& row : bassEngineRows)
-        refreshCurveRow (row);
 }
 
 void MainComponent::setupChoiceRow (ChoiceRow& row, const juce::String& label, const juce::StringArray& names, std::function<void (int)> onPick)

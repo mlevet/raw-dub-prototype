@@ -224,8 +224,9 @@ void buildSteppers (AudioEngine& engine)
 {
     engine.setTempoBpm (149.0);
     applyPreset (engine.kick, preset (kickPresets(), "Babylon"));
-    applyPreset (engine.bass, preset (bassPresets(), "Babylon"));
-    engine.bass.tuneHz.store (43.65f); // F1
+    applyPreset (engine.bass, preset (bassPresets(), "Round"));
+    engine.bass.getParam (BassParamID::Tune)->store (43.65f); // F1
+    engine.bass.getParam (BassParamID::Length)->store (170.0f); // Babylon: detached 8ths
     applyPreset (engine.skank, preset (skankPresets(), "Babylon"));
     engine.skank.tuneHz.store (261.63f); // C minor
     applyPreset (engine.snare, preset (snarePresets(), "Ring"));
@@ -320,10 +321,9 @@ void buildRockers96 (AudioEngine& engine)
 {
     engine.setTempoBpm (142.0);
     applyPreset (engine.kick, preset (kickPresets(), "Babylon"));
-    applyPreset (engine.bass, preset (bassPresets(), "Babylon"));
-    engine.bass.tuneHz.store (55.0f);     // A1
-    engine.bass.decayMs.store (260.0f);   // longer than Babylon's 170: more weight per note
-    engine.bass.drive.store (0.35f);
+    applyPreset (engine.bass, preset (bassPresets(), "Heavy"));
+    engine.bass.getParam (BassParamID::Tune)->store (55.0f);      // A1
+    engine.bass.getParam (BassParamID::Length)->store (260.0f);   // longer than Babylon's 170: more weight per note
     applyPreset (engine.skank, preset (skankPresets(), "Babylon"));
     engine.skank.tuneHz.store (220.0f);   // A minor
     engine.skank.drive.store (1.0f);
@@ -422,8 +422,8 @@ void buildRoots (AudioEngine& engine)
 {
     engine.setTempoBpm (76.0);
     applyPreset (engine.kick, preset (kickPresets(), "TNT"));
-    applyPreset (engine.bass, preset (bassPresets(), "Solomon"));
-    engine.bass.tuneHz.store (65.41f); // C2 pedal
+    applyPreset (engine.bass, preset (bassPresets(), "Glide"));
+    engine.bass.getParam (BassParamID::Tune)->store (65.41f); // C2 pedal
     applyPreset (engine.skank, preset (skankPresets(), "Organ"));
     engine.skank.tuneHz.store (261.63f);
     engine.skank.openVoicing.store (false);

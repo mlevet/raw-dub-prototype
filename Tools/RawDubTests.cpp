@@ -194,28 +194,28 @@ double minLevel (const std::vector<float>& x, int from, int to)
 
 void testBassEngines (const juce::File& file)
 {
-    std::cout << "bass engines\n";
+    std::cout << "bass voice (V2)\n";
     AudioEngine saved;
-    applyPreset (saved.bass, bassPresets()[2]); // Solomon: Analog + legato
+    applyPreset (saved.bass, bassPresets()[4]); // Glide: legato + 40 ms glide
+    saved.bass.getParam (BassParamID::Fold)->store (0.37f);
     ProjectIO::save (saved, file);
     AudioEngine reloaded;
     ProjectIO::load (reloaded, file);
-    expectNear ("engine round-trips", reloaded.bass.engine.load(), (int) BassEngine::Analog);
     expectNear ("legato round-trips", reloaded.bass.legato.load() ? 1 : 0, 1);
-    expectNear ("drift round-trips", reloaded.bass.driftCents.load(), 15.0, 1e-4);
+    expectNear ("glide round-trips", reloaded.bass.getParam (BassParamID::Glide)->load(), 40.0, 1e-4);
+    expectNear ("normalised Fold round-trips", reloaded.bass.getParam (BassParamID::Fold)->load(), 0.37, 1e-6);
 
     // legato: two overlapping notes keep sounding; without it the first is choked (a dip to ~0)
     auto render = [] (bool legato)
     {
-        BassSynth bass;
+        BassVoice bass;
         bass.prepare (44100.0);
-        applyPreset (bass, bassPresets()[2]);
+        applyPreset (bass, bassPresets()[0]);
         bass.legato.store (legato);
-        bass.driftCents.store (0.0f);
         std::vector<float> out (44100, 0.0f);
-        bass.trigger (0);
+        bass.trigger (0, 0.85f);
         bass.renderAdd (out.data(), 11025);
-        bass.trigger (7);
+        bass.trigger (7, 0.85f);
         bass.renderAdd (out.data() + 11025, 44100 - 11025);
         return out;
     };
@@ -413,28 +413,6 @@ void testParamInfo()
     { (int) DelayParamID::Feedback, 0.0f, 0.95f },
     { (int) DelayParamID::Tone, 200.0f, 8000.0f },
     { (int) DelayParamID::Wet, 0.0f, 1.0f },
-    });
-    checkParamTable ("kBassParams", kBassParams, (int) BassParamID::Count, {
-    { (int) BassParamID::AmDepth, 0.0f, 1.0f },
-    { (int) BassParamID::Color, 0.0f, 1.0f },
-    { (int) BassParamID::ColorDecay, 5.0f, 1000.0f },
-    { (int) BassParamID::ColorEnv, 0.0f, 1.0f },
-    { (int) BassParamID::Cutoff, 100.0f, 4000.0f },
-    { (int) BassParamID::Drift, 0.0f, 50.0f },
-    { (int) BassParamID::Drive, 0.0f, 1.0f },
-    { (int) BassParamID::DriveTransientAmount, 0.0f, 1.0f },
-    { (int) BassParamID::Feedback, 0.0f, 1.0f },
-    { (int) BassParamID::FilterEnvAmount, 0.0f, 3000.0f },
-    { (int) BassParamID::FilterEnvDecay, 10.0f, 300.0f },
-    { (int) BassParamID::Glide, 0.0f, 300.0f },
-    { (int) BassParamID::Length, 50.0f, 4000.0f },
-    { (int) BassParamID::PitchEnvAmount, 0.0f, 12.0f },
-    { (int) BassParamID::PitchEnvDecay, 10.0f, 300.0f },
-    { (int) BassParamID::Ratio, 0.5f, 8.0f },
-    { (int) BassParamID::Resonance, 0.0f, 0.95f },
-    { (int) BassParamID::Sub, 0.0f, 1.0f },
-    { (int) BassParamID::Tune, 30.0f, 120.0f },
-    { (int) BassParamID::Warmth, 0.0f, 1.0f },
     });
     checkParamTable ("kKickParams", kKickParams, (int) KickParamID::Count, {
     { (int) KickParamID::Asym, 0.0f, 1.0f },
@@ -848,13 +826,13 @@ void testVoiceScopeSends (const juce::File& file)
     // one in memory in S6), to catch an off-by-one in the id mapping
     struct Legacy { VoiceId v; int sendFileId; int nextEngineMemoryId; int nextEngineFileId; };
     const Legacy legacy[] = {
-        { VoiceId::Kick, 4, (int) KickParamID::Cutoff, 5 },    { VoiceId::Bass, 11, (int) BassParamID::Warmth, 12 },
+        { VoiceId::Kick, 4, (int) KickParamID::Cutoff, 5 },    { VoiceId::Bass, 11, (int) BassParamID::Drift, 12 },
         { VoiceId::Skank, 3, (int) SkankParamID::SawMix, 4 },  { VoiceId::Snare, 6, (int) SnareParamID::Ring, 7 },
         { VoiceId::HiHat, 4, (int) HiHatParamID::Resonance, 5 }, { VoiceId::Perc, 7, (int) PercParamID::Ring, 8 },
         { VoiceId::Lead, 14, 14 /* nothing follows Lead's send */, 15 },
     };
-    expect ("renumbered ids: Kick Cutoff 4, Bass Warmth 11, Skank SawMix 3",
-            (int) KickParamID::Cutoff == 4 && (int) BassParamID::Warmth == 11 && (int) SkankParamID::SawMix == 3);
+    expect ("renumbered ids: Kick Cutoff 4, Bass Drift 12, Skank SawMix 3",
+            (int) KickParamID::Cutoff == 4 && (int) BassParamID::Drift == 12 && (int) SkankParamID::SawMix == 3);
     expect ("voice ids sit above every engine id", voiceParamId (VoiceParamID::Send0) == maxParamsPerInstrument && isVoiceParamId (voiceParamId (VoiceParamID::Send1)));
 
     AudioEngine a;
@@ -1257,7 +1235,7 @@ static void testEditControllerParams (const juce::File& file)
         for (auto& m : e.mix) { v.push_back (&m.level); v.push_back (&m.sends[0]); v.push_back (&m.sends[1]); }
         v.push_back (&e.delay.timeMs); v.push_back (&e.delay.feedback); v.push_back (&e.delay.toneHz);
         v.push_back (&e.delay.drive);  v.push_back (&e.delay.wet);
-        v.push_back (&e.bass.amRatio);
+        v.push_back (e.bass.getParam (BassParamID::MetalRatio));
         return v;
     };
 
@@ -1287,7 +1265,7 @@ static void testEditControllerParams (const juce::File& file)
         c.setValue (e.delay.syncDivision, (e.delay.syncDivision.load() + 1) % DubDelay::numSyncDivisions);
         c.setDelayLength (e.delayPattern.getActiveLength() == 16 ? 32 : 16);
         c.setValue (e.skank.minorChord, ! e.skank.minorChord.load());
-        c.setValue (e.bass.engine, (e.bass.engine.load() + 1) % 3);
+        c.setValue (e.bass.legato, ! e.bass.legato.load());
         expect ("bypass, sync, delay length, chord default and engine are steps", c.getNumUndoSteps() == 6);
         while (c.undo()) {}
         expect ("undo everything restores the start", projectHash (e, file) == start);
@@ -1457,7 +1435,7 @@ static void testEditControllerDraw (const juce::File& file)
         expect ("demo loads", demo.existsAsFile() && ProjectIO::load (e, demo));
         EditController c (e);
         const auto start = projectHash (e, file);
-        auto t = targetFor (e, (int) VoiceId::Bass, (int) BassParamID::Cutoff);
+        auto t = targetFor (e, (int) VoiceId::Bass, (int) BassParamID::Weight);
 
         c.createActiveCurve (t, 0.5f);
         expect ("creating a curve is one step", c.getNumUndoSteps() == 1);
@@ -1541,7 +1519,7 @@ static void testEditControllerDraw (const juce::File& file)
         e.prepare (44100.0, 512);
         juce::AudioBuffer<float> buf (2, 512);
         EditController c (e, 1000);
-        std::atomic<float>* knobs[] = { &e.bass.drive, e.snare.getParam (SnareParamID::Decay), &e.delay.wet, &e.mix[(size_t) VoiceId::Lead].level };
+        std::atomic<float>* knobs[] = { e.bass.getParam (BassParamID::Grit), e.snare.getParam (SnareParamID::Decay), &e.delay.wet, &e.mix[(size_t) VoiceId::Lead].level };
         juce::Random rnd (20261219);
         std::vector<juce::String> hashes { projectHash (e, file) };
         const int ids[] = { 0, 1, 2, 3, 4, 5, 6, (int) voiceParamId (VoiceParamID::Send0) };
@@ -1897,7 +1875,7 @@ void testProjectFormatV2 (const juce::File& file)
         a.bank<VoiceId::Kick>()[2].getOrCreateCurve (voiceParamId (VoiceParamID::Send0), 0.7f);
         a.bank<VoiceId::Lead>()[0].toggle (2);
         a.setCurrentPatternIndex (VoiceId::Lead, 5);
-        auto& ov = AudioEngine::getOrCreateOverride (a.globalPatterns[3].overrides[(size_t) VoiceId::Bass], (int) BassParamID::Cutoff);
+        auto& ov = AudioEngine::getOrCreateOverride (a.globalPatterns[3].overrides[(size_t) VoiceId::Bass], (int) BassParamID::Length);
         ov.active.store (true);
         ov.value.store (777.0f);
         AudioEngine::getOrCreateOverride (a.globalPatterns[3].overrides[(size_t) VoiceId::Bass], voiceParamId (VoiceParamID::Send1)).value.store (0.2f);
@@ -1967,8 +1945,8 @@ void testProjectFormatV2 (const juce::File& file)
         expectRefused ("no formatVersion", withoutVersion, "older version");
 
         auto v3 = good.clone();
-        v3.getDynamicObject()->setProperty ("formatVersion", 3);
-        expectRefused ("formatVersion 3", v3, "version 3");
+        v3.getDynamicObject()->setProperty ("formatVersion", 2);
+        expectRefused ("formatVersion 2 (before Bass V2)", v3, "version 2");
 
         // the shape of a pre-v2 file: per-instrument top-level objects, no version
         auto* old = new juce::DynamicObject();
@@ -2182,30 +2160,29 @@ std::vector<float> renderLane (int block, int total, int tempoRamp, juce::AudioB
 static void testBassV2Skeleton()
 {
     std::cout << "\n== Bass V2 skeleton (P2)\n";
-    expect ("kBassV2Params size == Count", (int) kBassV2Params.size() == (int) BassV2ParamID::Count);
-    expect ("Bass V2 has 16 parameters and fits the instrument cap", (int) BassV2ParamID::Count == 16 && (int) BassV2ParamID::Count <= maxParamsPerInstrument);
+    expect ("kBassParams size == Count", (int) kBassParams.size() == (int) BassParamID::Count);
+    expect ("Bass V2 has 16 parameters and fits the instrument cap", (int) BassParamID::Count == 16 && (int) BassParamID::Count <= maxParamsPerInstrument);
     juce::StringArray names; int continuous = 0;
-    for (int i = 0; i < (int) BassV2ParamID::Count; ++i)
+    for (int i = 0; i < (int) BassParamID::Count; ++i)
     {
-        const auto& r = kBassV2Params[(size_t) i];
-        const juce::String w = "kBassV2Params row " + juce::String (i) + " (" + r.name + ")";
+        const auto& r = kBassParams[(size_t) i];
+        const juce::String w = "kBassParams row " + juce::String (i) + " (" + r.name + ")";
         expect (w + " range ordered", r.min < r.max);
         expect (w + " name unique", ! names.contains (r.name));
         names.add (r.name);
         expect (w + " curveCapable and engine scope", r.curveCapable && r.scope == ParamScope::engine);
-        const float d = BassVoice::defaultOf ((BassV2ParamID) i);
+        const float d = BassVoice::defaultOf ((BassParamID) i);
         expect (w + " default inside range", d >= r.min && d <= r.max);
         if (r.rate == ParamRate::continuous) ++continuous;
     }
     expect ("exactly the six timbre parameters are continuous", continuous == 6
-            && kBassV2Params[(size_t) BassV2ParamID::Weight].rate == ParamRate::continuous && kBassV2Params[(size_t) BassV2ParamID::Grit].rate == ParamRate::continuous
-            && kBassV2Params[(size_t) BassV2ParamID::Focus].rate == ParamRate::continuous && kBassV2Params[(size_t) BassV2ParamID::Fold].rate == ParamRate::continuous
-            && kBassV2Params[(size_t) BassV2ParamID::Metal].rate == ParamRate::continuous && kBassV2Params[(size_t) BassV2ParamID::Instability].rate == ParamRate::continuous);
+            && kBassParams[(size_t) BassParamID::Weight].rate == ParamRate::continuous && kBassParams[(size_t) BassParamID::Grit].rate == ParamRate::continuous
+            && kBassParams[(size_t) BassParamID::Focus].rate == ParamRate::continuous && kBassParams[(size_t) BassParamID::Fold].rate == ParamRate::continuous
+            && kBassParams[(size_t) BassParamID::Metal].rate == ParamRate::continuous && kBassParams[(size_t) BassParamID::Instability].rate == ParamRate::continuous);
     expect ("the lane table has room for the bass lanes next to the other voices (D8)", maxContinuousLanes == 16 && continuous <= maxContinuousLanes - 8);
-    expect ("accent amounts default to zero, decay to 150 ms (D1)", BassVoice::defaultOf (BassV2ParamID::AccentMetalFold) == 0.0f
-            && BassVoice::defaultOf (BassV2ParamID::AccentFocus) == 0.0f && BassVoice::defaultOf (BassV2ParamID::AccentDecay) == 150.0f);
-    expect ("Drift defaults to zero (D11)", BassVoice::defaultOf (BassV2ParamID::Drift) == 0.0f);
-    expect ("the old Bass table still has no continuous row", [] { for (const auto& r : kBassParams) if (r.rate == ParamRate::continuous) return false; return true; }());
+    expect ("accent amounts default to zero, decay to 150 ms (D1)", BassVoice::defaultOf (BassParamID::AccentMetalFold) == 0.0f
+            && BassVoice::defaultOf (BassParamID::AccentFocus) == 0.0f && BassVoice::defaultOf (BassParamID::AccentDecay) == 150.0f);
+    expect ("Drift defaults to zero (D11)", BassVoice::defaultOf (BassParamID::Drift) == 0.0f);
 
     using namespace bassv2;
     auto monotone = [] (const float (&t)[33]) { for (int i = 0; i < 32; ++i) if (t[i + 1] < t[i]) return false; return true; };
@@ -2216,7 +2193,7 @@ static void testBassV2Skeleton()
     expectNear ("focus v at 0 is the neutral map 0.5", focusV (0.0f), 0.5);
     expectNear ("focus v at 1 is 5.5", focusV (1.0f), 5.5);
     expectNear ("taper interpolates linearly between knots", taper (kMetalTaper, 1.5f / 32.0f), 0.5 * (kMetalTaper[1] + kMetalTaper[2]), 1e-6);
-    expectNear ("weight bias at the Babylon default", weightBias (BassVoice::defaultOf (BassV2ParamID::Weight)), 0.07, 1e-3);
+    expectNear ("weight bias at the Babylon default", weightBias (BassVoice::defaultOf (BassParamID::Weight)), 0.07, 1e-3);
     expectNear ("weight bias endpoints", weightBias (0.0f) + weightBias (1.0f), 1.5);
     // Grit M5 reference values from the offline prototype (e6_lib.g2k)
     expectNear ("grit M5 at 0", gritK (0.0f), 0.3, 1e-5);
@@ -2226,11 +2203,93 @@ static void testBassV2Skeleton()
     expectNear ("fold gain at 0 and 1", foldGain (0.0f) + foldGain (1.0f) * 0.0, 1.5707963, 1e-5);
     expectNear ("fold mix saturates at w >= 1/8", foldMix (0.2f), 1.0);
 
-    BassVoice v; v.prepare (44100.0);
-    std::vector<float> out (512, 0.25f);
-    v.trigger (0, 1.0f, false); v.renderAdd (out.data(), (int) out.size());
-    bool untouched = true; for (float x : out) untouched = untouched && x == 0.25f;
-    expect ("the skeleton renders nothing (not audible until P3)", untouched);
+}
+
+// Bass V2 voice contract (P3): the fundamental the Sub Lock guarantees, block-size invariance, sample rates, safety under adversarial automation.
+static double bassH1 (const std::vector<float>& y, int a, int b, double f0, double fs)
+{
+    double re = 0, im = 0, wsum = 0;
+    for (int n = a; n < b; ++n)
+    {
+        const double w = 0.5 - 0.5 * std::cos (2.0 * juce::MathConstants<double>::pi * (n - a + 0.5) / (b - a));
+        re += w * y[(size_t) n] * std::cos (2.0 * juce::MathConstants<double>::pi * f0 * n / fs);
+        im += w * y[(size_t) n] * std::sin (2.0 * juce::MathConstants<double>::pi * f0 * n / fs);
+        wsum += w;
+    }
+    return 2.0 * std::sqrt (re * re + im * im) / wsum;
+}
+
+static std::vector<float> bassRender (double fs, int semitone, int block, float level, std::initializer_list<std::pair<BassParamID, float>> set, double seconds = 1.0)
+{
+    BassVoice v; v.prepare (fs);
+    for (auto& kv : set) v.getParam (kv.first)->store (kv.second);
+    const int n = (int) (seconds * fs);
+    std::vector<float> out ((size_t) n, 0.0f);
+    v.trigger (semitone, level);
+    for (int i = 0; i < n; i += block)
+        v.renderAdd (out.data() + i, std::min (block, n - i), 1.0);
+    return out;
+}
+
+static void testBassVoiceContract()
+{
+    std::cout << "\n== Bass V2 voice contract (P3)\n";
+    const double A = bassv2::kA, gain = BassVoice::voiceGain * 0.85;   // Normal step: the E9 voice gain
+    const double tune = BassVoice::defaultOf (BassParamID::Tune);
+    double worst = 0; int cells = 0; bool finite = true; double peakRe = -1e9;
+    for (double fs : { 44100.0, 48000.0, 96000.0 })
+        for (int semi : { -12 - 12 * 0 + 0, 0, 7 })   // F1 = tune, a fifth above, and tune itself at three rates
+        {
+            const double f0 = tune * std::pow (2.0, semi / 12.0);
+            for (float weight : { 0.1f, 0.5f }) for (float grit : { 0.2f, 0.8f }) for (float focus : { 0.0f, 0.5f }) for (float fold : { 0.0f, 0.5f })
+            {
+                if (fs != 44100.0 && (weight != 0.5f || grit != 0.8f)) continue;     // the full grid at 44.1 kHz, the corner case at the other rates
+                auto y = bassRender (fs, semi, 512, 0.85f, { { BassParamID::Weight, weight }, { BassParamID::Grit, grit }, { BassParamID::Focus, focus }, { BassParamID::Fold, fold } });
+                for (float x : y) { finite = finite && std::isfinite (x); peakRe = std::max (peakRe, 20 * std::log10 (std::max (1e-9, (double) std::abs (x)) / (gain * A))); }
+                const double h1 = bassH1 (y, (int) (0.4 * fs), (int) (0.9 * fs), f0, fs);
+                worst = std::max (worst, std::abs (20 * std::log10 (h1 / (gain * A)))); ++cells;
+            }
+        }
+    expect ("every render is finite", finite);
+    std::cout << "  info: " << cells << " renders, fundamental within " << worst << " dB of the target, peak " << peakRe << " dB re the fundamental\n";
+    expect ("steady fundamental within 0.1 dB of the Babylon target (Sub Lock, every grid cell and rate)", worst < 0.1);
+    expect ("peak stays below +9 dB re the fundamental (E6 envelope, +8.6 worst)", peakRe < 9.0);
+
+    // block-size invariance: bit-identical, whatever the host buffer size
+    auto ref = bassRender (44100.0, 0, 2048, 0.85f, { { BassParamID::Metal, 0.5f }, { BassParamID::Instability, 0.4f }, { BassParamID::Fold, 0.3f } });
+    double dmax = 0;
+    for (int block : { 1, 32, 64, 511 })
+    {
+        auto y = bassRender (44100.0, 0, block, 0.85f, { { BassParamID::Metal, 0.5f }, { BassParamID::Instability, 0.4f }, { BassParamID::Fold, 0.3f } });
+        for (size_t i = 0; i < y.size(); ++i) dmax = std::max (dmax, (double) std::abs (y[i] - ref[i]));
+    }
+    expect ("block sizes 1, 32, 64, 511 and 2048 give identical samples (Metal and Instability on)", dmax == 0.0);
+
+    // step level scales after the lock: Accent plays 1.353x Normal, nothing else changes
+    auto n85 = bassRender (44100.0, 0, 512, 0.85f, {}), n115 = bassRender (44100.0, 0, 512, 1.15f, {});
+    expectNear ("step level is a pure gain after the lock", bassH1 (n115, 17640, 39690, tune, 44100.0) / bassH1 (n85, 17640, 39690, tune, 44100.0), 1.15 / 0.85, 1e-4);
+
+    // adversarial automation: a new random value for every continuous knob at every 32-sample tick, twice with the same seed
+    auto stress = [] (std::uint64_t seed)
+    {
+        BassVoice v; v.prepare (44100.0);
+        juce::Random rnd ((juce::int64) seed);
+        std::vector<float> out (44100 * 3, 0.0f);
+        v.trigger (-5, 1.15f);
+        for (int i = 0; i < (int) out.size(); i += 32)
+        {
+            for (auto id : { BassParamID::Weight, BassParamID::Grit, BassParamID::Focus, BassParamID::Fold, BassParamID::Metal, BassParamID::Instability })
+                v.getParam (id)->store (rnd.nextFloat());
+            v.renderAdd (out.data() + i, std::min (32, (int) out.size() - i), 1.0);
+        }
+        return out;
+    };
+    auto s1 = stress (7), s2 = stress (7);
+    bool fin = true, same = true; double pk = 0;
+    for (size_t i = 0; i < s1.size(); ++i) { fin = fin && std::isfinite (s1[i]); same = same && s1[i] == s2[i]; pk = std::max (pk, (double) std::abs (s1[i])); }
+    expect ("adversarial automation: finite", fin);
+    expect ("adversarial automation: repeatable with the same seed (Instability is seeded)", same);
+    expect ("adversarial automation: peak below 1.0 before the mix gain", pk < 1.0);
 }
 
 static void testControlGrid()
@@ -2238,10 +2297,10 @@ static void testControlGrid()
     std::cout << "\n== control grid and continuous rate (D5)\n";
     juce::AudioBuffer<float> buf (2, 2048);
 
-    expect ("no shipped parameter is continuous", [&]
+    expect ("no shipped parameter is continuous except the six Bass V2 timbre rows", [&]
     {
         auto none = [] (const auto& table) { for (const auto& row : table) if (row.rate == ParamRate::continuous) return false; return true; };
-        return none (kDelayParams) && none (kBassParams) && none (kKickParams) && none (kSkankParams) && none (kSnareParams)
+        return none (kDelayParams) && none (kKickParams) && none (kSkankParams) && none (kSnareParams)
             && none (kHiHatParams) && none (kPercParams) && none (kLeadParams) && none (kVoiceParams);
     }());
 
@@ -2736,6 +2795,7 @@ int main()
     testSectionLength (temp.getFile());
     testControlGrid();
     testBassV2Skeleton();
+    testBassVoiceContract();
     testDrumEngineChange (temp.getFile());
     testHitAtEngineSwitch();
     testBipolarUnset (temp.getFile());

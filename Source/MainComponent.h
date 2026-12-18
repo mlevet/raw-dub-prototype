@@ -455,7 +455,7 @@ private:
     // Amount(8), Filter Decay(9), Drive Transient Amount(10) - matches
     // BassParamID's declaration order exactly. Each row can independently
     // grow a curve editor - see CurveableParamRow.
-    std::array<CurveableParamRow, 12> bassCurveRows; // ...DriveTransientAmount(10), Delay Send(11)
+    std::array<CurveableParamRow, 17> bassCurveRows; // BassParamID order (0..15), Delay Send (16)
     // Volume - continuously-read per-block mixing control, not a
     // trigger-time snapshot, so it doesn't fit this mechanism (see
     // ParamID.h) - headed to a future mixer page instead. Delay Send
@@ -468,20 +468,14 @@ private:
     // bassCurveRows[6-7] (Pitch), [8-9] (Filter), [10] (Drive), same
     // three-independent-modules layout as before, just now indexing into
     // bassCurveRows instead of the old flat bassParamRows.
-    juce::Label bassPitchTransientLabel { {}, "Pitch Transient" };
     // Engines (BassSynth.h, BassEngine) + Legato + presets - SOUND_PLAN.txt
     // Phase 4. Only the rows that apply to the current engine are shown.
-    juce::Label bassEngineLabel { {}, "Engine" };
-    std::array<juce::TextButton, 4> bassEngineButtons; // Classic / Analog / PD / FM
     juce::TextButton bassLegatoButton { "Legato" };
     juce::Label bassPresetLabel { {}, "Preset" };
     std::vector<std::unique_ptr<juce::TextButton>> bassPresetButtons;
-    juce::Label bassSoundHeading { {}, "Engine" };
-    juce::Label bassMotionHeading { {}, "Motion" };
-    std::array<CurveableParamRow, 9> bassEngineRows; // Color, Color Env, Color Decay, Sub, Ratio, Feedback, Warmth | Glide, Drift
+    juce::Label bassSoundHeading { {}, "Timbre" };
+    juce::Label bassMotionHeading { {}, "Note" };
     void refreshBassEngine(); // button states + which rows apply to the current engine
-    juce::Label bassFilterTransientLabel { {}, "Filter Transient" };
-    juce::Label bassDriveTransientLabel { {}, "Drive Transient" };
     juce::Label bassLengthLabel { {}, "Length" };
     std::array<juce::TextButton, 4> bassLengthButtons;
     std::array<juce::TextButton, maxPages> bassPageButtons;
@@ -496,12 +490,7 @@ private:
     juce::TextButton bassCopyButton { "Copy" };   // see kickCopyButton's comment
     juce::TextButton bassPasteButton { "Paste" };
 
-    // research switch, not permanent UI - see BassSynth::useAMMode.
-    // Ratio deliberately discrete (not a slider) - only simple integer
-    // ratios keep AM mode harmonic instead of gong-like.
-    juce::TextButton bassHarmonicModeButton { "Harmonic: Drive" };
-    juce::Label bassAmRatioLabel { {}, "AM Ratio" };
-    std::array<juce::TextButton, 3> bassAmRatioButtons; // 1:1, 2:1, 3:1
+
 
     // Section-level voicing overrides - see AudioEngine::ParamOverride
     // and project_raw_dub_song_architecture memory. Off: the slider

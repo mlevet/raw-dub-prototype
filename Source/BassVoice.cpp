@@ -1,0 +1,151 @@
+#include "BassVoice.h"
+#include <algorithm>
+#include <cmath>
+
+namespace RawDub
+{
+void BassVoice::resetToDefaults()
+{
+    for (int i = 0; i < (int) BassParamID::Count; ++i)
+        knobs[(size_t) i].store (defaultOf ((BassParamID) i));
+    legato.store (false);
+    noteOv.fill (unsetParam);
+    active = choking = false;
+    tickPos = bassv2::kTick;
+    driftValue = driftTarget = driftCountdown = 0.0;
+    rng = 0x2545F4914F6CDD1Dull;
+}
+
+void BassVoice::prepare (double sr)
+{
+    sampleRate = sr;
+    voice.prepare (sr);
+    active = choking = false;
+    tickPos = bassv2::kTick;
+}
+
+double BassVoice::nextUni()
+{
+    rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;
+    return ((rng >> 11) + 0.5) * (1.0 / 9007199254740992.0);
+}
+
+void BassVoice::trigger (int semitoneOffset, float levelGain, const BassVoicingOverrides& overrides, bool /*accent: P5*/)
+{
+    if (active)
+    {
+        // Legato: the previous note is still holding - keep the voice (and its lock) running, move to the new pitch (Glide), restart the hold.
+        if (legato.load() && ! choking && t < attackTau + holdSeconds)
+        {
+            snapshot (semitoneOffset, levelGain, overrides);
+            t = attackTau;
+            return;
+        }
+        // monophonic stop-then-start: choke the current note out, start the new one when it is silent (values remembered now, not re-read later)
+        choking = true;
+        chokeStartAmp = currentAmpEnv;
+        chokeT = 0.0;
+        pendingSemitone = semitoneOffset;
+        pendingLevel = levelGain;
+        pendingOv = overrides;
+        return;
+    }
+    applyTrigger (semitoneOffset, levelGain, overrides);
+}
+
+void BassVoice::applyTrigger (int semitoneOffset, float levelGain, const BassVoicingOverrides& ov)
+{
+    active = true;
+    choking = false;
+    t = 0.0;
+    voice.reset();            // fresh lock state per note, as in the offline renders
+    tickPos = bassv2::kTick;
+    snapshot (semitoneOffset, levelGain, ov);
+    glideFreq = freq;         // a fresh note starts on its pitch: Glide is for legato only
+}
+
+void BassVoice::snapshot (int semitoneOffset, float levelGain, const BassVoicingOverrides& ov)
+{
+    noteOv = ov.v;
+    freq = std::clamp ((double) knob (BassParamID::Tune) * std::pow (2.0, semitoneOffset / 12.0), 10.0, 4000.0);
+    holdSeconds = std::max (0.02, (double) knob (BassParamID::Length) / 1000.0);
+    glideSeconds = std::max (0.0, (double) knob (BassParamID::Glide) / 1000.0);
+    driftCents = std::clamp ((double) knob (BassParamID::Drift), 0.0, 100.0);
+    ratio = std::clamp ((double) knob (BassParamID::MetalRatio), 1.0, 8.0);
+    triggerGain = (double) levelGain;
+}
+
+void BassVoice::runTick()
+{
+    const double dt = (double) bassv2::kTick / sampleRate;
+    if (glideFreq != freq)
+        glideFreq += (freq - glideFreq) * (glideSeconds > 0.0 ? 1.0 - std::exp (-dt / (glideSeconds / 3.0)) : 1.0);
+    double f0 = glideFreq;
+    if (driftCents > 0.0)
+    {
+        driftCountdown -= dt;
+        if (driftCountdown <= 0.0) { driftTarget = (nextUni() * 2.0 - 1.0) * driftCents; driftCountdown = 0.4 + 0.8 * nextUni(); }
+        driftValue += (driftTarget - driftValue) * (dt / 0.5);
+        f0 *= std::pow (2.0, driftValue / 1200.0);
+    }
+    bassv2::Targets tg;
+    tg.f0 = f0;
+    tg.b = bassv2::weightBias (knob (BassParamID::Weight));
+    tg.g = std::clamp (knob (BassParamID::Grit), 0.0f, 1.0f);
+    tg.w = bassv2::foldDepth (knob (BassParamID::Fold));
+    tg.f = bassv2::focusDepth (knob (BassParamID::Focus));
+    tg.I = bassv2::metalIndex (knob (BassParamID::Metal));
+    tg.sigma = bassv2::instability (knob (BassParamID::Instability));
+    tg.R = (float) ratio;
+    voice.tick (tg, tickBuf);
+    tickPos = 0;
+}
+
+void BassVoice::renderAdd (float* out, int numSamples, double vol)
+{
+    if (! active)
+        return;
+    const double dt = 1.0 / sampleRate;
+    for (int i = 0; i < numSamples; ++i)
+    {
+        if (tickPos >= bassv2::kTick)
+            runTick();
+        const double y = (double) tickBuf[tickPos++];
+
+        if (choking)
+        {
+            // same oscillator, amplitude forced to silence with a raised cosine from wherever the envelope was: never a jump
+            currentAmpEnv = chokeStartAmp * (0.5 + 0.5 * std::cos (juce::MathConstants<double>::pi * (chokeT / chokeTau)));
+            out[i] += (float) (y * currentAmpEnv * triggerGain * voiceGain * vol);
+            chokeT += dt;
+            if (chokeT >= chokeTau)
+            {
+                applyTrigger (pendingSemitone, pendingLevel, pendingOv);
+                continue;
+            }
+            continue;
+        }
+
+        double env;
+        if (t < attackTau)
+        {
+            const double x = t / attackTau;
+            env = 0.5 - 0.5 * std::cos (juce::MathConstants<double>::pi * x);    // 3 ms raised cosine, as in E9
+        }
+        else if (t < attackTau + holdSeconds)
+            env = 1.0;
+        else if (t < attackTau + holdSeconds + releaseTau)
+            env = 0.5 + 0.5 * std::cos (juce::MathConstants<double>::pi * ((t - attackTau - holdSeconds) / releaseTau));
+        else
+            env = 0.0;
+        currentAmpEnv = env;
+        out[i] += (float) (y * env * triggerGain * voiceGain * vol);
+        t += dt;
+        if (t >= attackTau + holdSeconds + releaseTau)
+        {
+            active = false;
+            break;
+        }
+    }
+}
+}

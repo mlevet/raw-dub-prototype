@@ -81,27 +81,11 @@ BassVoicingOverrides resolveBassVoicingOverrides (const StepPattern& pattern, co
 {
     using AE = AudioEngine;
     BassVoicingOverrides overrides;
-    overrides.tuneHz               = resolve (pattern, BassParamID::Tune,               stepFraction,  AE::findOverride (gp.overrides[(size_t) VoiceId::Bass], (int) BassParamID::Tune));
-    overrides.drive                = resolve (pattern, BassParamID::Drive,              stepFraction,    AE::findOverride (gp.overrides[(size_t) VoiceId::Bass], (int) BassParamID::Drive));
-    overrides.cutoffHz             = resolve (pattern, BassParamID::Cutoff,             stepFraction, AE::findOverride (gp.overrides[(size_t) VoiceId::Bass], (int) BassParamID::Cutoff));
-    overrides.resonance            = resolve (pattern, BassParamID::Resonance,          stepFraction,   AE::findOverride (gp.overrides[(size_t) VoiceId::Bass], (int) BassParamID::Resonance));
-    overrides.decayMs              = resolve (pattern, BassParamID::Length,             stepFraction, AE::findOverride (gp.overrides[(size_t) VoiceId::Bass], (int) BassParamID::Length));
-    overrides.amDepth              = resolve (pattern, BassParamID::AmDepth,            stepFraction,    AE::findOverride (gp.overrides[(size_t) VoiceId::Bass], (int) BassParamID::AmDepth));
-    overrides.pitchEnvAmount       = resolve (pattern, BassParamID::PitchEnvAmount,     stepFraction,   AE::findOverride (gp.overrides[(size_t) VoiceId::Bass], (int) BassParamID::PitchEnvAmount));
-    overrides.pitchEnvDecayMs      = resolve (pattern, BassParamID::PitchEnvDecay,      stepFraction,  AE::findOverride (gp.overrides[(size_t) VoiceId::Bass], (int) BassParamID::PitchEnvDecay));
-    overrides.filterEnvAmount      = resolve (pattern, BassParamID::FilterEnvAmount,    stepFraction, AE::findOverride (gp.overrides[(size_t) VoiceId::Bass], (int) BassParamID::FilterEnvAmount));
-    overrides.filterEnvDecayMs     = resolve (pattern, BassParamID::FilterEnvDecay,     stepFraction,  AE::findOverride (gp.overrides[(size_t) VoiceId::Bass], (int) BassParamID::FilterEnvDecay));
-    overrides.driveTransientAmount = resolve (pattern, BassParamID::DriveTransientAmount, stepFraction,    AE::findOverride (gp.overrides[(size_t) VoiceId::Bass], (int) BassParamID::DriveTransientAmount));
-    auto bass = [&] (BassParamID id) { return resolve (pattern, id, stepFraction, AE::findOverride (gp.overrides[(size_t) VoiceId::Bass], (int) id)); };
-    overrides.warmth       = bass (BassParamID::Warmth);
-    overrides.color        = bass (BassParamID::Color);
-    overrides.colorEnv     = bass (BassParamID::ColorEnv);
-    overrides.colorDecayMs = bass (BassParamID::ColorDecay);
-    overrides.sub          = bass (BassParamID::Sub);
-    overrides.ratio        = bass (BassParamID::Ratio);
-    overrides.feedback     = bass (BassParamID::Feedback);
-    overrides.glideMs      = bass (BassParamID::Glide);
-    overrides.driftCents   = bass (BassParamID::Drift);
+    for (int i = 0; i < (int) BassParamID::Count; ++i)
+    {
+        const auto id = (BassParamID) i;
+        overrides[id] = resolve (pattern, id, stepFraction, AE::findOverride (gp.overrides[(size_t) VoiceId::Bass], i));
+    }
     return overrides;
 }
 
@@ -650,8 +634,12 @@ void AudioEngine::triggerStepHit (VoiceId v, int step, const GlobalPattern& gp)
         case VoiceId::Bass:
         {
             auto ov = resolveBassVoicingOverrides (pattern, gp, fraction);
-            scaled (ov.decayMs, bass.decayMs);
-            bass.trigger (semitones, gain, ov);
+            if (scale != 1.0f)
+            {
+                float& len = ov[BassParamID::Length];
+                len = scale * (len > unsetParam * 0.5f ? len : bass.getParam (BassParamID::Length)->load());
+            }
+            bass.trigger (semitones, gain, ov, pattern.getLevel (step) == StepLevel::Accent);
             break;
         }
         case VoiceId::Skank:

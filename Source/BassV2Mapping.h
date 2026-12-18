@@ -33,7 +33,8 @@ inline float foldGain (float w)  { return 1.57079633f + (24.0f - 1.57079633f) * 
 inline float foldMix (float w)   { return std::min (1.0f, 8.0f * w); }
 
 // Focus: VPS parameter v = 0.5 + 5 f, f from the taper (compresses the physical non-monotone regions of the bite, see the findings; they are not removed).
-inline float focusV (float u) { return 0.5f + 5.0f * taper (kFocusTaper, u); }
+inline float focusDepth (float u) { return taper (kFocusTaper, u); }
+inline float focusV (float u)     { return 0.5f + 5.0f * focusDepth (u); }
 
 // Metal index 0..3 and Instability 0..1 from their tapers.
 inline float metalIndex (float u)  { return taper (kMetalTaper, u); }

@@ -12,7 +12,7 @@
 set -u
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)" || exit 2
 
-KNOWN_FAILURES_MAX=22                       # ceiling on FAIL lines of `RawDubRegressions known-failures`
+KNOWN_FAILURES_MAX=20                       # ceiling on FAIL lines of `RawDubRegressions known-failures`
 GOLDEN=Tools/baseline/golden-mac-arm64.txt  # Mac arm64; the Linux golden is left unchanged
 BLOCKS=Tools/baseline/blocks-mac-arm64.txt  # block-size error (max and RMS) vs the 512-frame render
 KNOWN_LIST=Tools/baseline/known-failures.txt  # one ID per known failing check

@@ -62,31 +62,8 @@ inline constexpr std::array<ParamInfo, (size_t) DelayParamID::Count> kDelayParam
     row ("Wet",      0.0f,   1.0f),
 }};
 
+// Bass V2 table (see BassParamID). Six continuous rows (Weight, Grit, Focus, Fold, Metal, Instability) become control-grid lanes at the cut-over.
 inline constexpr std::array<ParamInfo, (size_t) BassParamID::Count> kBassParams {{
-    row ("Tune",                 30.0f,  120.0f),
-    row ("Drive",                0.0f,   1.0f),
-    row ("Cutoff",               100.0f, 4000.0f),
-    row ("Resonance",            0.0f,   0.95f),
-    row ("Length",               50.0f,  4000.0f),
-    row ("AmDepth",              0.0f,   1.0f),
-    row ("PitchEnvAmount",       0.0f,   12.0f),
-    row ("PitchEnvDecay",        10.0f,  300.0f),
-    row ("FilterEnvAmount",      0.0f,   3000.0f),
-    row ("FilterEnvDecay",       10.0f,  300.0f),
-    row ("DriveTransientAmount", 0.0f,   1.0f),
-    row ("Warmth",               0.0f,   1.0f),
-    row ("Color",                0.0f,   1.0f),
-    row ("ColorEnv",             0.0f,   1.0f),
-    row ("ColorDecay",           5.0f,   1000.0f),
-    row ("Sub",                  0.0f,   1.0f),
-    row ("Ratio",                0.5f,   8.0f),
-    row ("Feedback",             0.0f,   1.0f),
-    row ("Glide",                0.0f,   300.0f),
-    row ("Drift",                0.0f,   50.0f),
-}};
-
-// Bass V2 table (see BassV2ParamID). Six continuous rows (Weight, Grit, Focus, Fold, Metal, Instability) become control-grid lanes at the cut-over.
-inline constexpr std::array<ParamInfo, (size_t) BassV2ParamID::Count> kBassV2Params {{
     row ("Tune",            30.0f,  120.0f),
     detail::contRow ("Weight",      0.0f, 1.0f),
     detail::contRow ("Grit",        0.0f, 1.0f),

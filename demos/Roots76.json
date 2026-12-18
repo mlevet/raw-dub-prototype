@@ -1,5 +1,5 @@
 {
-  "formatVersion": 2,
+  "formatVersion": 3,
   "tempo": 76.0,
   "delay": {
     "timeMs": 350.0,
@@ -3537,32 +3537,26 @@
     },
     {
       "id": "bass",
-      "engine": 1,
+      "engine": 0,
       "params": {
         "Tune": 65.410003662109375,
-        "Drive": 0.200000002980232,
-        "Cutoff": 207.0,
-        "Resonance": 0.0,
+        "Weight": 0.216000005602837,
+        "Grit": 0.400000005960464,
+        "Focus": 0.0,
+        "Fold": 0.0,
+        "Metal": 0.0,
+        "MetalRatio": 1.409999966621399,
+        "Instability": 0.0,
+        "Settle": 0.0,
+        "Speed": 100.0,
         "Length": 1000.0,
-        "AmDepth": 0.800000011920929,
-        "PitchEnvAmount": 0.0,
-        "PitchEnvDecay": 100.0,
-        "FilterEnvAmount": 120.0,
-        "FilterEnvDecay": 80.0,
-        "DriveTransientAmount": 0.0,
-        "Warmth": 1.0,
-        "Color": 0.070000000298023,
-        "ColorEnv": 0.0,
-        "ColorDecay": 150.0,
-        "Sub": 0.170000001788139,
-        "Ratio": 1.0,
-        "Feedback": 0.0,
         "Glide": 40.0,
-        "Drift": 15.0
+        "Drift": 0.0,
+        "AccentMetalFold": 0.0,
+        "AccentFocus": 0.0,
+        "AccentDecay": 150.0
       },
       "settings": {
-        "useAM": false,
-        "amRatio": 1.0,
         "legato": true
       },
       "mix": {

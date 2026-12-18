@@ -1,9 +1,9 @@
 #include "ProjectIO.h"
 #include "ParamInfo.h"
 
-// Project format v2 (D7): versioned JSON, one generic voice serialiser.
+// Project format v3 (D7; v3 = Bass V2 parameters): versioned JSON, one generic voice serialiser.
 //
-//   { "formatVersion": 2, "tempo", "delay": {...}, "voices": [ {voice}, ... ],
+//   { "formatVersion": 3, "tempo", "delay": {...}, "voices": [ {voice}, ... ],
 //     "sections": [ {section}, ... ], "song": [ ... ] }
 //
 // A voice: id, engine (selector, 0 where the voice has none), params (the
@@ -11,7 +11,7 @@
 // parameters), mix (level, mute, sends), optional sample/sampleRel, the
 // selected pattern slot and the bank. Curves and section overrides are keyed
 // by scope and name ("engine.Tune", "voice.Send0"), never by number, so the
-// file no longer depends on enum order. Files without formatVersion 2 are
+// file no longer depends on enum order. Files without formatVersion 3 are
 // refused, nothing is migrated.
 namespace RawDub
 {
@@ -41,7 +41,6 @@ std::atomic<int>* engineSelector (AudioEngine& e, VoiceId v, int& maxValue)
     maxValue = 0;
     switch (v)
     {
-        case VoiceId::Bass:  maxValue = (int) BassEngine::Count - 1;  return &e.bass.engine;
         case VoiceId::Skank: maxValue = (int) SkankEngine::Count - 1; return &e.skank.engine;
         case VoiceId::Lead:  maxValue = (int) LeadEngine::Count - 1;  return &e.lead.engine;
         default: break;
@@ -72,7 +71,7 @@ std::vector<Setting> settingsOf (AudioEngine& e, VoiceId v)
     auto choice = [&] (const char* name, std::atomic<int>& a, int maxValue) { Setting s { name }; s.i = &a; s.maxInt = maxValue; out.push_back (s); };
     switch (v)
     {
-        case VoiceId::Bass:  flag ("useAM", e.bass.useAMMode); number ("amRatio", e.bass.amRatio); flag ("legato", e.bass.legato); return out;
+        case VoiceId::Bass:  flag ("legato", e.bass.legato); return out;
         case VoiceId::Skank: flag ("minor", e.skank.minorChord); flag ("openVoicing", e.skank.openVoicing); return out;
         case VoiceId::Lead:  flag ("legato", e.lead.legato); return out;
         default: break;

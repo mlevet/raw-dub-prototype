@@ -1,49 +1,78 @@
 #pragma once
-#include "BassV2Mapping.h"
+#include <JuceHeader.h>
+#include "BassV2Dsp.h"
 #include "ParamID.h"
 #include "ParamInfo.h"
+#include "MixStrip.h"
 #include <array>
 #include <atomic>
 
 namespace RawDub
 {
-// Bass V2 voice, stage P2: SKELETON ONLY. It holds the sixteen knobs with their defaults and renders silence. It is not owned by AudioEngine, not serialised and not
-// audible; the old BassSynth still renders the Bass voice. The DSP (8x shaper, halfband decimation, corr Sub Lock, 20 Hz compensation) is the one validated in
-// Tools/bench (bassv2_voice.h) and arrives in P3 together with the cut-over, the project format version 3 and the golden re-record (with consent).
+// Per-note values resolved by the engine (curve > section override > knob). A field equal to unsetParam means "use the live knob".
+struct BassVoicingOverrides
+{
+    std::array<float, (size_t) BassParamID::Count> v;
+    BassVoicingOverrides() { v.fill (unsetParam); }
+    float& operator[] (BassParamID id) { return v[(size_t) id]; }
+    float operator[] (BassParamID id) const { return v[(size_t) id]; }
+};
+
+// Bass V2 voice (P3): asymmetric shaped sine at a fixed 8x, polyphase decimation, one-cycle correlation Sub Lock and a 20 Hz high-pass compensation
+// (Source/BassV2Dsp.h, validated in Tools/bench against the offline prototype), followed by the note envelope and the step level.
+// Gains are applied AFTER the lock (the lock must see the unscaled signal). One 32-sample tick of control, the same grid the lanes use.
+// P3 reads the continuous knobs once per tick (live) unless the note resolved a curve/override value; Settle, Speed and the accent amounts are stored
+// but have no effect yet (P5), and the lanes (DRAW) arrive in P6.
 class BassVoice
 {
 public:
-    void prepare (double sampleRate) { this->sampleRate = sampleRate; }
-    void trigger (int /*semitoneOffset*/, float /*levelGain*/, bool /*accent*/) {}
-    void renderAdd (float* /*out*/, int /*numSamples*/, double /*vol*/ = 1.0) {}   // silent until P3
+    BassVoice() { resetToDefaults(); }
+    void prepare (double sampleRate);
+    void trigger (int semitoneOffset, float levelGain, const BassVoicingOverrides& overrides = {}, bool accent = false);
+    void renderAdd (float* out, int numSamples, double vol = (double) defaultMixLevel (VoiceId::Bass));
+    void resetToDefaults();
+    std::atomic<float>* getParam (BassParamID id) { return &knobs[(size_t) id]; }
 
     // defaults: a clean, deep, round starting timbre (pattern C of E9b), no accent push, Drift 0, Accent decay 150 ms (D1, D11)
-    static constexpr float defaultOf (BassV2ParamID id)
+    static constexpr float defaultOf (BassParamID id)
     {
         switch (id)
         {
-            case BassV2ParamID::Tune:            return 43.65f;
-            case BassV2ParamID::Weight:          return 0.216f;   // bias 0.07 (Babylon)
-            case BassV2ParamID::Grit:            return 0.4f;
-            case BassV2ParamID::MetalRatio:      return 1.41f;
-            case BassV2ParamID::Speed:           return 100.0f;
-            case BassV2ParamID::Length:          return 2000.0f;
-            case BassV2ParamID::AccentDecay:     return 150.0f;
-            default:                             return 0.0f;
+            case BassParamID::Tune:        return 43.65f;
+            case BassParamID::Weight:      return 0.216f;   // bias 0.07 (Babylon)
+            case BassParamID::Grit:        return 0.4f;
+            case BassParamID::MetalRatio:  return 1.41f;
+            case BassParamID::Speed:       return 100.0f;
+            case BassParamID::Length:      return 2000.0f;
+            case BassParamID::AccentDecay: return 150.0f;
+            default:                       return 0.0f;
         }
     }
-    void resetToDefaults()
-    {
-        for (int i = 0; i < (int) BassV2ParamID::Count; ++i)
-            knobs[(size_t) i].store (defaultOf ((BassV2ParamID) i));
-        legato.store (false);
-    }
-    BassVoice() { resetToDefaults(); }
-    std::atomic<float>& getParam (BassV2ParamID id) { return knobs[(size_t) id]; }
+
     std::atomic<bool> legato { false };
+    // D6: one constexpr, no control. 0.209 is -6.6 dB re 0.5/A (the E9 voice gain); a Normal step (0.85) plays at exactly this gain.
+    static constexpr double voiceGain = 0.209 / 0.85;
+    double latencySamples() const { return voice.latencySamples(); }
 
 private:
+    static constexpr double attackTau = 0.003, releaseTau = 0.1, chokeTau = 0.008;
+    void applyTrigger (int semitoneOffset, float levelGain, const BassVoicingOverrides& ov);
+    void snapshot (int semitoneOffset, float levelGain, const BassVoicingOverrides& ov);
+    float knob (BassParamID id) const { const float o = noteOv[(size_t) id]; return o > unsetParam * 0.5f ? o : knobs[(size_t) id].load(); }
+    void runTick();
+    double nextUni();
+
     double sampleRate = 44100.0;
-    std::array<std::atomic<float>, (size_t) BassV2ParamID::Count> knobs;
+    bassv2::Voice<true> voice;
+    std::array<std::atomic<float>, (size_t) BassParamID::Count> knobs;
+    std::array<float, (size_t) BassParamID::Count> noteOv;
+    float tickBuf[bassv2::kTick] {};
+    int tickPos = bassv2::kTick;
+    bool active = false, choking = false;
+    double t = 0, holdSeconds = 2.0, triggerGain = 1.0, currentAmpEnv = 0, chokeStartAmp = 0, chokeT = 0;
+    double freq = 55.0, glideFreq = 55.0, glideSeconds = 0.0, driftCents = 0.0, driftTarget = 0, driftValue = 0, driftCountdown = 0;
+    double ratio = 1.41;
+    uint64_t rng = 0x2545F4914F6CDD1Dull;
+    int pendingSemitone = 0; float pendingLevel = 1.0f; BassVoicingOverrides pendingOv;
 };
 }

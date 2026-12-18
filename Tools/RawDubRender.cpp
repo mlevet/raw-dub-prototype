@@ -35,7 +35,7 @@
 
 #include <JuceHeader.h>
 #include "../Source/KickSynth.h"
-#include "../Source/BassSynth.h"
+#include "../Source/BassVoice.h"
 #include "../Source/SkankSynth.h"
 #include "../Source/SnareSynth.h"
 #include "../Source/HiHatSynth.h"
@@ -85,7 +85,7 @@ void printUsage (const std::map<juce::String, Instrument>& instruments)
 int main (int argc, char* argv[])
 {
     KickSynth kick;
-    BassSynth bass;
+    BassVoice bass;
     SkankSynth skank;
     SnareSynth snare;
     HiHatSynth hihat;
@@ -117,21 +117,15 @@ int main (int argc, char* argv[])
                             [&] (int st) { kick.trigger (st); },
                             [&] (float* o, int n) { kick.renderAdd (o, n, (double) kickVol.load()); } };
 
-    instruments["bass"] = { { { "tune", setter (bass.tuneHz) }, { "drive", setter (bass.drive) },
-                              { "cutoff", setter (bass.cutoffHz) }, { "resonance", setter (bass.resonance) },
-                              { "length", setter (bass.decayMs) }, { "am", setter (bass.useAMMode) },
-                              { "amRatio", setter (bass.amRatio) }, { "amDepth", setter (bass.amDepth) },
-                              { "pitchEnvAmount", setter (bass.pitchEnvAmount) }, { "pitchEnvDecay", setter (bass.pitchEnvDecayMs) },
-                              { "filterEnvAmount", setter (bass.filterEnvAmount) }, { "filterEnvDecay", setter (bass.filterEnvDecayMs) },
-                              { "driveTransient", setter (bass.driveTransientAmount) }, { "volume", setter (bassVol) },
-                              { "engine", setter (bass.engine) }, { "legato", setter (bass.legato) },
-                              { "warmth", setter (bass.warmth) }, { "color", setter (bass.color) },
-                              { "colorEnv", setter (bass.colorEnv) }, { "colorDecay", setter (bass.colorDecayMs) },
-                              { "sub", setter (bass.sub) }, { "ratio", setter (bass.ratio) },
-                              { "feedback", setter (bass.feedback) }, { "glide", setter (bass.glideMs) },
-                              { "drift", setter (bass.driftCents) } },
+    instruments["bass"] = { { { "tune", setter (*bass.getParam (BassParamID::Tune)) }, { "weight", setter (*bass.getParam (BassParamID::Weight)) },
+                              { "grit", setter (*bass.getParam (BassParamID::Grit)) }, { "focus", setter (*bass.getParam (BassParamID::Focus)) },
+                              { "fold", setter (*bass.getParam (BassParamID::Fold)) }, { "metal", setter (*bass.getParam (BassParamID::Metal)) },
+                              { "metalRatio", setter (*bass.getParam (BassParamID::MetalRatio)) }, { "instability", setter (*bass.getParam (BassParamID::Instability)) },
+                              { "length", setter (*bass.getParam (BassParamID::Length)) }, { "glide", setter (*bass.getParam (BassParamID::Glide)) },
+                              { "drift", setter (*bass.getParam (BassParamID::Drift)) }, { "legato", setter (bass.legato) },
+                              { "volume", setter (bassVol) } },
                             "x.x.x.x.x.x.x.x.",
-                            [&] (int st) { bass.trigger (st); },
+                            [&] (int st) { bass.trigger (st, 0.85f); },
                             [&] (float* o, int n) { bass.renderAdd (o, n, (double) bassVol.load()); } };
 
     instruments["skank"] = { { { "tune", setter (skank.tuneHz) }, { "sawMix", setter (skank.sawMix) },
