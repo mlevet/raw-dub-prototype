@@ -471,6 +471,8 @@ void AudioEngine::evaluateLanes (double spStep, int offset)
 // the slot are the active engine's (they are cleared when the engine changes).
 void AudioEngine::triggerDrum (VoiceId v, float levelGain, int semitoneOffset, float fraction, const GlobalPattern& gp, float decayScale)
 {
+    if (! chokeBeforeHit (v))
+        return;
     auto& slot = drumSlot (v);
     // a pending engine change is carried out BEFORE the new engine starts a note;
     // the engine index is read once, so the note and the render agree on it
@@ -489,6 +491,41 @@ void AudioEngine::triggerDrum (VoiceId v, float levelGain, int semitoneOffset, f
         case DrumEngine::Perc:  { auto ov = resolvePercVoicingOverrides (pattern, gp, fraction, v);  scaled (ov.decayMs, slot.perc.decayMs);  slot.perc.trigger (levelGain, ov, semitoneOffset); break; }
         case DrumEngine::Count: break;
     }
+}
+
+// A hit chokes every other voice of its group that is sounding (the 128-sample fade of an engine change),
+// unless this voice is muted (a muted voice neither sounds nor chokes). Two hits of one group in the same
+// sample: the lower slot sounds and the other is not started, whichever was processed first.
+bool AudioEngine::chokeBeforeHit (VoiceId v)
+{
+    auto& me = drumSlot (v);
+    const int group = me.chokeGroup.load();
+    if (group <= 0 || group > 2 || mix[(size_t) v].mute.load())
+        return true;
+    const int mySlot = drumSlotIndex (v);
+    const bool sameSample = chokeLastTime[(size_t) group] == chokeNow && chokeLastSlot[(size_t) group] >= 0;
+    if (sameSample && chokeLastSlot[(size_t) group] < mySlot)
+        return false;
+    for (int j = 0; j < numDrumSlots; ++j)
+    {
+        if (j == mySlot)
+            continue;
+        auto& other = drumSlots[(size_t) j];
+        if (! other.used.load() || other.chokeGroup.load() != group)
+            continue;
+        const bool startedNow = sameSample && chokeLastSlot[(size_t) group] == j;
+        other.silenceAll();
+        if (! startedNow)                       // a hit that started this very sample has nothing to fade
+        {
+            other.fadeFrom = other.lastOut;
+            other.fadeLeft = DrumVoice::fadeSamples;
+        }
+        else
+            other.fadeLeft = 0;
+    }
+    chokeLastTime[(size_t) group] = chokeNow;
+    chokeLastSlot[(size_t) group] = mySlot;
+    return true;
 }
 
 // Carries out an engine change the message thread has requested: every engine
@@ -1018,6 +1055,7 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
 
         while (remaining > 0)
         {
+            chokeNow = blockClock + offset;
             int samplesUntilNextStep = juce::jmax (1, (int) std::ceil (spStep - samplePositionInStep));
             // D3: roll hits due now start before this chunk renders; the chunk
             // ends where the next one is due
@@ -1057,6 +1095,7 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
             samplePositionInStep += chunk;
             offset += chunk;
             remaining -= chunk;
+            chokeNow = blockClock + offset;
 
             if (samplePositionInStep >= spStep - 0.0001)
             {
@@ -1073,11 +1112,14 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
         lanesLive = false;
         for (int pos = 0; pos < numSamples;)
         {
+            chokeNow = blockClock + pos;
             int chunk = applyDueEvents (pos, numSamples - pos);
             renderInstrumentsAndDelay (outL + pos, outR + pos, chunk);
             pos += chunk;
         }
     }
+
+    blockClock += numSamples;
 
     // master limiter, per channel
     for (int i = 0; i < numSamples; ++i)

@@ -946,6 +946,14 @@ private:
     // drum slots: trigger / render whichever engine the slot runs
     int syncDrumEngine (DrumVoice& slot);   // returns the engine now sounding
     void triggerDrum (VoiceId v, float levelGain, int semitoneOffset, float fraction, const GlobalPattern& gp, float decayScale = 1.0f);
+    // Choke groups (audio thread only). chokeNow is the absolute sample a hit starts at (rendered samples
+    // before the block + the position in it); the last started hit of each group (1 = A, 2 = B) is
+    // remembered so that two hits in the same sample resolve by slot, whatever order they are processed in.
+    // Returns false when the hit must not start (a lower slot of the group already starts at this sample).
+    bool chokeBeforeHit (VoiceId v);
+    long long blockClock = 0, chokeNow = 0;
+    std::array<long long, 3> chokeLastTime { { -1, -1, -1 } };
+    std::array<int, 3> chokeLastSlot { { -1, -1, -1 } };
     void triggerStepHit (VoiceId v, int step, const GlobalPattern& gp);
     RollScheduler rolls;   // D3: later hits of rolled steps (audio thread only)
     void renderDrum (VoiceId v, float* out, int numSamples, double gain);

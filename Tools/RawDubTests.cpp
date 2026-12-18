@@ -3395,6 +3395,130 @@ static void testDrumFormatV4 (const juce::File& file)
     expect ("and the engine is left as it was", untouched.getTempoBpm() == 101.0);
 }
 
+
+// Phase C, C4: two choke groups.
+namespace
+{
+struct ChokeHit { int at; VoiceId voice; };
+std::vector<float> renderChoke (AudioEngine& e, double rate, int block, int total, const std::vector<ChokeHit>& hits)
+{
+    e.prepare (rate, block);
+    std::vector<float> out;
+    juce::AudioBuffer<float> buf (2, block);
+    for (int start = 0; start < total; start += block)
+    {
+        const int n = juce::jmin (block, total - start);
+        for (auto& h : hits)
+            if (h.at >= start && h.at < start + n)
+                e.requestTrigger (h.voice, h.at - start);
+        buf.setSize (2, block, false, false, true);
+        e.renderNextBlock (buf, n);
+        for (int i = 0; i < n; ++i)
+            out.push_back (buf.getSample (0, i));
+    }
+    return out;
+}
+double energy (const std::vector<float>& x, int a, int b)
+{
+    double s = 0;
+    for (int i = a; i < b && i < (int) x.size(); ++i)
+        s += (double) x[(size_t) i] * x[(size_t) i];
+    return s;
+}
+void setupChoke (AudioEngine& e, int groupKick, int groupSnare, float kickLevel, float snareLevel)
+{
+    e.drumSlot (VoiceId::Kick).chokeGroup.store (groupKick);
+    e.drumSlot (VoiceId::Snare).chokeGroup.store (groupSnare);
+    e.mix[(size_t) VoiceId::Kick].level.store (kickLevel);
+    e.mix[(size_t) VoiceId::Snare].level.store (snareLevel);
+    e.mix[(size_t) VoiceId::Kick].sends[0].store (0.0f);
+    e.mix[(size_t) VoiceId::Snare].sends[0].store (0.0f);
+}
+}
+
+static void testChokeGroups()
+{
+    std::cout << "\n== choke groups\n";
+    const int total = 24000;
+    {   // a later hit chokes the earlier one: the kick (long tail) stops at the snare (level 0)
+        auto nonep = std::make_unique<AudioEngine>(); AudioEngine& none = *nonep; auto groupedp = std::make_unique<AudioEngine>(); AudioEngine& grouped = *groupedp;
+        setupChoke (none, 0, 0, 1.0f, 0.0f);
+        setupChoke (grouped, 1, 1, 1.0f, 0.0f);
+        const std::vector<ChokeHit> hits { { 0, VoiceId::Kick }, { 4000, VoiceId::Snare } };
+        auto a = renderChoke (none, 48000.0, 256, total, hits);
+        auto b = renderChoke (grouped, 48000.0, 256, total, hits);
+        expect ("no group: the kick rings on after the snare", energy (a, 4300, 12000) > 1e-3);
+        expect ("same group: the later hit chokes the kick (silent after the 128-sample fade)", energy (b, 4200, 12000) < 1e-9);
+        expect ("the choke does not touch what came before the hit", std::equal (a.begin(), a.begin() + 4000, b.begin()));
+        // A and B are separate groups
+        auto abp = std::make_unique<AudioEngine>(); AudioEngine& ab = *abp;
+        setupChoke (ab, 1, 2, 1.0f, 0.0f);
+        auto c = renderChoke (ab, 48000.0, 256, total, hits);
+        expect ("different groups do not choke each other", energy (c, 4300, 12000) > 1e-3);
+        // a voice does not choke itself
+        auto selfp = std::make_unique<AudioEngine>(); AudioEngine& self = *selfp;
+        setupChoke (self, 1, 0, 1.0f, 0.0f);
+        auto d = renderChoke (self, 48000.0, 256, total, { { 0, VoiceId::Kick }, { 4000, VoiceId::Kick } });
+        expect ("a voice never chokes itself", energy (d, 4300, 8000) > 1e-3);
+    }
+    {   // simultaneous hits: the lowest slot sounds, whichever order they come in
+        auto e1p = std::make_unique<AudioEngine>(); AudioEngine& e1 = *e1p; auto e2p = std::make_unique<AudioEngine>(); AudioEngine& e2 = *e2p; auto refp = std::make_unique<AudioEngine>(); AudioEngine& ref = *refp;
+        setupChoke (e1, 1, 1, 0.0f, 1.0f);   // kick (slot 0, silent) wins over the audible snare
+        setupChoke (e2, 1, 1, 0.0f, 1.0f);
+        setupChoke (ref, 0, 0, 0.0f, 1.0f);
+        auto a = renderChoke (e1, 48000.0, 256, total, { { 2000, VoiceId::Kick }, { 2000, VoiceId::Snare } });
+        auto b = renderChoke (e2, 48000.0, 256, total, { { 2000, VoiceId::Snare }, { 2000, VoiceId::Kick } });
+        auto r = renderChoke (ref, 48000.0, 256, total, { { 2000, VoiceId::Snare } });
+        expect ("same sample, kick first: the snare is not started", energy (a, 0, total) < 1e-12);
+        expect ("same sample, snare first: same result", energy (b, 0, total) < 1e-12);
+        expect ("(the snare does sound without a group)", energy (r, 0, total) > 1e-3);
+        // the other way round: the lower slot is the audible one
+        auto e3p = std::make_unique<AudioEngine>(); AudioEngine& e3 = *e3p;
+        setupChoke (e3, 1, 1, 1.0f, 0.0f);
+        auto c = renderChoke (e3, 48000.0, 256, total, { { 2000, VoiceId::Snare }, { 2000, VoiceId::Kick } });
+        auto kickOnlyp = std::make_unique<AudioEngine>(); AudioEngine& kickOnly = *kickOnlyp;
+        setupChoke (kickOnly, 0, 0, 1.0f, 0.0f);
+        auto k = renderChoke (kickOnly, 48000.0, 256, total, { { 2000, VoiceId::Kick } });
+        expect ("the lower slot sounds exactly as it would alone", c == k);
+    }
+    {   // muted voices neither sound nor choke
+        auto e1p = std::make_unique<AudioEngine>(); AudioEngine& e1 = *e1p;
+        setupChoke (e1, 1, 1, 1.0f, 1.0f);
+        e1.mix[(size_t) VoiceId::Snare].mute.store (true);
+        auto alonep = std::make_unique<AudioEngine>(); AudioEngine& alone = *alonep;
+        setupChoke (alone, 0, 0, 1.0f, 1.0f);
+        alone.mix[(size_t) VoiceId::Snare].mute.store (true);
+        const std::vector<ChokeHit> hits { { 0, VoiceId::Kick }, { 4000, VoiceId::Snare } };
+        expect ("a muted hit does not choke", renderChoke (e1, 48000.0, 256, total, hits) == renderChoke (alone, 48000.0, 256, total, hits));
+        // a muted voice at the same sample does not take priority
+        auto e2p = std::make_unique<AudioEngine>(); AudioEngine& e2 = *e2p;
+        setupChoke (e2, 1, 1, 0.0f, 1.0f);
+        e2.mix[(size_t) VoiceId::Kick].mute.store (true);     // the lower slot, muted
+        auto o = renderChoke (e2, 48000.0, 256, total, { { 2000, VoiceId::Kick }, { 2000, VoiceId::Snare } });
+        expect ("a muted lower slot does not stop the snare", energy (o, 0, total) > 1e-3);
+    }
+    {   // block sizes and rates give the same sound
+        for (double rate : { 44100.0, 48000.0, 96000.0 })
+        {
+            std::vector<float> first;
+            bool same = true;
+            for (int block : { 1, 64, 1024 })
+            {
+                auto ep = std::make_unique<AudioEngine>(); AudioEngine& e = *ep;
+                setupChoke (e, 1, 1, 1.0f, 1.0f);
+                const int len = (int) (rate / 4);
+                auto r = renderChoke (e, rate, block, len, { { 100, VoiceId::Kick }, { 3000, VoiceId::Snare }, { 3000, VoiceId::Kick } });
+                if (first.empty())
+                    first = r;
+                else
+                    for (size_t i = 0; i < r.size(); ++i)
+                        same = same && std::abs (r[i] - first[i]) < 1e-5f;
+            }
+            expect ("block sizes 1/64/1024 agree at " + juce::String (rate), same);
+        }
+    }
+}
+
 // S14: 16 drum slots (D1).
 static void testSixteenDrumSlots (const juce::File& file)
 {
@@ -3540,6 +3664,7 @@ int main()
     testDrumLengthsC0 (temp.getFile());
     testPercPitch();
     testDrumFormatV4 (temp.getFile());
+    testChokeGroups();
 
     std::cout << (failures == 0 ? "\nall tests passed\n" : "\n" + std::to_string (failures) + " FAILED\n");
     return failures == 0 ? 0 : 1;
