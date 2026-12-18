@@ -182,7 +182,7 @@ def Pl_t(Pl, key, idx):
 N_QUAD = 512
 
 
-def render(P, A, lock='none', comp=True, focus='none', os_=OS, seed=1, nquad=None, grid=None, xlp=None):
+def render(P, A, lock='none', comp=True, focus='none', os_=OS, seed=1, nquad=None, grid=None):
     """P: dict of arrays (length n at SR): f0, b, g, w, f, I, R, sig. Returns dict(y, pre, lock, theta)."""
     n = len(P['f0'])
     raw = P
@@ -200,10 +200,7 @@ def render(P, A, lock='none', comp=True, focus='none', os_=OS, seed=1, nquad=Non
     nz = _noise(n * os_, np.random.default_rng(seed), os_) if np.any(P['sig'] > 0) else 0.0
     Io, Ro, so = up(P['I']), float(P['R'][0]), up(P['sig'])      # R is constant within a note
     arg = 2 * np.pi * gv(phi_w, v) - np.pi / 2 + Io * np.sin(2 * np.pi * Ro * phi_u + so * nz)
-    xs = np.sin(arg)
-    if xlp:                                     # E9 test: 2nd-order lowpass on the phase-mapped carrier before the shaper (xlp = cutoff / f0)
-        xs = sosfilt(butter(2, min(xlp * float(f0o[0]), 0.45 * SR * os_) / (SR * os_ / 2), output='sos'), xs)
-    y = shaper(xs, up(P['b']), g2k(up(P['g'])), up(P['w']))
+    y = shaper(np.sin(arg), up(P['b']), g2k(up(P['g'])), up(P['w']))
     Y = resample_poly(y, 1, os_)[:n]
     theta = 2 * np.pi * phi_u[::os_][:n] - np.pi / 2
     f0 = P['f0']
