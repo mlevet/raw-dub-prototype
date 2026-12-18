@@ -4,6 +4,16 @@ namespace RawDub
 {
 namespace
 {
+
+// Global Pattern JSON keys per voice, in VoiceId order. These are the
+// pre-S3 field names ("kick", "kickOverrides", ...); the file format is
+// unchanged. Temporary until S9 (new project format).
+juce::String legacyVoiceKey (int voice)
+{
+    static const char* const keys[numVoices] = { "kick", "bass", "skank", "snare", "hihat", "perc", "lead" };
+    return keys[voice];
+}
+
 juce::var curveToVar (const PointCurve& curve);
 void curveFromVar (const juce::var& v, PointCurve& curve);
 juce::var overrideMapToVar (const AudioEngine::OverrideSlots& slots);
@@ -337,12 +347,12 @@ void migrateLegacyKick (AudioEngine& engine)
 
     for (auto& gp : engine.globalPatterns)
     {
-        auto& tuneOv = gp.kickOverrides[(size_t) tuneId];
+        auto& tuneOv = gp.overrides[(size_t) VoiceId::Kick][(size_t) tuneId];
         tuneOv.value.store (tuneOv.value.load() * 0.5f); // flat override values are real Hz, not normalized
         if (tuneOv.hasCurve.load())
             remapCurve (tuneOv.curve, 30.0f, 150.0f, 15.0f, 120.0f, halve);
 
-        auto& decayOv = gp.kickOverrides[(size_t) decayId];
+        auto& decayOv = gp.overrides[(size_t) VoiceId::Kick][(size_t) decayId];
         if (decayOv.hasCurve.load())
             remapCurve (decayOv.curve, 50.0f, 800.0f, 10.0f, 800.0f, same);
     }
@@ -615,21 +625,11 @@ bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
         const auto& gp = engine.globalPatterns[(size_t) i];
         if (engine.isGlobalPatternUsed (i))
         {
-            obj->setProperty ("kick", gp.kickIndex);
-            obj->setProperty ("bass", gp.bassIndex);
-            obj->setProperty ("skank", gp.skankIndex);
-            obj->setProperty ("snare", gp.snareIndex);
-            obj->setProperty ("hihat", gp.hihatIndex);
-            obj->setProperty ("perc", gp.percIndex);
-            obj->setProperty ("lead", gp.leadIndex);
+            for (int v = 0; v < numVoices; ++v)
+                obj->setProperty (legacyVoiceKey (v), gp.patternIndex[(size_t) v]);
         }
-        obj->setProperty ("bassOverrides", overrideMapToVar (gp.bassOverrides));
-        obj->setProperty ("kickOverrides", overrideMapToVar (gp.kickOverrides));
-        obj->setProperty ("skankOverrides", overrideMapToVar (gp.skankOverrides));
-        obj->setProperty ("snareOverrides", overrideMapToVar (gp.snareOverrides));
-        obj->setProperty ("hihatOverrides", overrideMapToVar (gp.hihatOverrides));
-        obj->setProperty ("percOverrides", overrideMapToVar (gp.percOverrides));
-        obj->setProperty ("leadOverrides", overrideMapToVar (gp.leadOverrides));
+        for (int v = 0; v < numVoices; ++v)
+            obj->setProperty (legacyVoiceKey (v) + "Overrides", overrideMapToVar (gp.overrides[(size_t) v]));
         obj->setProperty ("delayOverrides", overrideMapToVar (gp.delayOverrides));
         globalPatternsArr.add (juce::var (obj));
     }
@@ -938,23 +938,13 @@ bool ProjectIO::load (AudioEngine& engine, const juce::File& file)
             auto slotVar = (*globalPatternsArr)[i];
             auto& gp = engine.globalPatterns[(size_t) i];
             gp.used = (bool) slotVar.getProperty ("used", false);
-            gp.kickIndex = (int) slotVar.getProperty ("kick", 0);
-            gp.bassIndex = (int) slotVar.getProperty ("bass", 0);
-            gp.skankIndex = (int) slotVar.getProperty ("skank", 0);
-            gp.snareIndex = (int) slotVar.getProperty ("snare", 0);
-            gp.hihatIndex = (int) slotVar.getProperty ("hihat", 0);
-            gp.percIndex = (int) slotVar.getProperty ("perc", 0);
-            gp.leadIndex = (int) slotVar.getProperty ("lead", 0);
+            for (int v = 0; v < numVoices; ++v)
+                gp.patternIndex[(size_t) v] = (int) slotVar.getProperty (legacyVoiceKey (v), 0);
             // absent entirely = legacy save from before overrides existed
             // (or before they covered this instrument) - empty map is
             // already correct (no overrides configured)
-            overrideMapFromVar (slotVar.getProperty ("bassOverrides", juce::var()), gp.bassOverrides);
-            overrideMapFromVar (slotVar.getProperty ("kickOverrides", juce::var()), gp.kickOverrides);
-            overrideMapFromVar (slotVar.getProperty ("skankOverrides", juce::var()), gp.skankOverrides);
-            overrideMapFromVar (slotVar.getProperty ("snareOverrides", juce::var()), gp.snareOverrides);
-            overrideMapFromVar (slotVar.getProperty ("hihatOverrides", juce::var()), gp.hihatOverrides);
-            overrideMapFromVar (slotVar.getProperty ("percOverrides", juce::var()), gp.percOverrides);
-            overrideMapFromVar (slotVar.getProperty ("leadOverrides", juce::var()), gp.leadOverrides);
+            for (int v = 0; v < numVoices; ++v)
+                overrideMapFromVar (slotVar.getProperty (legacyVoiceKey (v) + "Overrides", juce::var()), gp.overrides[(size_t) v]);
             overrideMapFromVar (slotVar.getProperty ("delayOverrides", juce::var()), gp.delayOverrides);
         }
     }
