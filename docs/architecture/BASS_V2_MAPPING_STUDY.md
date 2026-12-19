@@ -27,7 +27,7 @@ About 1 dB per 0.01 step is itself coarse for a hand on a control (the harmonic 
 | Focus A | 18.2 | 0.34 | 1.4 |
 | Focus B | **1.1** | 0.98 | 2.1 |
 | Focus C | 2.1 | 0.94 | 2.1 |
-B reproduces the experimental sweeps with the slider (the experiment IS linear in depth, including its nonlinear sonic behaviour); C is a different, more even-per-step path that departs from them (Fold clearly, Focus slightly). Gallery: all seven presets render **bit-identical** (max difference 0.0000) under A, B and C, because presets are written as depths and converted through the active mapping (`foldSlider/focusSlider`); refit values for B: Hint Fold .04, Focus .06; Rust/Rattle Fold .198; Wreck Fold .466 (C: .108/.0... see `mapping_c.json`; computed at load, not stored).
+B reproduces the experimental sweeps with the slider (the experiment IS linear in depth, including its nonlinear sonic behaviour); C is a different, more even-per-step path that departs from them (Fold clearly, Focus slightly). Gallery: all seven presets render **bit-identical** (max difference 0.0000) under A, B and C, because presets are written as depths and converted through the active mapping (`foldSlider/focusSlider`); slider values for B are the depths themselves (Hint Fold .04, Focus .06; Rust/Rattle Fold .198; Wreck Fold .466); for C they are read off `mapping_c.json`; either way they are computed at load, nothing stored.
 
 ## Slider resolution and smoothing (Grit drag, 0.01 steps at 60 Hz; inharmonic residue re total, dB; experiment -72.6, DRAW ramp about -75)
 | slider step \ smoothing | 0 | 1 ms | 2 ms | 5 ms | 10 ms | 20 ms |
