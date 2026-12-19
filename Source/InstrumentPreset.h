@@ -70,7 +70,7 @@ inline const std::vector<InstrumentPreset>& kickPresets()
     return presets;
 }
 
-// Bass V2 presets. Values are the NORMALISED sliders (Fold and Focus are written as the internal depth of the experiment and converted through the active mapping, so the gallery stays faithful whichever mapping is chosen) (see BassV2Mapping.h); Tune is never touched (the line's own root).
+// Bass V2 presets. Values are the NORMALISED sliders (Fold and Focus sliders are the internal depths of the experiments) (see BassV2Mapping.h); Tune is never touched (the line's own root).
 // The seven gallery sounds of the offline experiments (E7) are reproduced faithfully (Tools/analysis/parity_*.py, docs/architecture/BASS_V2_PARITY_AUDIT.md):
 //   Round = G1 (round core, Grit-only accent), Snap = G3 (accent pushes Metal+Fold), Bite = G4 (accent pushes Focus), Hint = G6 (steady hint of Metal/Fold/Focus/Instability),
 //   Rust = C5, Rattle = C6 (+ Instability), Wreck = C7 (the destroyed end). Edge is G6 with the G3 accent. Heavy and Glide are plain voicings.
@@ -89,11 +89,11 @@ inline const std::vector<InstrumentPreset>& bassPresets()
         { "Round",  base(), -1, 0 },                                                                                                                            // G1
         { "Snap",   with (base(), { v (B::AccentMetalFold, 0.9f), v (B::AccentFocus, 0.0f), v (B::AccentDecay, 120.0f) }), -1, 0 },                          // G3
         { "Bite",   with (base(), { v (B::AccentFocus, 1.0f), v (B::AccentDecay, 120.0f) }), -1, 0 },                                                         // G4
-        { "Hint",   with (base(), { v (B::Metal, 0.0258f), v (B::Fold, bassv2::foldSlider (0.04f)), v (B::Instability, 0.3618f), v (B::Focus, bassv2::focusSlider (0.06f)) }), -1, 0 },             // G6
-        { "Rust",   with (base(), { v (B::Metal, 0.6102f), v (B::Fold, bassv2::foldSlider (0.198f)) }), -1, 0 },                                                                  // C5
-        { "Rattle", with (base(), { v (B::Metal, 0.6102f), v (B::Fold, bassv2::foldSlider (0.198f)), v (B::Instability, 0.8239f) }), -1, 0 },                                     // C6
-        { "Wreck",  with (base(), { v (B::Metal, 0.8454f), v (B::Fold, bassv2::foldSlider (0.466f)), v (B::Instability, 1.0f), v (B::MetalRatio, 2.76f) }), -1, 0 },             // C7
-        { "Edge",   with (base(), { v (B::Metal, 0.0258f), v (B::Fold, bassv2::foldSlider (0.04f)), v (B::Instability, 0.3618f), v (B::Focus, bassv2::focusSlider (0.06f)), v (B::AccentMetalFold, 0.5f), v (B::AccentFocus, 0.0f), v (B::AccentDecay, 150.0f) }), -1, 0 },
+        { "Hint",   with (base(), { v (B::Metal, 0.0258f), v (B::Fold, 0.04f), v (B::Instability, 0.3618f), v (B::Focus, 0.06f) }), -1, 0 },             // G6
+        { "Rust",   with (base(), { v (B::Metal, 0.6102f), v (B::Fold, 0.198f) }), -1, 0 },                                                                  // C5
+        { "Rattle", with (base(), { v (B::Metal, 0.6102f), v (B::Fold, 0.198f), v (B::Instability, 0.8239f) }), -1, 0 },                                     // C6
+        { "Wreck",  with (base(), { v (B::Metal, 0.8454f), v (B::Fold, 0.466f), v (B::Instability, 1.0f), v (B::MetalRatio, 2.76f) }), -1, 0 },             // C7
+        { "Edge",   with (base(), { v (B::Metal, 0.0258f), v (B::Fold, 0.04f), v (B::Instability, 0.3618f), v (B::Focus, 0.06f), v (B::AccentMetalFold, 0.5f), v (B::AccentFocus, 0.0f), v (B::AccentDecay, 150.0f) }), -1, 0 },
         { "Heavy",  with (base(), { v (B::Weight, 0.5f), v (B::Grit, 0.6f), v (B::Length, 2000.0f) }), -1, 0 },
         { "Glide",  with (base(), { v (B::Length, 1000.0f), v (B::Glide, 40.0f) }), -1, 1 },
     };

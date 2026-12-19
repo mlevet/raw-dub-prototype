@@ -80,7 +80,7 @@ def engine_spec(ex, name, mode):
     if mode == 'M2':
         spec['knobTracks'] = [dict(param=ex['param'], points=[[0.0, a], [DUR, b]])]
     elif mode == 'M4':
-        spec['knobTracks'] = [dict(param=ex['param'], points=[[0.0, a], [DUR, b]], step=0.01, interval=1 / 60)]
+        spec['knobTracks'] = [dict(param=ex['param'], points=[[0.0, a], [DUR, b]], step=0.002, interval=1 / 60)]
     elif mode == 'M3':
         spec['curves'] = [dict(param=ex['param'], points=[[0.0, a], [1.0, b]])]
     elif mode == 'M3b':
@@ -159,7 +159,7 @@ def main():
         print(f'{key}: re-render vs published corr segment: correlation {np.corrcoef(seg, ref)[0, 1]:.5f}, scale {20 * np.log10(abs(k)):+.2f} dB')
         sf.write(f'{out}/wav/{ex["name"]}__A_experiment_corr.wav', ref.astype(np.float32), SR, subtype='FLOAT')
         prods = {'M1_direct': run_direct(ex, A, f'{out}/tmp')}
-        for mode, nm in (('M2', 'M2_slider_linear'), ('M3', 'M3_draw_ramp'), ('M3b', 'M3b_draw_fit16'), ('M4', 'M4_manual_60Hz_step0.01')):
+        for mode, nm in (('M2', 'M2_slider_linear'), ('M3', 'M3_draw_ramp'), ('M3b', 'M3b_draw_fit16'), ('M4', 'M4_manual_60Hz_step0.002')):
             sp = engine_spec(ex, f'{ex["name"]}__{nm}', mode)
             y = run_engine(sp, f'{out}/tmp'); y = y[:int(DUR * SR)]
             prods[nm] = y

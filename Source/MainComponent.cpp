@@ -688,9 +688,9 @@ MainComponent::MainComponent()
         const RowSpec specs[] = {
             { "Tune",        BassParamID::Tune,            30.0, 120.0,  1.0 },
             { "Weight",      BassParamID::Weight,          0.0,  1.0,    0.01 },
-            { "Grit",        BassParamID::Grit,            0.0,  1.0,    0.01 },
-            { "Focus",       BassParamID::Focus,           0.0,  1.0,    0.01 },
-            { "Fold",        BassParamID::Fold,            0.0,  1.0,    0.01 },
+            { "Grit",        BassParamID::Grit,            0.0,  1.0,    0.002 },
+            { "Focus",       BassParamID::Focus,           0.0,  1.0,    0.002 },
+            { "Fold",        BassParamID::Fold,            0.0,  1.0,    0.002 },
             { "Metal",       BassParamID::Metal,           0.0,  1.0,    0.01 },
             { "Metal Ratio", BassParamID::MetalRatio,      1.0,  8.0,    0.01 },
             { "Instability", BassParamID::Instability,     0.0,  1.0,    0.01 },
@@ -706,6 +706,10 @@ MainComponent::MainComponent()
         static_assert (std::size (specs) == (size_t) BassParamID::Count);
         for (size_t i = 0; i < std::size (specs); ++i)
             setupCurveableParam (bassCurveRows[i], specs[i].name, *engine.bass.getParam (specs[i].id), specs[i].minV, specs[i].maxV, specs[i].step, (int) specs[i].id, 1, bassPattern, bassOverrides);
+        // the 0.002 rows (Grit, Fold, Focus): Shift while dragging switches to the velocity-based fine mode (slow movement = fine steps), the value box shows three decimals and a double click types an exact value
+        for (size_t i = 0; i < std::size (specs); ++i)
+            if (specs[i].step < 0.005)
+                bassCurveRows[i].slider.setVelocityModeParameters (1.0, 1, 0.0, true, juce::ModifierKeys::shiftModifier);
         setupCurveableParam (bassCurveRows[(size_t) BassParamID::Count], "Delay Send", engine.mix[(size_t) RawDub::VoiceId::Bass].sends[0], 0.0, 1.0, 0.01, RawDub::voiceParamId (RawDub::VoiceParamID::Send0), 1, bassPattern, bassOverrides);
         for (auto* heading : { &bassSoundHeading, &bassMotionHeading })
         {

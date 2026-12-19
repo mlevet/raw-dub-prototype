@@ -464,7 +464,7 @@ void AudioEngine::evaluateLanes (double spStep, int offset)
         if (! isSetParam (value))
         {
             value = baseParamOf (lane.voice, lane.paramId)->load();   // no curve, no override: the knob
-            const float ms = lane.voice == VoiceId::Bass ? bassv2::knobSmoothMs() : 0.0f;
+            const float ms = lane.voice == VoiceId::Bass ? bassv2::kKnobSmoothMs : 0.0f;
             if (ms > 0.0f)   // the live Bass knobs only (a hand on a slider); curves and overrides keep their programmed edges
             {
                 if (! lane.knobPrimed) lane.knobState = value;

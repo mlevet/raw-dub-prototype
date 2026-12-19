@@ -2190,8 +2190,8 @@ static void testBassV2Skeleton()
 
     using namespace bassv2;
     auto monotone = [] (const float (&t)[33]) { for (int i = 0; i < 32; ++i) if (t[i + 1] < t[i]) return false; return true; };
-    expect ("fold taper: monotone, 0 at 0, 1 at 1", monotone (kFoldTaper) && kFoldTaper[0] == 0.0f && kFoldTaper[32] == 1.0f);
-    expect ("focus taper: monotone, 0 at 0, 1 at 1", monotone (kFocusTaper) && kFocusTaper[0] == 0.0f && kFocusTaper[32] == 1.0f);
+    expect ("fold and focus are strictly linear in depth (slider = depth), clamped to 0..1", foldDepth (0.0f) == 0.0f && foldDepth (1.0f) == 1.0f && focusDepth (0.0f) == 0.0f && focusDepth (1.0f) == 1.0f
+            && std::abs (foldDepth (0.37f) - 0.37f) < 1e-7f && std::abs (focusDepth (0.642f) - 0.642f) < 1e-7f && foldDepth (-1.0f) == 0.0f && focusDepth (2.0f) == 1.0f);
     expect ("metal taper: monotone, 0 at 0, 3 at 1", monotone (kMetalTaper) && kMetalTaper[0] == 0.0f && kMetalTaper[32] == 3.0f);
     expect ("instability taper: monotone, 0 at 0, 1 at 1", monotone (kInstabTaper) && kInstabTaper[0] == 0.0f && kInstabTaper[32] == 1.0f);
     expectNear ("focus v at 0 is the neutral map 0.5", focusV (0.0f), 0.5);
@@ -2546,6 +2546,57 @@ static void testBassArticulation()
         std::cout << "  info: carry-over: the following normal note's attack is " << d << " dB brighter than without the accent before it\n";
         expect ("accent carry-over: the next note keeps the decaying push (3 dB or more brighter 100 ms later with a 600 ms decay)", d > 3.0);
     }
+}
+
+// The live knob is smoothed (5 ms), programmed edges are not: the same Grit jump 0.1 -> 0.9 by hand and by a 2 ms DRAW step
+static std::vector<float> renderBassGritJump (int mode)
+{
+    const double fs = 44100.0;
+    AudioEngine e;
+    e.prepare (fs, 2048);
+    e.setTempoBpm (120.0);
+    auto& pat = e.bank<VoiceId::Bass>()[0];
+    pat.setActiveLength (16);
+    pat.setOn (0, true);
+    e.bass.getParam (BassParamID::Length)->store (3000.0f);
+    e.bass.getParam (BassParamID::Grit)->store (0.1f);
+    if (mode == 2)
+    {
+        auto& curve = pat.getOrCreateCurve ((int) BassParamID::Grit, 0.1f);
+        curve.resetToValue (0.1f);
+        curve.insertPoint (0.25f, 0.1f);
+        curve.insertPoint (0.251f, 0.9f);
+        curve.setPointValue (curve.getPointCount() - 1, 0.9f);
+    }
+    e.publishAllPatterns();
+    e.play();
+    const int total = (int) fs, block = 512;
+    std::vector<float> out ((size_t) total, 0.0f);
+    juce::AudioBuffer<float> buf (2, block);
+    for (int pos = 0; pos < total; pos += block)
+    {
+        if (mode == 1 && pos >= 22050)
+            e.bass.getParam (BassParamID::Grit)->store (0.9f);
+        const int n = std::min (block, total - pos);
+        buf.clear();
+        e.renderNextBlock (buf, n);
+        for (int i = 0; i < n; ++i) out[(size_t) (pos + i)] = buf.getSample (0, i);
+    }
+    return out;
+}
+
+static void testBassKnobSmoothing()
+{
+    std::cout << "bass knob smoothing and DRAW edges\n";
+    const auto none = renderBassGritJump (0), hand = renderBassGritJump (1), draw = renderBassGritJump (2);
+    float peak = 0.0f;
+    for (float v : draw) peak = std::max (peak, std::abs (v));
+    auto maxDiff = [&] (const std::vector<float>& a, const std::vector<float>& b, int from, int to) { float d = 0.0f; for (int i = from; i < to; ++i) d = std::max (d, std::abs (a[(size_t) i] - b[(size_t) i])); return d / peak; };
+    expect ("a knob that does not move renders exactly like no knob change before the jump", maxDiff (none, hand, 0, 22000) == 0.0f);
+    expect ("a DRAW step and the same hand jump differ right after the edge (the hand is smoothed, the DRAW is sharp)", maxDiff (hand, draw, 22400, 22400 + 441) > 0.02f);
+    const float settled = maxDiff (hand, draw, 22050 + 4410, 44100);
+    std::cout << "  info: hand jump vs DRAW step, first 10 ms after the edge " << maxDiff (hand, draw, 22400, 22400 + 441) << ", settled " << settled << " (re peak)\n";
+    expect ("both reach the same sound once the 5 ms smoother has settled (100 ms later within 2% of peak)", settled < 0.02f);
 }
 
 // P6: lanes at every sample rate, with hostile automation. Block-size invariance, finite and bounded output, repeatability.
@@ -3668,6 +3719,7 @@ int main()
     testBassDraw();
     testBassArticulation();
     testBassLanesRobust();
+    testBassKnobSmoothing();
     testLanesLeaveOtherVoicesAlone();
     testDrumEngineChange (temp.getFile());
     testHitAtEngineSwitch();

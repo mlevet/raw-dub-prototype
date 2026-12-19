@@ -17,9 +17,11 @@ SRC = os.path.join(HERE, '..', '..', 'Source')
 def tapers():
     txt = open(f'{SRC}/BassV2Tables.h').read()
     out = {}
-    for name in ('kFoldTaper', 'kFocusTaper', 'kMetalTaper', 'kInstabTaper'):
+    for name in ('kMetalTaper', 'kInstabTaper'):
         m = re.search(name + r'\[33\] = \{([^}]*)\}', txt)
         out[name] = np.array([float(x.strip().rstrip('f')) for x in m.group(1).split(',')])
+    # Fold and Focus: the slider IS the depth since the mapping change (the retired tapers are in legacy_fold_focus_tapers.json)
+    out['kFoldTaper'] = out['kFocusTaper'] = np.linspace(0.0, 1.0, 33)
     return out
 
 

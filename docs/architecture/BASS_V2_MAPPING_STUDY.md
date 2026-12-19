@@ -1,6 +1,8 @@
 # Bass V2 Fold/Focus mapping study (2026-12-19)
 
-Status: **investigation scaffolding, shipped behaviour unchanged** (mapping A, no smoothing are the defaults; `Tools/check.sh` all PASS, no golden or baseline touched).
+**Status (2026-12-19, later): mapping B applied and the scaffolding removed - see "Applied" at the end.** Everything below up to there is the study as it stood, with the scaffolding then in place.
+
+Status then: **investigation scaffolding, shipped behaviour unchanged** (mapping A, no smoothing are the defaults; `Tools/check.sh` all PASS, no golden or baseline touched).
 Scaffolding to remove once a mapping is chosen: `BassV2Mapping.h` (`mappingSet()`, `knobSmoothMs()`, `depthMapped`, `foldSlider/focusSlider`), `BassV2TablesAlt.h`, the smoother in `AudioEngine::evaluateLanes` and `BassVoice::contKnob`.
 Switches (environment variables, read once): `RAWDUB_BASS_MAPPING=A|B|C`, `RAWDUB_BASS_SMOOTH_MS=<ms>`. Launchers: `~/Music/RawDub Analysis/bass_v2/Parity/mapping_study/launch_mapping{A,B,C}_smooth{0,5}ms.command`.
 
@@ -46,3 +48,17 @@ B reproduces the experimental sweeps with the slider (the experiment IS linear i
 
 ## Recommendation (not applied)
 B for Fold and Focus (slider = depth, nothing to remember, reproduces every experimental sweep, per-step change nearly uniform), Fold/Focus/Grit slider step 0.002 (display three decimals), knob smoothing 5 ms on Bass knob lanes only. C only if you prefer a slightly stronger start on Fold; its gain over B is small and it moves away from the experimental sweeps.
+
+## Applied (mapping B, 0.002 steps, 5 ms smoothing)
+* `BassV2Mapping.h`: `foldDepth(u) = focusDepth(u) = clamp(u)`; `kKnobSmoothMs = 5`. The Fold/Focus tapers, `BassV2TablesAlt.h`, the environment switches and the depth-conversion helpers are gone (the retired tapers: `Tools/analysis/legacy_fold_focus_tapers.json`). Presets store the depths directly (Hint Fold .04 Focus .06, Rust/Rattle Fold .198, Wreck Fold .466): the seven gallery renders are identical to the mapping-A renders (max difference 0 for five, 4e-6 for Hint and Wreck, float rounding of the preset values).
+* Smoothing: one-pole 5 ms on the **live knob** only. While the transport plays that is the control-grid lane when it follows the knob (`AudioEngine::evaluateLanes`, Bass lanes); with the transport stopped, `BassVoice::contKnob`. Lanes that follow a DRAW curve, a section override or a programmed accent are not smoothed (test `testBassKnobSmoothing`: a hand jump and a 2 ms DRAW step of Grit 0.1 -> 0.9 differ right after the edge, converge to 0.17% of peak after 100 ms; an unmoved knob is bit-identical). The accent push is added in the voice after the lane value, untouched.
+* GUI: Grit, Fold and Focus sliders step 0.002 (JUCE shows three decimals; double click on the value box types an exact value, quantised to 0.002); Shift while dragging switches to the velocity-based fine mode. Delay Send and the other rows keep 0.01. Slider-erases-automation unchanged.
+* Old projects: Fold/Focus values saved under the old taper now mean depth; the shipped demos have Fold = Focus = 0, so they and all goldens are unchanged (`Tools/check.sh`: all PASS, no baseline modified).
+
+## The three experiments through the production instrument with simple linear gestures (level-matched, vs the E6 corr segment; mean absolute harmonic-level difference over time, trajectory correlation)
+| gesture | L3 Grit (B0) | L3b Fold (C2) | L4a Focus (B0) |
+|---|---|---|---|
+| slider dragged linearly 0 -> 1 (grit .05 -> 1) | 0.8 dB, 0.98 | 0.9 dB, 0.99 | 1.1 dB, 0.98 |
+| 2-point DRAW ramp | 0.9 dB, 1.00 | 0.8 dB, 1.00 | 1.1 dB, 0.98 |
+| hand speed: 0.002 steps at 60 Hz (5 ms smoothing) | 0.7 dB, 0.98 | 0.9 dB, 0.99 | 1.2 dB, 0.98 |
+(before: Fold 22.6, Focus 18.2 dB.) Centroid range 2.5 / 2.1 octaves against 2.4 / 2.1; fundamental within 0.3 cents; the production voice driven with the experiment's internal trajectory is 0.0 dB. Files: `Parity/sweeps/listen/*__A_experiment__then_M1_M2_M3_M3b_M4__matched.wav`, projects `Parity/sweeps/proj/` (the pre-change versions are in `Parity/sweeps_before_mappingB/`).
