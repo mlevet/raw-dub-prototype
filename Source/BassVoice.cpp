@@ -37,6 +37,7 @@ void BassVoice::startAccent()
     accentAge = 0.0;
     accentMF = std::clamp (knob (BassParamID::AccentMetalFold), 0.0f, 1.0f);
     accentF = std::clamp (knob (BassParamID::AccentFocus), 0.0f, 1.0f);
+    accentG = kAccentGrit * std::min (1.0f, kAccentGritRamp * std::max (accentMF, accentF));
     accentTau = std::max (0.005, (double) knob (BassParamID::AccentDecay) / 1000.0);
 }
 
@@ -130,6 +131,7 @@ void BassVoice::runTick()
         tg.I += kAccentMetal * accentMF * d;
         tg.w += kAccentFold * accentMF * d;
         tg.f += kAccentFocus * accentF * d;
+        tg.g = std::min (1.0f, tg.g + accentG * d);
         accentAge += dt;
         if (d < 1.0e-4f) accentOn = false;
     }

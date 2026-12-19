@@ -70,24 +70,32 @@ inline const std::vector<InstrumentPreset>& kickPresets()
     return presets;
 }
 
-// Bass V2 presets. Values are the NORMALISED sliders (see BassV2Mapping.h); Tune is never touched (the line's own root). Round is the shipped default
-// (E9b pattern C); Edge is the G6 timbre of E9 (hint of Metal, a little Fold, Instability 0.05, Focus 0.06 through the tapers) with the G3 accent (Metal+Fold push, 150 ms) on Accent steps, Bite the same with the G4 accent (Focus push); Heavy is a fatter, driven
-// round tone; Metal is the industrial end; Glide is a legato line with short slides.
+// Bass V2 presets. Values are the NORMALISED sliders (see BassV2Mapping.h); Tune is never touched (the line's own root).
+// The seven gallery sounds of the offline experiments (E7) are reproduced faithfully (Tools/analysis/parity_*.py, docs/architecture/BASS_V2_PARITY_AUDIT.md):
+//   Round = G1 (round core, Grit-only accent), Snap = G3 (accent pushes Metal+Fold), Bite = G4 (accent pushes Focus), Hint = G6 (steady hint of Metal/Fold/Focus/Instability),
+//   Rust = C5, Rattle = C6 (+ Instability), Wreck = C7 (the destroyed end). Edge is G6 with the G3 accent. Heavy and Glide are plain voicings.
+// Accent amounts: the first few percent of either amount open Grit on accents (full at 1/16); Metal/Fold/Focus join as it rises (BassVoice.h), so "Grit-only" is 0.06.
+// Length is 400 ms in the gallery presets (the experiments' notes last 0.2 to 0.6 s; the per-step Decay scale reaches 0.1 to 1.6 s from there).
 inline const std::vector<InstrumentPreset>& bassPresets()
 {
     using B = BassParamID;
     auto v = [] (B id, float value) { return PresetValue { (int) id, value }; };
     auto base = [&v] { return std::vector<PresetValue> { v (B::Weight, BassVoice::defaultOf (B::Weight)), v (B::Grit, BassVoice::defaultOf (B::Grit)), v (B::Focus, 0.0f),
-                                                          v (B::Fold, 0.0f), v (B::Metal, 0.0f), v (B::Instability, 0.0f), v (B::Length, 2000.0f), v (B::Glide, 0.0f) }; };
+                                                          v (B::Fold, 0.0f), v (B::Metal, 0.0f), v (B::MetalRatio, BassVoice::defaultOf (B::MetalRatio)), v (B::Instability, 0.0f),
+                                                          v (B::Length, 400.0f), v (B::Glide, 0.0f),
+                                                          v (B::AccentMetalFold, 0.0f), v (B::AccentFocus, 0.06f), v (B::AccentDecay, 100.0f) }; };
     auto with = [] (std::vector<PresetValue> a, std::initializer_list<PresetValue> b) { for (const auto& x : b) { for (auto& y : a) if (y.paramId == x.paramId) { y.value = x.value; goto next; } a.push_back (x); next:; } return a; };
     static const std::vector<InstrumentPreset> presets {
-        { "Round",  base(), -1, 0 },
-        { "Edge",   with (base(), { v (B::Metal, 0.026f), v (B::Fold, 0.208f), v (B::Instability, 0.362f), v (B::Focus, 0.534f), v (B::AccentMetalFold, 1.0f), v (B::AccentDecay, 150.0f) }), -1, 0 },
-        { "Heavy",  with (base(), { v (B::Weight, 0.5f), v (B::Grit, 0.6f) }), -1, 0 },
-        { "Metal",  with (base(), { v (B::Metal, 0.61f), v (B::Fold, 0.67f), v (B::Instability, 0.3f) }), -1, 0 },
+        { "Round",  base(), -1, 0 },                                                                                                                            // G1
+        { "Snap",   with (base(), { v (B::AccentMetalFold, 0.9f), v (B::AccentFocus, 0.0f), v (B::AccentDecay, 120.0f) }), -1, 0 },                          // G3
+        { "Bite",   with (base(), { v (B::AccentFocus, 1.0f), v (B::AccentDecay, 120.0f) }), -1, 0 },                                                         // G4
+        { "Hint",   with (base(), { v (B::Metal, 0.0258f), v (B::Fold, 0.2083f), v (B::Instability, 0.3618f), v (B::Focus, 0.5345f) }), -1, 0 },             // G6
+        { "Rust",   with (base(), { v (B::Metal, 0.6102f), v (B::Fold, 0.7669f) }), -1, 0 },                                                                  // C5
+        { "Rattle", with (base(), { v (B::Metal, 0.6102f), v (B::Fold, 0.7669f), v (B::Instability, 0.8239f) }), -1, 0 },                                     // C6
+        { "Wreck",  with (base(), { v (B::Metal, 0.8454f), v (B::Fold, 0.9545f), v (B::Instability, 1.0f), v (B::MetalRatio, 2.76f) }), -1, 0 },             // C7
+        { "Edge",   with (base(), { v (B::Metal, 0.0258f), v (B::Fold, 0.2083f), v (B::Instability, 0.3618f), v (B::Focus, 0.5345f), v (B::AccentMetalFold, 0.5f), v (B::AccentFocus, 0.0f), v (B::AccentDecay, 150.0f) }), -1, 0 },
+        { "Heavy",  with (base(), { v (B::Weight, 0.5f), v (B::Grit, 0.6f), v (B::Length, 2000.0f) }), -1, 0 },
         { "Glide",  with (base(), { v (B::Length, 1000.0f), v (B::Glide, 40.0f) }), -1, 1 },
-        // Edge with the G4 accent (Focus push) instead of the G3 one
-        { "Bite",   with (base(), { v (B::Metal, 0.026f), v (B::Fold, 0.208f), v (B::Instability, 0.362f), v (B::Focus, 0.534f), v (B::AccentFocus, 1.0f), v (B::AccentDecay, 150.0f) }), -1, 0 },
     };
     return presets;
 }

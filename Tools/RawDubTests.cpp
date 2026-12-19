@@ -196,7 +196,7 @@ void testBassEngines (const juce::File& file)
 {
     std::cout << "bass voice (V2)\n";
     AudioEngine saved;
-    applyPreset (saved.bass, bassPresets()[4]); // Glide: legato + 40 ms glide
+    for (const auto& pr : bassPresets()) if (juce::String (pr.name) == "Glide") applyPreset (saved.bass, pr); // legato + 40 ms glide
     saved.bass.getParam (BassParamID::Fold)->store (0.37f);
     ProjectIO::save (saved, file);
     AudioEngine reloaded;
@@ -2524,6 +2524,19 @@ static void testBassArticulation()
         std::cout << "  info: " << (kind == 0 ? "G3 (Metal+Fold)" : "G4 (Focus)") << " accent: high-frequency share re a normal note, first 60 ms " << early << " dB, after 1 s " << late << " dB\n";
         expect (juce::String (kind == 0 ? "G3" : "G4") + " accent: the attack is brighter than a normal note by 6 dB or more", early > 6.0);
         expect (juce::String (kind == 0 ? "G3" : "G4") + " accent: it decays back (within 0.5 dB after 1 s = 6.7 time constants)", std::abs (late) < 0.5);
+    }
+    // the Grit accent: the first few percent of either amount open Grit on Accent steps (full at 1/16) with no Metal/Fold/Focus to speak of
+    {
+        auto acc = renderNotes ({ { BassParamID::AccentFocus, 0.06f }, { BassParamID::AccentDecay, 100.0f } }, { { 0, true } }, 44100, 44100 * 2);
+        auto plain = renderNotes ({ { BassParamID::AccentFocus, 0.06f }, { BassParamID::AccentDecay, 100.0f } }, { { 0, false } }, 44100, 44100 * 2);
+        const double early = bandShare (acc, 200, 3000, fs) - bandShare (plain, 200, 3000, fs);
+        const double late = bandShare (acc, 44100, 44100 * 2 - 2000, fs) - bandShare (plain, 44100, 44100 * 2 - 2000, fs);
+        std::cout << "  info: Grit accent (amount 0.06): high-frequency share re a normal note, first 60 ms " << early << " dB, after 1 s " << late << " dB\n";
+        expect ("Grit accent: a 6% amount already brightens the attack (2 dB or more)", early > 2.0);
+        expect ("Grit accent: it decays back (within 0.5 dB after 1 s)", std::abs (late) < 0.5);
+        auto half = renderNotes ({ { BassParamID::AccentFocus, 0.03f }, { BassParamID::AccentDecay, 100.0f } }, { { 0, true } }, 44100, 44100 * 2);
+        const double earlyHalf = bandShare (half, 200, 3000, fs) - bandShare (plain, 200, 3000, fs);
+        expect ("Grit accent: the push grows with the amount below 1/16 (3% brightens less than 6%)", earlyHalf < early);
     }
     // carry-over: a normal note retriggered 100 ms after an accent still carries the decaying push, and a LONGER decay carries further
     {

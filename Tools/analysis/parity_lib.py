@@ -66,6 +66,9 @@ TUNE = 43.65
 OFFSET0 = 0.15
 
 
+BASE_LEN = 0.3
+
+
 def production_notes(notes):
     """quantised onsets (s), semitones, accents, holds (s) for the production sequencer; time 0 is the first step."""
     r, bpm, steps, err = fit_grid(notes)
@@ -77,8 +80,8 @@ def production_notes(notes):
         end = min(end, steps[i] * s + 0.7)
         hold = (end - steps[i] * s) - 0.003 - 0.1
         # per-step Decay scale on top of the base Length 300 ms, snapped to the UI's eighth-octave grid
-        scale = float(np.clip(2.0 ** (round(np.log2(max(hold, 0.075) / 0.3) * 8) / 8), 0.25, 4.0))
-        out.append(dict(step=int(steps[i]), t=steps[i] * s, semi=semi, acc=n['acc'], hold=0.3 * scale, scale=scale, f0=TUNE * 2 ** (semi / 12.0)))
+        scale = float(np.clip(2.0 ** (round(np.log2(max(hold, 0.075) / BASE_LEN) * 8) / 8), 0.25, 4.0))
+        out.append(dict(step=int(steps[i]), t=steps[i] * s, semi=semi, acc=n['acc'], hold=BASE_LEN * scale, scale=scale, f0=TUNE * 2 ** (semi / 12.0)))
     return bpm, s, out, r
 
 

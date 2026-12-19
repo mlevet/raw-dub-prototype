@@ -225,6 +225,8 @@ void buildSteppers (AudioEngine& engine)
     engine.setTempoBpm (149.0);
     applyPreset (engine.kick, preset (kickPresets(), "Babylon"));
     applyPreset (engine.bass, preset (bassPresets(), "Round"));
+    engine.bass.getParam (BassParamID::AccentFocus)->store (0.0f);  // the demos predate the Grit accent: keep their accents as written
+    engine.bass.getParam (BassParamID::AccentDecay)->store (150.0f);
     engine.bass.getParam (BassParamID::Tune)->store (43.65f); // F1
     engine.bass.getParam (BassParamID::Length)->store (170.0f); // Babylon: detached 8ths
     applyPreset (engine.skank, preset (skankPresets(), "Babylon"));
@@ -322,6 +324,8 @@ void buildRockers96 (AudioEngine& engine)
     engine.setTempoBpm (142.0);
     applyPreset (engine.kick, preset (kickPresets(), "Babylon"));
     applyPreset (engine.bass, preset (bassPresets(), "Heavy"));
+    engine.bass.getParam (BassParamID::AccentFocus)->store (0.0f);  // the demos predate the Grit accent: keep their accents as written
+    engine.bass.getParam (BassParamID::AccentDecay)->store (150.0f);
     engine.bass.getParam (BassParamID::Tune)->store (55.0f);      // A1
     engine.bass.getParam (BassParamID::Length)->store (260.0f);   // longer than Babylon's 170: more weight per note
     applyPreset (engine.skank, preset (skankPresets(), "Babylon"));
@@ -423,6 +427,8 @@ void buildRoots (AudioEngine& engine)
     engine.setTempoBpm (76.0);
     applyPreset (engine.kick, preset (kickPresets(), "TNT"));
     applyPreset (engine.bass, preset (bassPresets(), "Glide"));
+    engine.bass.getParam (BassParamID::AccentFocus)->store (0.0f);  // the demos predate the Grit accent: keep their accents as written
+    engine.bass.getParam (BassParamID::AccentDecay)->store (150.0f);
     engine.bass.getParam (BassParamID::Tune)->store (65.41f); // C2 pedal
     applyPreset (engine.skank, preset (skankPresets(), "Organ"));
     engine.skank.tuneHz.store (261.63f);

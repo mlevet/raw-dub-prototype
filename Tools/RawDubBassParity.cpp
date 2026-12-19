@@ -2,6 +2,7 @@
 // values, step levels, per-step decay scale, drawn curves), saves it as a normal project file and renders it through the real
 // AudioEngine (play(), master stage included). Nothing here changes the engine.
 //
+//   (spec may name a factory "preset"; "params" then override it)
 //   RawDubBassParity <spec.json> <outDir> [sampleRate]      writes <outDir>/<name>.json (project) and <outDir>/<name>.wav (engine output, left)
 //
 // spec: { name, bpm, length, seconds, params {Weight, Grit, ... (slider units; Tune/MetalRatio/Length/Settle/Speed/Glide/Drift/Accent* in their own units)},
@@ -9,9 +10,61 @@
 #include <JuceHeader.h>
 #include "../Source/AudioEngine.h"
 #include "../Source/ProjectIO.h"
+#include "../Source/InstrumentPreset.h"
 #include <iostream>
+#include <cmath>
+#include "../Source/BassV2Dsp.h"
 
 using namespace RawDub;
+
+// "mode":"direct": the production voice DSP only (bassv2::Voice<true>, 8x shaper, Sub Lock, 25 Hz high-pass), driven with INTERNAL values - no UI mapping, envelope, mix or master.
+// spec: f0, seconds, base {b,g,w,f,I,sigma,R}, tracks {g|w|f|I|sigma|b: [[t, value], ...]} (linear between points). Output: mono float WAV.
+static int renderDirect (const juce::var& spec, const juce::File& outDir, double sr, const juce::String& name)
+{
+    bassv2::Voice<true> voice;
+    voice.prepare (sr);
+    bassv2::Targets tg;
+    tg.f0 = (double) spec["f0"];
+    auto set = [&] (const juce::String& k, float v)
+    {
+        if (k == "b") tg.b = v; else if (k == "g") tg.g = v; else if (k == "w") tg.w = v; else if (k == "f") tg.f = v;
+        else if (k == "I") tg.I = v; else if (k == "sigma") tg.sigma = v; else if (k == "R") tg.R = v;
+    };
+    if (auto* o = spec["base"].getDynamicObject())
+        for (auto& p : o->getProperties()) set (p.name.toString(), (float) (double) p.value);
+    const int total = ((int) ((double) spec["seconds"] * sr) / bassv2::kTick) * bassv2::kTick;
+    std::vector<float> out ((size_t) total);
+    auto* tracks = spec["tracks"].getDynamicObject();
+    for (int pos = 0; pos < total; pos += bassv2::kTick)
+    {
+        const double t = pos / sr;
+        if (tracks != nullptr)
+            for (auto& p : tracks->getProperties())
+            {
+                auto* pts = p.value.getArray();
+                double v = (double) (*(*pts)[0].getArray())[1];
+                for (int i = 1; i < pts->size(); ++i)
+                {
+                    const double t0 = (double) (*(*pts)[i - 1].getArray())[0], t1 = (double) (*(*pts)[i].getArray())[0];
+                    const double v0 = (double) (*(*pts)[i - 1].getArray())[1], v1 = (double) (*(*pts)[i].getArray())[1];
+                    if (t >= t1) v = v1; else if (t >= t0) { v = v0 + (v1 - v0) * (t - t0) / (t1 - t0); break; }
+                }
+                set (p.name.toString(), (float) v);
+            }
+        voice.tick (tg, out.data() + pos);
+    }
+    juce::AudioBuffer<float> buf (1, total);
+    std::copy (out.begin(), out.end(), buf.getWritePointer (0));
+    auto wav = outDir.getChildFile (name + ".wav");
+    wav.deleteFile();
+    std::unique_ptr<juce::OutputStream> stream (wav.createOutputStream());
+    auto writer = juce::WavAudioFormat().createWriterFor (stream, juce::AudioFormatWriterOptions{}.withSampleRate (sr).withNumChannels (1).withBitsPerSample (32)
+                                                                   .withSampleFormat (juce::AudioFormatWriterOptions::SampleFormat::floatingPoint));
+    if (writer == nullptr) return 3;
+    writer->writeFromAudioSampleBuffer (buf, 0, total);
+    std::cout << "wrote " << wav.getFullPathName() << "\n";
+    return 0;
+}
 
 int main (int argc, char* argv[])
 {
@@ -25,6 +78,9 @@ int main (int argc, char* argv[])
     outDir.createDirectory();
     const double sr = argc > 3 ? juce::String (argv[3]).getDoubleValue() : 44100.0;
     const auto name = spec["name"].toString();
+
+    if (spec["mode"].toString() == "direct")
+        return renderDirect (spec, outDir, sr, name);
 
     auto engine = std::make_unique<AudioEngine>();
     auto& e = *engine;
@@ -43,6 +99,13 @@ int main (int argc, char* argv[])
                 return i;
         return -1;
     };
+    if (spec.hasProperty ("preset"))
+    {
+        bool found = false;
+        for (const auto& pr : bassPresets())
+            if (spec["preset"].toString() == pr.name) { applyPreset (e.bass, pr); found = true; }
+        if (! found) { std::cout << "unknown preset " << spec["preset"].toString() << "\n"; return 2; }
+    }
     if (auto* obj = spec["params"].getDynamicObject())
         for (auto& p : obj->getProperties())
         {
@@ -81,9 +144,32 @@ int main (int argc, char* argv[])
 
     const int total = (int) ((double) spec["seconds"] * sr);
     juce::AudioBuffer<float> block (2, 512), all (2, total);
+    // knobTracks: [{param, points [[t, value]...], step (quantise, 0 = none), interval (s between stores, 0 = every block)}] - what a hand on a slider does:
+    // plain stores into the parameter between audio blocks, as the message thread does (UI value, not DSP value).
+    struct KnobTrack { int id; std::vector<std::pair<double, double>> pts; double step, interval, last; };
+    std::vector<KnobTrack> knobTracks;
+    if (auto* kt = spec["knobTracks"].getArray())
+        for (auto& k : *kt)
+        {
+            KnobTrack tr { idOf (k["param"].toString()), {}, k.hasProperty ("step") ? (double) k["step"] : 0.0, k.hasProperty ("interval") ? (double) k["interval"] : 0.0, -1.0e9 };
+            for (auto& pt : *k["points"].getArray()) tr.pts.emplace_back ((double) (*pt.getArray())[0], (double) (*pt.getArray())[1]);
+            knobTracks.push_back (std::move (tr));
+        }
     e.play();
     for (int pos = 0; pos < total; pos += 512)
     {
+        const double now = pos / sr;
+        for (auto& tr : knobTracks)
+        {
+            if (now - tr.last < tr.interval) continue;
+            double v = tr.pts.front().second;
+            for (size_t i = 1; i < tr.pts.size(); ++i)
+                if (now >= tr.pts[i].first) v = tr.pts[i].second;
+                else if (now >= tr.pts[i - 1].first) { v = tr.pts[i - 1].second + (tr.pts[i].second - tr.pts[i - 1].second) * (now - tr.pts[i - 1].first) / (tr.pts[i].first - tr.pts[i - 1].first); break; }
+            if (tr.step > 0.0) v = std::round (v / tr.step) * tr.step;
+            e.bass.getParam ((BassParamID) tr.id)->store ((float) v);
+            tr.last = now;
+        }
         const int n = juce::jmin (512, total - pos);
         block.clear();
         e.renderNextBlock (block, n);

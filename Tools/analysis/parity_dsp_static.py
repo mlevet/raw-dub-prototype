@@ -18,6 +18,10 @@ CONF = {
     'focus_.2':     dict(Focus=0.2),
     'focus_.5':     dict(Focus=0.5),
     'focus_1':      dict(Focus=1.0),
+    'focus_.8':     dict(Focus=0.8),
+    'focus_.9':     dict(Focus=0.9),
+    'focus_.95':    dict(Focus=0.95),
+    'focus_.98':    dict(Focus=0.98),
     'grit_.2':      dict(Grit=0.2),
     'grit_.8':      dict(Grit=0.8),
     'weight_.7':    dict(Weight=0.7),
@@ -25,6 +29,9 @@ CONF = {
     'all_hi':       dict(Grit=0.8, Fold=0.8, Metal=0.8, Focus=0.6, Instability=0.0, MetalRatio=2.76),
 }
 DEF = dict(Weight=0.216, Grit=0.4, Fold=0.0, Focus=0.0, Metal=0.0, Instability=0.0, MetalRatio=1.41)
+
+
+THR = float(os.environ.get('THR', '-60'))
 
 
 def internal(ui):
@@ -50,7 +57,7 @@ def main():
         # steady window 0.6-1.4 s, harmonic ladders
         lp, a1 = M.harmonic_ladder(y, 43.65, 0.6, 0.8); lm, a2 = M.harmonic_ladder(m, 43.65, 0.6, 0.8)
         d = lp - lm
-        sig_ = lm[:40] > -60.0                       # harmonics the model has above -60 dB re H1 (below that is the noise floor)
+        sig_ = lm[:40] > THR                       # harmonics the model has above -60 dB re H1 (below that is the noise floor)
         ds = d[:40][sig_]
         fp, pp = M.ltas(y[int(.6 * SR):int(1.4 * SR)], 8192); fm, pm_ = M.ltas(m[int(.6 * SR):int(1.4 * SR)], 8192)
         bd = M.broad_bands(fp, pp) - M.broad_bands(fm, pm_)
