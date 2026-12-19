@@ -1,13 +1,13 @@
 # Raw Dub Prototype
 
-A standalone Mac instrument for composing dub tracks quickly. Not a DAW: no
-plugin formats, no project/file system beyond a future single "Track Idea"
-JSON save, no menu diving. Every feature is judged against one question:
-*does this help finish a dub track?*
+A standalone Mac instrument for composing and performing dub. The design test is simple. *Does this help finish a dub track?*
 
-Full vision, references, and constraints philosophy are described in
-project memory and prior design conversation; this README tracks what
-actually exists in code right now.
+## Design and development
+
+Start with [Vision](docs/VISION.md) and [Development order](docs/ROADMAP.md).
+For editing gestures see [Interface](docs/INTERFACE.md). For audio changes read
+[Sound architecture](docs/DSP_ARCHITECTURE.md) and [Tests](docs/TESTS.md).
+[Decisions](docs/DECISIONS.md) distinguishes working code from prototype preferences and open questions.
 
 ## Status
 
