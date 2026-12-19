@@ -75,6 +75,23 @@ private:
         return o > unsetParam * 0.5f ? o : knobs[(size_t) id].load();
     }
     void runTick();
+    // the six continuous timbre knobs: lane (DRAW) > per-note value > live knob through the optional one-pole smoother (investigation: RAWDUB_BASS_SMOOTH_MS, default off)
+    float contKnob (BassParamID id)
+    {
+        if (lanesNow != nullptr && lanesNow->v[(size_t) id] != nullptr)
+            return lanesNow->v[(size_t) id][laneIndex];
+        const float o = noteOv[(size_t) id];
+        if (o > unsetParam * 0.5f)
+            return o;
+        const float raw = knobs[(size_t) id].load();
+        const float ms = bassv2::knobSmoothMs();
+        float& s = smoothed[(size_t) id];
+        if (ms <= 0.0f || ! smoothPrimed[(size_t) id]) { s = raw; smoothPrimed[(size_t) id] = true; return raw; }
+        s += (1.0f - std::exp (-(float) bassv2::kTick / ((float) sampleRate * ms * 0.001f))) * (raw - s);
+        return s;
+    }
+    std::array<float, (size_t) BassParamID::Count> smoothed {};
+    std::array<bool, (size_t) BassParamID::Count> smoothPrimed {};
     double nextUni();
 
     double sampleRate = 44100.0;

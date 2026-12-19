@@ -462,7 +462,19 @@ void AudioEngine::evaluateLanes (double spStep, int offset)
         float value = resolveParam (pattern, lane.paramId, position, range->min, range->max,
                                     AudioEngine::findOverride (gp.overrides[(size_t) lane.voice], lane.paramId));
         if (! isSetParam (value))
+        {
             value = baseParamOf (lane.voice, lane.paramId)->load();   // no curve, no override: the knob
+            const float ms = lane.voice == VoiceId::Bass ? bassv2::knobSmoothMs() : 0.0f;
+            if (ms > 0.0f)   // the live Bass knobs only (a hand on a slider); curves and overrides keep their programmed edges
+            {
+                if (! lane.knobPrimed) lane.knobState = value;
+                else lane.knobState += (1.0f - std::exp (-(float) controlGridSize / ((float) sampleRate * ms * 0.001f))) * (value - lane.knobState);
+                lane.knobPrimed = true;
+                value = lane.knobState;
+            }
+        }
+        else
+            lane.knobPrimed = false;
         lane.setTarget (value);
     }
 }
@@ -998,7 +1010,10 @@ void AudioEngine::renderNextBlock (juce::AudioBuffer<float>& buffer, int numSamp
         samplePositionInStep = 0.0;
         transportSample = 0;
         for (auto& lane : lanes)
+        {
             lane.primed = false;
+            lane.knobPrimed = false;
+        }
         playing.store (true);
         advanceStep();
     }

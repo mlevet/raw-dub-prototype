@@ -76,6 +76,7 @@ void BassVoice::applyTrigger (int semitoneOffset, float levelGain, const BassVoi
     choking = false;
     t = 0.0;
     voice.reset();            // fresh lock state per note, as in the offline renders
+    smoothPrimed.fill (false);   // knob smoothing starts on the knob's value
     tickPos = bassv2::kTick;
     snapshot (semitoneOffset, levelGain, ov);
     noteAge = 0.0;
@@ -118,12 +119,12 @@ void BassVoice::runTick()
     }
     bassv2::Targets tg;
     tg.f0 = f0;
-    tg.b = bassv2::weightBias (knob (BassParamID::Weight));
-    tg.g = std::clamp (knob (BassParamID::Grit), 0.0f, 1.0f);
-    tg.w = bassv2::foldDepth (knob (BassParamID::Fold));
-    tg.f = bassv2::focusDepth (knob (BassParamID::Focus));
-    tg.I = bassv2::metalIndex (knob (BassParamID::Metal));
-    tg.sigma = bassv2::instability (knob (BassParamID::Instability));
+    tg.b = bassv2::weightBias (contKnob (BassParamID::Weight));
+    tg.g = std::clamp (contKnob (BassParamID::Grit), 0.0f, 1.0f);
+    tg.w = bassv2::foldDepth (contKnob (BassParamID::Fold));
+    tg.f = bassv2::focusDepth (contKnob (BassParamID::Focus));
+    tg.I = bassv2::metalIndex (contKnob (BassParamID::Metal));
+    tg.sigma = bassv2::instability (contKnob (BassParamID::Instability));
     tg.R = (float) ratio;
     if (accentOn)
     {

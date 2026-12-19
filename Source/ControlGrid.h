@@ -24,6 +24,8 @@ struct ContinuousLane
     float from = 0.0f;        // value at the start of the current grid period
     float to = 0.0f;          // value at its end (the target evaluated at its start)
     bool primed = false;      // false until the first grid point after Play
+    float knobState = 0.0f;   // one-pole smoother state for a lane that follows the live knob (Bass only, investigation: RAWDUB_BASS_SMOOTH_MS)
+    bool knobPrimed = false;  // false while the lane follows a curve or override, or before the first knob grid point
     std::vector<float> out;   // this chunk's per-sample values (capacity: the largest render call, grown by the engine)
 
     // grid point: the new target; the ramp starts from where the last one ended
