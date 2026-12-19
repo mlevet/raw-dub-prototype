@@ -113,6 +113,30 @@ int main (int argc, char* argv[])
             if (id < 0) { std::cout << "unknown param " << p.name.toString() << "\n"; return 2; }
             e.bass.getParam ((BassParamID) id)->store ((float) (double) p.value);
         }
+    // "drums": [{voice: kick|perc|hihat, preset, steps ("X" accent, "x" normal, "g" ghost, "." rest), level}] for the in-context renders (same length as the bass pattern)
+    if (auto* dr = spec["drums"].getArray())
+        for (auto& d : *dr)
+        {
+            const auto v = d["voice"].toString();
+            const VoiceId vid = v == "kick" ? VoiceId::Kick : (v == "perc" ? VoiceId::Perc : VoiceId::HiHat);
+            if (d.hasProperty ("preset"))
+            {
+                const auto pn = d["preset"].toString();
+                if (vid == VoiceId::Kick) { for (const auto& pr : kickPresets()) if (pn == pr.name) applyPreset (e.kick, pr); }
+                if (vid == VoiceId::Perc) { for (const auto& pr : percPresets()) if (pn == pr.name) applyPreset (e.perc, pr); }
+            }
+            if (d.hasProperty ("level")) e.mix[(size_t) vid].level.store ((float) (double) d["level"]);
+            e.mix[(size_t) vid].sends[0].store (0.0f);
+            auto& dp = e.stepsAt (vid, 0);
+            dp.clearAll();
+            auto str = d["steps"].toString().removeCharacters (" ");
+            dp.setActiveLength (str.length());
+            for (int i = 0; i < str.length(); ++i)
+            {
+                const auto c = (char) str[i];
+                if (c == 'X' || c == 'x' || c == 'g') { dp.setOn (i, true); dp.setLevel (i, c == 'X' ? StepLevel::Accent : (c == 'g' ? StepLevel::Ghost : StepLevel::Normal)); }
+            }
+        }
     e.mix[(size_t) VoiceId::Bass].sends[0].store (0.0f);
     if (spec.hasProperty ("legato"))
         e.bass.legato.store ((bool) spec["legato"]);
