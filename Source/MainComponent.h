@@ -206,6 +206,7 @@ private:
         std::atomic<float>* baseParam = nullptr;
         float rangeMin = 0.0f, rangeMax = 1.0f;
         bool curveExpanded = false;
+        int lastFillCycles = 0;   // cycles of the last ready-made shape put on this row (0 = none yet): the size of a "quarter cycle" shift; not saved
         // set when the row doesn't apply right now (e.g. a Bass engine
         // param for another engine): not laid out, editor never shown
         bool hidden = false;

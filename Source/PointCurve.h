@@ -52,7 +52,8 @@ public:
         return *this;
     }
 
-    static constexpr int maxPoints = 16;
+    // 136 = a 64-cycle saw (128 points) + the two points a shift adds + margin. Was 16. Storage is preallocated per curve slot (about 20 000 slots): ~22 MB in all.
+    static constexpr int maxPoints = 136;
 
     int getPointCount() const { return count.load(); }
     float getPointPosition (int index) const { return pos[(size_t) index].load(); }

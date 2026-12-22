@@ -3585,12 +3585,14 @@ void MainComponent::showCurveShapeMenu (CurveableParamRow& row)
     static std::vector<Item> items;          // the menu ids index this table (built once)
     if (items.empty())
     {
-        for (int n : { 1, 2, 3, 4, 6, 8 }) items.push_back ({ Shape::sawUp, n, 0 });
-        for (int n : { 1, 2, 3, 4, 6, 8 }) items.push_back ({ Shape::sawDown, n, 0 });
-        for (auto [c, s] : { std::pair { 1, 4 }, std::pair { 1, 6 }, std::pair { 1, 8 }, std::pair { 2, 3 }, std::pair { 2, 4 }, std::pair { 4, 2 } }) items.push_back ({ Shape::stairsUp, c, s });
-        for (auto [c, s] : { std::pair { 1, 4 }, std::pair { 1, 6 }, std::pair { 1, 8 }, std::pair { 2, 3 }, std::pair { 2, 4 }, std::pair { 4, 2 } }) items.push_back ({ Shape::stairsDown, c, s });
+        for (int n : { 1, 2, 3, 4, 6, 8, 16, 32, 64 }) items.push_back ({ Shape::sawUp, n, 0 });
+        for (int n : { 1, 2, 3, 4, 6, 8, 16, 32, 64 }) items.push_back ({ Shape::sawDown, n, 0 });
+        for (auto [c, s] : { std::pair { 1, 4 }, std::pair { 1, 6 }, std::pair { 1, 8 }, std::pair { 2, 3 }, std::pair { 2, 4 }, std::pair { 4, 2 }, std::pair { 8, 4 }, std::pair { 16, 2 }, std::pair { 16, 4 } }) items.push_back ({ Shape::stairsUp, c, s });
+        for (auto [c, s] : { std::pair { 1, 4 }, std::pair { 1, 6 }, std::pair { 1, 8 }, std::pair { 2, 3 }, std::pair { 2, 4 }, std::pair { 4, 2 }, std::pair { 8, 4 }, std::pair { 16, 2 }, std::pair { 16, 4 } }) items.push_back ({ Shape::stairsDown, c, s });
     }
-    juce::PopupMenu menu, up, down, sUp, sDown, depth;
+    // menu ids: 1-4 depth, 10-13 shift, 20-21 level, 100+ shapes
+    enum { depthFull = 1, depthHalf, depthQuarter, depthEighth, shiftStepBack = 10, shiftStepFwd, shiftCycleBack, shiftCycleFwd, levelFlatter = 20, levelSteeper };
+    juce::PopupMenu menu, up, down, sUp, sDown, depth, shift, level;
     for (size_t i = 0; i < items.size(); ++i)
     {
         const auto& it = items[i];
@@ -3605,26 +3607,57 @@ void MainComponent::showCurveShapeMenu (CurveableParamRow& row)
     menu.addSubMenu ("Stairs up", sUp);
     menu.addSubMenu ("Stairs down", sDown);
     menu.addSeparator();
-    depth.addItem (1, "Full range", true, curveFillDepth == 1.0f);
-    depth.addItem (2, "Half range", true, curveFillDepth == 0.5f);
-    depth.addItem (3, "Quarter range", true, curveFillDepth == 0.25f);
-    menu.addSubMenu ("Depth (around the value)", depth);
+    depth.addItem (depthFull, "Full range", true, curveFillDepth == 1.0f);
+    depth.addItem (depthHalf, "Half range", true, curveFillDepth == 0.5f);
+    depth.addItem (depthQuarter, "Quarter range", true, curveFillDepth == 0.25f);
+    depth.addItem (depthEighth, "Eighth range", true, curveFillDepth == 0.125f);
+    menu.addSubMenu ("Depth of the next shape", depth);
+    menu.addSeparator();
+    const bool hasCurve = activeCurve (row) != nullptr;
+    shift.addItem (shiftStepBack, "1 step earlier", hasCurve);
+    shift.addItem (shiftStepFwd, "1 step later", hasCurve);
+    shift.addItem (shiftCycleBack, "1/4 cycle earlier", hasCurve && row.lastFillCycles > 0);
+    shift.addItem (shiftCycleFwd, "1/4 cycle later", hasCurve && row.lastFillCycles > 0);
+    menu.addSubMenu ("Shift this curve (wraps)", shift);
+    level.addItem (levelFlatter, "Flatter (half)", hasCurve);
+    level.addItem (levelSteeper, "Steeper (double)", hasCurve);
+    menu.addSubMenu ("Level of this curve", level);
     menu.showMenuAsync (juce::PopupMenu::Options(), [this, &row] (int result)
     {
-        if (result >= 1 && result <= 3)
+        if (result >= depthFull && result <= depthEighth)
         {
-            curveFillDepth = result == 1 ? 1.0f : result == 2 ? 0.5f : 0.25f;
+            curveFillDepth = result == depthFull ? 1.0f : result == depthHalf ? 0.5f : result == depthQuarter ? 0.25f : 0.125f;
+            return;
+        }
+        const float v = (float) row.slider.getValue();
+        const float centre = row.rangeMax > row.rangeMin ? (v - row.rangeMin) / (row.rangeMax - row.rangeMin) : 0.5f;
+        if (result >= shiftStepBack && result <= levelSteeper)
+        {
+            auto* curve = activeCurve (row);
+            if (curve == nullptr)
+                return;
+            RawDub::curveshapes::Points pts;
+            for (int i = 0; i < curve->getPointCount(); ++i)
+                pts.emplace_back (curve->getPointPosition (i), curve->getPointValue (i));
+            const float step = 1.0f / (float) juce::jmax (1, row.getPattern().getActiveLength());
+            const float quarter = row.lastFillCycles > 0 ? 0.25f / (float) row.lastFillCycles : 0.0f;
+            const float delta = result == shiftStepBack ? -step : result == shiftStepFwd ? step : result == shiftCycleBack ? -quarter : quarter;
+            const auto out = result >= levelFlatter ? RawDub::curveshapes::scaled (pts, result == levelFlatter ? 0.5f : 2.0f) : RawDub::curveshapes::shifted (pts, delta);
+            if (out.empty() || ! edit.fillCurve (curveTarget (row), out, centre, result >= levelFlatter ? "Curve level" : "Curve shift"))
+                return;
+            refreshCurveRow (row);
+            resized();
+            row.curveEditor.repaint();
             return;
         }
         if (result < 100 || result - 100 >= (int) items.size())
             return;
         const auto& it = items[(size_t) (result - 100)];
-        const float v = (float) row.slider.getValue();
-        const float centre = row.rangeMax > row.rangeMin ? (v - row.rangeMin) / (row.rangeMax - row.rangeMin) : 0.5f;
         const auto [lo, hi] = RawDub::curveshapes::window (centre, curveFillDepth);
         const auto points = RawDub::curveshapes::make (it.shape, it.cycles, it.steps, lo, hi);
         if (points.empty() || ! edit.fillCurve (curveTarget (row), points, centre))
             return;
+        row.lastFillCycles = it.cycles;
         row.curveExpanded = true;
         refreshCurveRow (row);
         resized();

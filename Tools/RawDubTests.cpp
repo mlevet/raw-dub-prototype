@@ -2603,14 +2603,14 @@ static void testCurveShapes()
         return true;
     };
     bool allValid = true;
-    for (int c : { 1, 2, 3, 4, 6, 8 })
+    for (int c : { 1, 2, 3, 4, 6, 8, 16, 32, 64 })
         for (auto sh : { Shape::sawUp, Shape::sawDown })
             allValid = allValid && valid (make (sh, c, 0, 0.0f, 1.0f));
-    for (auto [c, st] : { std::pair { 1, 4 }, std::pair { 1, 6 }, std::pair { 1, 8 }, std::pair { 2, 3 }, std::pair { 2, 4 }, std::pair { 4, 2 } })
+    for (auto [c, st] : { std::pair { 1, 4 }, std::pair { 1, 6 }, std::pair { 1, 8 }, std::pair { 2, 3 }, std::pair { 2, 4 }, std::pair { 4, 2 }, std::pair { 8, 4 }, std::pair { 16, 2 }, std::pair { 16, 4 } })
         for (auto sh : { Shape::stairsUp, Shape::stairsDown })
             allValid = allValid && valid (make (sh, c, st, 0.2f, 0.8f));
     expect ("every shape in the menu fits a curve (<= 16 points, anchors at 0 and 1, values in 0..1, edges >= 0.001 apart)", allValid);
-    expect ("too many cycles / steps are refused (empty)", make (Shape::sawUp, 9, 0, 0, 1).empty() && make (Shape::stairsUp, 3, 4, 0, 1).empty() && make (Shape::stairsUp, 1, 1, 0, 1).empty() && make (Shape::sawUp, 0, 0, 0, 1).empty());
+    expect ("too many cycles / steps are refused (empty)", make (Shape::sawUp, 69, 0, 0, 1).empty() && make (Shape::stairsUp, 18, 4, 0, 1).empty() && make (Shape::stairsUp, 1, 1, 0, 1).empty() && make (Shape::sawUp, 0, 0, 0, 1).empty());
 
     PointCurve c;
     expect ("assignPoints refuses a bad list and changes nothing", ! c.assignPoints ({ { 0.1f, 0.0f }, { 1.0f, 1.0f } }) && c.getPointCount() == 2 && ! c.assignPoints ({ { 0.0f, 0.0f }, { 0.5f, 1.0f }, { 0.5f, 0.0f }, { 1.0f, 1.0f } }));
@@ -2627,6 +2627,49 @@ static void testCurveShapes()
     expect ("window: centred, kept inside 0..1, full = 0..1", std::abs (w.first - 0.25f) < 1e-6f && std::abs (w.second - 0.75f) < 1e-6f && w0.first == 0.0f && std::abs (w0.second - 0.25f) < 1e-6f
             && std::abs (w1.first - 0.75f) < 1e-6f && w1.second == 1.0f && wf.first == 0.0f && wf.second == 1.0f);
 
+    static_assert (curveshapes::kMaxPoints == PointCurve::maxPoints, "CurveShapes.h and PointCurve.h must agree on the point limit");
+    expect ("a 64-cycle saw (128 points) fits in a curve", make (Shape::sawUp, 64, 0, 0.0f, 1.0f).size() == 128 && c.assignPoints (make (Shape::sawUp, 64, 0, 0.0f, 1.0f)) && c.getPointCount() == 128);
+
+    // shift: g(x) = f(x - delta mod 1) away from the edges; flatten / steepen around the middle of the range
+    auto sampleOf = [] (const Points& pts, float x) { PointCurve k; k.assignPoints (pts); return k.sample (x); };
+    auto periodicMatch = [&] (const Points& base, float delta)
+    {
+        const auto sh = shifted (base, delta);
+        if (sh.empty() || ! valid (sh)) return false;
+        for (float x = 0.003f; x < 1.0f; x += 0.0137f)
+        {
+            float src = x - delta; src -= std::floor (src);
+            bool nearEdge = false;                                   // skip the places where either curve has a vertical edge
+            for (const auto& pt : base) nearEdge = nearEdge || std::abs (pt.first - src) < 0.003f || std::abs (pt.first - 1.0f - src) < 0.003f;
+            for (const auto& pt : sh) nearEdge = nearEdge || std::abs (pt.first - x) < 0.003f;
+            if (! nearEdge && std::abs (sampleOf (sh, x) - sampleOf (base, src)) > 0.03f) return false;   // a ramp moves its 0.001 edge, so up to slope x 0.002 apart
+        }
+        return true;
+    };
+    bool shiftOk = true;
+    for (float d : { 0.03125f, 0.1f, 0.25f, 0.37f, 0.5f, 0.9f, -0.03125f, -0.25f })
+    {
+        shiftOk = shiftOk && periodicMatch (make (Shape::sawUp, 3, 0, 0.1f, 0.9f), d) && periodicMatch (make (Shape::stairsDown, 2, 3, 0.0f, 1.0f), d) && periodicMatch (make (Shape::sawDown, 16, 0, 0.0f, 1.0f), d);
+    }
+    expect ("shift: the curve is the same one moved later in time, wrapping (saw up, stairs down, saw down x16)", shiftOk);
+    {
+        const auto base = make (Shape::sawUp, 4, 0, 0.0f, 1.0f);
+        auto once = shifted (base, 0.0625f), twice = shifted (once, 0.0625f), back = shifted (twice, -0.125f);
+        expect ("shift: shifting one quarter cycle adds at most 2 points", once.size() <= base.size() + 2 && twice.size() <= base.size() + 2);
+        expect ("shift: there and back returns the same shape", periodicMatch (back, 0.0f) && std::abs ((int) back.size() - (int) base.size()) <= 2);
+        expect ("shift by a whole pattern is the identity", shifted (base, 1.0f) == base && shifted (base, 0.0f) == base);
+        expect ("a 64-cycle saw can be shifted (130 points fit)", ! shifted (make (Shape::sawUp, 64, 0, 0.0f, 1.0f), 1.0f / 256.0f).empty());
+    }
+    {
+        const auto base = make (Shape::sawUp, 2, 0, 0.0f, 1.0f);
+        const auto flat = scaled (base, 0.5f), steep = scaled (flat, 2.0f);
+        float lo = 1, hi = 0;
+        for (const auto& pt : flat) { lo = std::min (lo, pt.second); hi = std::max (hi, pt.second); }
+        expect ("flatter: half the height around the middle (0.25..0.75)", std::abs (lo - 0.25f) < 1e-6f && std::abs (hi - 0.75f) < 1e-6f && flat.size() == base.size());
+        expect ("steeper undoes flatter", steep == base || std::abs (steep[1].second - base[1].second) < 1e-6f);
+        expect ("steeper is clipped to 0..1", scaled (base, 4.0f).front().second == 0.0f && scaled (base, 4.0f)[1].second == 1.0f);
+    }
+
     // through the edit path: one undo step, creates the curve if the row has none, undo removes it again
     {
         AudioEngine e;
@@ -2640,7 +2683,7 @@ static void testCurveShapes()
         expect ("one undo step", ec.getNumUndoSteps() == 1);
         expect ("undo removes it", ec.undo() && e.bassPattern().findCurve (t.paramId) == nullptr);
         expect ("redo brings the shape back", ec.redo() && e.bassPattern().findCurve (t.paramId) != nullptr && e.bassPattern().findCurve (t.paramId)->getPointCount() == 8);
-        expect ("a shape with too many points is refused", ! ec.fillCurve (t, Points (17, { 0.5f, 0.5f }), 0.5f));
+        expect ("a shape with too many points is refused", ! ec.fillCurve (t, Points ((size_t) PointCurve::maxPoints + 1, { 0.5f, 0.5f }), 0.5f));
     }
 }
 
