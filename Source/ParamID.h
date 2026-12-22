@@ -100,6 +100,7 @@ enum class BassParamID
     AccentFocus,     // D1: amount of the G4-style push
     AccentDecay,     // D1: decay time of both, ms
     Tone,            // continuous; post low-pass (Bass V3). 0..1 normalised, log taper to Hz in BassV2Mapping.h; >= kToneOpen = Open (filter out of the path)
+    Engine,          // per note: which generator plays it (0 = A, the V2 shaped sine; engines that exist: bassv2::kEngineCount). Appended after Tone: saved projects keep their numbering; a project without the key is engine A
     Count,
 };
 

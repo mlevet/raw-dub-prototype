@@ -91,7 +91,7 @@ int main (int argc, char* argv[])
     e.delay.bypass.store (true);
 
     static const char* const names[] = { "Tune", "Weight", "Grit", "Focus", "Fold", "Metal", "MetalRatio", "Instability", "Settle", "Speed",
-                                         "Length", "Glide", "Drift", "AccentMetalFold", "AccentFocus", "AccentDecay", "Tone" };
+                                         "Length", "Glide", "Drift", "AccentMetalFold", "AccentFocus", "AccentDecay", "Tone", "Engine" };
     auto idOf = [] (const juce::String& n) -> int
     {
         for (int i = 0; i < (int) BassParamID::Count; ++i)

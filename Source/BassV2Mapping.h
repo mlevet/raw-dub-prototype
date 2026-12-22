@@ -48,6 +48,10 @@ inline double toneHz (double u) { return (double) kToneLoHz * std::pow ((double)
 inline double toneU (double hz)  { return (double) kToneOpen * std::log (std::max (1.0e-3, hz) / (double) kToneLoHz) / std::log ((double) kToneHiHz / (double) kToneLoHz); }
 inline bool toneIsOpen (float u) { return u >= kToneOpen; }
 
+// Engines (Bass V3): the stored Engine value is rounded to an index; an index past the engines that exist plays engine 0 (A).
+inline constexpr int kEngineCount = 1;
+inline int engineIndex (float v) { const int i = (int) std::lround (v); return i >= 0 && i < kEngineCount ? i : 0; }
+
 // Metal index 0..3 and Instability 0..1 from their tapers.
 inline float metalIndex (float u)  { return taper (kMetalTaper, u); }
 inline float instability (float u) { return taper (kInstabTaper, u); }

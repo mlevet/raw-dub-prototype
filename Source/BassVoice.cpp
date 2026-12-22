@@ -81,6 +81,7 @@ void BassVoice::applyTrigger (int semitoneOffset, float levelGain, const BassVoi
     smoothPrimed.fill (false);   // knob smoothing starts on the knob's value
     tickPos = bassv2::kTick;
     snapshot (semitoneOffset, levelGain, ov);
+    engineNow = bassv2::engineIndex (knob (BassParamID::Engine));
     noteAge = 0.0;
     if (accent)
         startAccent();
@@ -138,7 +139,11 @@ void BassVoice::runTick()
         accentAge += dt;
         if (d < 1.0e-4f) accentOn = false;
     }
-    voice.tick (tg, tickBuf);
+    switch (engineNow)          // the one place that picks the generator; engine 0 = A. The frame (envelope, glide, accents, Tone, gains) is outside this switch.
+    {
+        case 0:
+        default: voice.tick (tg, tickBuf); break;
+    }
     {
         // Tone: low-pass after the lock and the 25 Hz compensation (the lock must see the unfiltered signal). Open: samples untouched (bit-exact); the filter keeps running
         // so it is warm when Tone is closed, and a closing/opening move is a 5 ms crossfade.

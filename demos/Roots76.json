@@ -3558,7 +3558,8 @@
         "AccentMetalFold": 0.0,
         "AccentFocus": 0.0,
         "AccentDecay": 150.0,
-        "Tone": 1.0
+        "Tone": 1.0,
+        "Engine": 0.0
       },
       "settings": {
         "legato": true

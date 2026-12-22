@@ -2167,7 +2167,7 @@ static void testBassV2Skeleton()
 {
     std::cout << "\n== Bass V2 skeleton (P2)\n";
     expect ("kBassParams size == Count", (int) kBassParams.size() == (int) BassParamID::Count);
-    expect ("Bass has 17 parameters (V2's 16 + Tone) and fits the instrument cap", (int) BassParamID::Count == 17 && (int) BassParamID::Count <= maxParamsPerInstrument);
+    expect ("Bass has 18 parameters (V2's 16 + Tone + Engine) and fits the instrument cap", (int) BassParamID::Count == 18 && (int) BassParamID::Count <= maxParamsPerInstrument);
     juce::StringArray names; int continuous = 0;
     for (int i = 0; i < (int) BassParamID::Count; ++i)
     {
@@ -2781,6 +2781,34 @@ static void testBassTone (const juce::File& file)
     expect ("closing Tone during a held note: no jump larger than the open signal's own", maxJump (closing, 44100 - 64, 44100 + 4096) <= 1.05 * maxJump (open1, 44100 - 64, 44100 + 4096));
     const auto opening = render ((float) toneU (130.0), 1.0f);
     expect ("opening Tone during a held note: no jump larger than the open signal's own", maxJump (opening, 44100 - 64, 44100 + 4096) <= 1.05 * maxJump (open1, 44100 - 64, 44100 + 4096));
+    // Engine selector (Bass V3 step 2): engine A is index 0; an index past the engines that exist plays A; a project without the key is engine A
+    {
+        expect ("Engine row: default 0, trigger rate, 0..3", BassVoice::defaultOf (BassParamID::Engine) == 0.0f && kBassParams[(size_t) BassParamID::Engine].rate == ParamRate::trigger
+                && kBassParams[(size_t) BassParamID::Engine].min == 0.0f && kBassParams[(size_t) BassParamID::Engine].max == 3.0f);
+        expect ("Engine is appended after Tone (older projects keep their numbering)", (int) BassParamID::Engine == (int) BassParamID::Tone + 1 && (int) BassParamID::Engine == (int) BassParamID::Count - 1);
+        expect ("engineIndex: rounds, and anything past the engines that exist is A", engineIndex (0.0f) == 0 && engineIndex (0.4f) == 0 && engineIndex (-1.0f) == 0 && engineIndex (3.0f) == (kEngineCount > 3 ? 3 : 0) && engineIndex (99.0f) == 0);
+        expect ("Engine 0 and an engine that does not exist render the same bits", render (1.0f) == [&]
+        {
+            BassVoice v; v.prepare (fs);
+            v.getParam (BassParamID::Length)->store (3000.0f); v.getParam (BassParamID::Grit)->store (0.8f); v.getParam (BassParamID::Fold)->store (0.3f);
+            v.getParam (BassParamID::Engine)->store (kEngineCount < 3 ? 2.0f : 0.0f);
+            std::vector<float> out ((size_t) total, 0.0f);
+            v.trigger (0, 1.0f, {}, false);
+            for (int i = 0; i < total; i += 512) v.renderAdd (out.data() + i, std::min (512, total - i), 1.0);
+            return out;
+        }());
+        AudioEngine a;
+        a.bass.getParam (BassParamID::Engine)->store (0.0f);
+        ProjectIO::save (a, file);
+        const auto old = file.loadFileAsString();
+        auto stripped = old.replace (",\r\n        \"Engine\": 0.0", "");
+        if (stripped == old) stripped = old.replace (",\n        \"Engine\": 0.0", "");
+        expect ("the test strips the Engine key", stripped != old && ! stripped.contains ("\"Engine\""));
+        file.replaceWithText (stripped);
+        AudioEngine b;
+        b.bass.getParam (BassParamID::Engine)->store (2.0f);
+        expect ("a project without Engine sets engine A", ProjectIO::load (b, file) && b.bass.getParam (BassParamID::Engine)->load() == 0.0f);
+    }
     // a lane (DRAW curve) drives it like the other continuous rows
     {
         AudioEngine e;

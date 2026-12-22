@@ -107,6 +107,7 @@ private:
     std::array<float, (size_t) BassParamID::Count> noteOv;
     float tickBuf[bassv2::kTick] {};
     int tickPos = bassv2::kTick;
+    int engineNow = 0;           // the generator of the running note: fixed at its trigger (a legato retrigger keeps it, the generator state belongs to the note)
     bool active = false, choking = false;
     double t = 0, holdSeconds = 2.0, triggerGain = 1.0, gainNow = 1.0, gainStep = 0.0, currentAmpEnv = 0, chokeStartAmp = 0, chokeT = 0;
     double freq = 55.0, glideFreq = 55.0, glideSeconds = 0.0, driftCents = 0.0, driftTarget = 0, driftValue = 0, driftCountdown = 0;
