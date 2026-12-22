@@ -21,6 +21,7 @@ void BassVoice::prepare (double sr)
 {
     sampleRate = sr;
     voice.prepare (sr);
+    dVoice.prepare (sr);
     active = choking = false;
     tickPos = bassv2::kTick;
 }
@@ -76,6 +77,7 @@ void BassVoice::applyTrigger (int semitoneOffset, float levelGain, const BassVoi
     choking = false;
     t = 0.0;
     voice.reset();            // fresh lock state per note, as in the offline renders
+    dVoice.restartNote();
     toneFilter.reset();       // the filter state belongs to the signal of the note; its Open/closed position is re-read at the first tick
     toneMix = -1.0;           // sentinel: snapped to the target at the first tick (a new note has no earlier filtered signal to crossfade from)
     smoothPrimed.fill (false);   // knob smoothing starts on the knob's value
@@ -101,6 +103,8 @@ void BassVoice::snapshot (int semitoneOffset, float levelGain, const BassVoicing
     ratio = std::clamp ((double) knob (BassParamID::MetalRatio), 1.0, 8.0);
     settleCents = std::clamp ((double) knob (BassParamID::Settle), -100.0, 100.0);
     settleTau = std::max (0.005, (double) knob (BassParamID::Speed) / 1000.0);
+    releaseTau = std::clamp ((double) knob (BassParamID::Release) / 1000.0, 0.02, 0.4);
+    decayDbPerSec = std::clamp ((double) knob (BassParamID::Decay), 0.0, 60.0);
     triggerGain = (double) levelGain;
 }
 
@@ -141,7 +145,24 @@ void BassVoice::runTick()
     }
     switch (engineNow)          // the one place that picks the generator; engine 0 = A. The frame (envelope, glide, accents, Tone, gains) is outside this switch.
     {
-        case 0:
+        case bassv2::kEngineD:
+        {
+            // the six continuous rows are D's controls (BassV2Mapping.h); accents do not act on D yet
+            bassv2::SawPulseControls c;
+            c.f0 = f0;
+            c.tn = noteAge - dt;
+            c.cut = bassv2::dCutoffHz (contKnob (BassParamID::Weight));
+            c.famt = bassv2::dSweepOct (contKnob (BassParamID::Grit));
+            c.sawMix = bassv2::dSawMix (contKnob (BassParamID::Focus));
+            c.res = bassv2::dResonance (contKnob (BassParamID::Fold));
+            c.pw = bassv2::dWidth (contKnob (BassParamID::Metal));
+            c.pwAmt = bassv2::dWidthSweep (contKnob (BassParamID::Instability));
+            c.fdec = std::clamp (settleTau, 0.02, 0.5);   // Speed row = sweep time
+            dVoice.tick (c, tickBuf);
+            for (int i = 0; i < bassv2::kTick; ++i) tickBuf[i] *= kEngineDGain;
+            break;
+        }
+        case bassv2::kEngineA:
         default: voice.tick (tg, tickBuf); break;
     }
     {
@@ -200,12 +221,12 @@ void BassVoice::renderAdd (float* out, int numSamples, double vol, const BassLan
         if (t < attackTau)
         {
             const double x = t / attackTau;
-            env = 0.5 - 0.5 * std::cos (juce::MathConstants<double>::pi * x);    // 3 ms raised cosine, as in E9
+            env = (0.5 - 0.5 * std::cos (juce::MathConstants<double>::pi * x)) * decayGain (t);    // 3 ms raised cosine, as in E9
         }
         else if (t < attackTau + holdSeconds)
-            env = 1.0;
+            env = decayGain (t);
         else if (t < attackTau + holdSeconds + releaseTau)
-            env = 0.5 + 0.5 * std::cos (juce::MathConstants<double>::pi * ((t - attackTau - holdSeconds) / releaseTau));
+            env = decayGain (attackTau + holdSeconds) * (0.5 + 0.5 * std::cos (juce::MathConstants<double>::pi * ((t - attackTau - holdSeconds) / releaseTau)));
         else
             env = 0.0;
         currentAmpEnv = env;

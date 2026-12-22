@@ -49,8 +49,22 @@ inline double toneU (double hz)  { return (double) kToneOpen * std::log (std::ma
 inline bool toneIsOpen (float u) { return u >= kToneOpen; }
 
 // Engines (Bass V3): the stored Engine value is rounded to an index; an index past the engines that exist plays engine 0 (A).
-inline constexpr int kEngineCount = 1;
+inline constexpr int kEngineA = 0, kEngineD = 1;   // F = 2 and C = 3 are reserved for the engines still to build
+inline constexpr int kEngineCount = 2;
 inline int engineIndex (float v) { const int i = (int) std::lround (v); return i >= 0 && i < kEngineCount ? i : 0; }
+inline int engineIndexOfSlider (double v) { return (int) std::lround (std::min (3.0, std::max (0.0, v))); }   // the raw slot, for display (names exist for the engines not built yet)
+
+// Engine D (saw / pulse subtractive, lab arch 4): the six continuous rows are re-read as its controls, so lanes, curves and presets work on every engine.
+//   Weight -> Cutoff (log 50 Hz..3 kHz)   Grit -> Sweep (filter envelope, 0..3 octaves)   Focus -> Pulse (0 = pure saw .. 1 = pure pulse)
+//   Fold -> Resonance (0..0.8)   Metal -> Width (pulse width 0.05..0.5)   Instability -> Width sweep (0..0.3, decays in 100 ms)   Speed (ms) -> Sweep time
+// Ranges are those of the lab fits (arch_fit.SPACE); every anchor and refit value sits inside them.
+inline double dCutoffHz (double u)   { return 50.0 * std::pow (60.0, std::min (1.0, std::max (0.0, u))); }
+inline double dSweepOct (double u)   { return 3.0 * std::min (1.0, std::max (0.0, u)); }
+inline double dSawMix (double u)     { return 1.0 - std::min (1.0, std::max (0.0, u)); }
+inline double dResonance (double u)  { return 0.8 * std::min (1.0, std::max (0.0, u)); }
+inline double dWidth (double u)      { return 0.05 + 0.45 * std::min (1.0, std::max (0.0, u)); }
+inline double dWidthSweep (double u) { return 0.3 * std::min (1.0, std::max (0.0, u)); }
+inline double dCutoffU (double hz)   { return std::log (std::max (1.0, hz) / 50.0) / std::log (60.0); }   // inverse of dCutoffHz (presets, tests)
 
 // Metal index 0..3 and Instability 0..1 from their tapers.
 inline float metalIndex (float u)  { return taper (kMetalTaper, u); }

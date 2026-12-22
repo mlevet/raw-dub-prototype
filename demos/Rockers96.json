@@ -3559,7 +3559,9 @@
         "AccentFocus": 0.0,
         "AccentDecay": 150.0,
         "Tone": 1.0,
-        "Engine": 0.0
+        "Engine": 0.0,
+        "Decay": 0.0,
+        "Release": 100.0
       },
       "settings": {
         "legato": false

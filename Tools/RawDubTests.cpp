@@ -2167,7 +2167,7 @@ static void testBassV2Skeleton()
 {
     std::cout << "\n== Bass V2 skeleton (P2)\n";
     expect ("kBassParams size == Count", (int) kBassParams.size() == (int) BassParamID::Count);
-    expect ("Bass has 18 parameters (V2's 16 + Tone + Engine) and fits the instrument cap", (int) BassParamID::Count == 18 && (int) BassParamID::Count <= maxParamsPerInstrument);
+    expect ("Bass has 20 parameters (V2's 16 + Tone, Engine, Decay, Release) and fits the instrument cap", (int) BassParamID::Count == 20 && (int) BassParamID::Count <= maxParamsPerInstrument);
     juce::StringArray names; int continuous = 0;
     for (int i = 0; i < (int) BassParamID::Count; ++i)
     {
@@ -2785,13 +2785,13 @@ static void testBassTone (const juce::File& file)
     {
         expect ("Engine row: default 0, trigger rate, 0..3", BassVoice::defaultOf (BassParamID::Engine) == 0.0f && kBassParams[(size_t) BassParamID::Engine].rate == ParamRate::trigger
                 && kBassParams[(size_t) BassParamID::Engine].min == 0.0f && kBassParams[(size_t) BassParamID::Engine].max == 3.0f);
-        expect ("Engine is appended after Tone (older projects keep their numbering)", (int) BassParamID::Engine == (int) BassParamID::Tone + 1 && (int) BassParamID::Engine == (int) BassParamID::Count - 1);
-        expect ("engineIndex: rounds, and anything past the engines that exist is A", engineIndex (0.0f) == 0 && engineIndex (0.4f) == 0 && engineIndex (-1.0f) == 0 && engineIndex (3.0f) == (kEngineCount > 3 ? 3 : 0) && engineIndex (99.0f) == 0);
+        expect ("Engine, Decay and Release are appended after Tone (older projects keep their numbering)", (int) BassParamID::Engine == (int) BassParamID::Tone + 1 && (int) BassParamID::Release == (int) BassParamID::Count - 1);
+        expect ("engineIndex: rounds, and anything past the engines that exist is A", engineIndex (0.0f) == 0 && engineIndex (0.4f) == 0 && engineIndex (-1.0f) == 0 && engineIndex (1.0f) == kEngineD && engineIndex (2.0f) == 0 && engineIndex (3.0f) == 0 && engineIndex (99.0f) == 0);   // F (2) and C (3) are not built yet
         expect ("Engine 0 and an engine that does not exist render the same bits", render (1.0f) == [&]
         {
             BassVoice v; v.prepare (fs);
             v.getParam (BassParamID::Length)->store (3000.0f); v.getParam (BassParamID::Grit)->store (0.8f); v.getParam (BassParamID::Fold)->store (0.3f);
-            v.getParam (BassParamID::Engine)->store (kEngineCount < 3 ? 2.0f : 0.0f);
+            v.getParam (BassParamID::Engine)->store (2.0f);   // F: not built, plays A
             std::vector<float> out ((size_t) total, 0.0f);
             v.trigger (0, 1.0f, {}, false);
             for (int i = 0; i < total; i += 512) v.renderAdd (out.data() + i, std::min (512, total - i), 1.0);
@@ -2808,6 +2808,72 @@ static void testBassTone (const juce::File& file)
         AudioEngine b;
         b.bass.getParam (BassParamID::Engine)->store (2.0f);
         expect ("a project without Engine sets engine A", ProjectIO::load (b, file) && b.bass.getParam (BassParamID::Engine)->load() == 0.0f);
+    }
+    // Engine D (saw / pulse) and the frame's Decay / Release (Bass V3 step 3)
+    {
+        auto play = [&] (std::initializer_list<std::pair<BassParamID, float>> set, double seconds, bool twoNotes = false, const BassVoicingOverrides& ov2 = {})
+        {
+            BassVoice v; v.prepare (fs);
+            for (auto& kv : set) v.getParam (kv.first)->store (kv.second);
+            const int n = (int) (seconds * fs);
+            std::vector<float> out ((size_t) n, 0.0f);
+            v.trigger (0, 1.0f, {}, false);
+            for (int i = 0; i < n; i += 512)
+            {
+                if (twoNotes && i >= n / 2 && i < n / 2 + 512) v.trigger (0, 1.0f, ov2, false);
+                v.renderAdd (out.data() + i, std::min (512, n - i), 1.0);
+            }
+            return out;
+        };
+        const float d = (float) kEngineD;
+        auto rms = [] (const std::vector<float>& y, int a, int b) { double e = 0; for (int i = a; i < b; ++i) e += (double) y[(size_t) i] * y[(size_t) i]; return std::sqrt (e / std::max (1, b - a)); };
+        const auto dDefault = play ({ { BassParamID::Engine, d }, { BassParamID::Length, 1500.0f } }, 2.0);
+        const auto aDefault = play ({ { BassParamID::Length, 1500.0f } }, 2.0);
+        expect ("engine D makes a different, finite, audible sound from A", dDefault != aDefault && rms (dDefault, 4410, 44100) > 1e-3);
+        // Cutoff (Weight row on D): lower = darker. Share of energy above 1 kHz through the second difference
+        auto bright = [&] (float cutoffU) { return bandShare (play ({ { BassParamID::Engine, d }, { BassParamID::Length, 1500.0f }, { BassParamID::Weight, cutoffU }, { BassParamID::Focus, 0.0f } }, 2.0), 8000, 80000, 44100); };
+        expect ("D: the Cutoff row opens the sound (more energy above 1 kHz at 0.6 than at 0.2)", bright (0.6f) > bright (0.2f) + 6.0);
+        // extremes: finite, no blow-up
+        bool finite = true; double peak = 0;
+        for (float lo : { 0.0f, 1.0f })
+            for (float f : { 20.0f, 43.65f, 400.0f })
+            {
+                const auto y = play ({ { BassParamID::Engine, d }, { BassParamID::Tune, f }, { BassParamID::Length, 800.0f }, { BassParamID::Weight, lo }, { BassParamID::Grit, lo }, { BassParamID::Focus, lo },
+                                       { BassParamID::Fold, lo }, { BassParamID::Metal, lo }, { BassParamID::Instability, lo }, { BassParamID::Speed, lo > 0 ? 500.0f : 20.0f } }, 1.5);
+                for (float x : y) { finite = finite && std::isfinite (x); peak = std::max (peak, (double) std::abs (x)); }
+            }
+        expect ("D at the extreme positions of every row and of the pitch: finite, peak below 8 (the resonant corner reaches about 4.7, as the lab)", finite && peak < 8.0);
+        // Decay (frame, any engine): the held level falls by Decay dB per second
+        for (int eng : { kEngineA, kEngineD })
+        {
+            const auto flat = play ({ { BassParamID::Engine, (float) eng }, { BassParamID::Length, 2500.0f } }, 2.2);
+            const auto fall = play ({ { BassParamID::Engine, (float) eng }, { BassParamID::Length, 2500.0f }, { BassParamID::Decay, 20.0f } }, 2.2);
+            const double drop = 20.0 * std::log10 (rms (fall, 66150, 88200) / rms (fall, 22050, 44100)) - 20.0 * std::log10 (rms (flat, 66150, 88200) / rms (flat, 22050, 44100));
+            expect (juce::String ("Decay 20 dB/s lowers the level by about 20 dB per second (engine ") + (eng == kEngineA ? "A" : "D") + ")", std::abs (drop - (-20.0)) < 2.0);
+        }
+        // Release: a long release keeps sounding after the hold, a short one stops
+        {
+            const auto longRel = play ({ { BassParamID::Length, 500.0f }, { BassParamID::Release, 400.0f } }, 1.5), shortRel = play ({ { BassParamID::Length, 500.0f }, { BassParamID::Release, 20.0f } }, 1.5);
+            const int at = (int) (fs * (0.003 + 0.5 + 0.2));   // 200 ms into the release
+            expect ("Release: 400 ms still sounds 200 ms after the hold, 20 ms is silent", rms (longRel, at, at + 441) > 20.0 * rms (shortRel, at, at + 441) && rms (shortRel, at, at + 441) < 1e-6);
+        }
+        // the engine is chosen per note: an override on the second note switches it, the first keeps A
+        {
+            BassVoicingOverrides ov;
+            ov[BassParamID::Engine] = d;
+            const auto mixed = play ({ { BassParamID::Length, 800.0f } }, 2.0, true, ov);
+            const auto allA = play ({ { BassParamID::Length, 800.0f } }, 2.0, true, {});
+            const int h = (int) (2.0 * fs) / 2;
+            bool firstSame = true; for (int i = 0; i < h - 512; ++i) firstSame = firstSame && mixed[(size_t) i] == allA[(size_t) i];
+            expect ("per-note engine: the first note (A) is untouched, the second (D via the note override) differs", firstSame && mixed != allA);
+        }
+        // presets by name exist and select D
+        bool dPresets = false;
+        for (const auto& pr : bassPresets())
+            if (juce::String (pr.name) == "D Sub")
+                for (const auto& pv : pr.values) dPresets = dPresets || (pv.paramId == (int) BassParamID::Engine && pv.value == d);
+        expect ("the D presets exist and select engine D", dPresets);
+        expect ("Weight on D: dCutoffU inverts dCutoffHz; the anchor cutoff 143.26 Hz maps to 0.2571", std::abs (dCutoffU (dCutoffHz (0.37)) - 0.37) < 1e-12 && std::abs (dCutoffU (143.26263975046595) - 0.2571) < 1e-3);
     }
     // a lane (DRAW curve) drives it like the other continuous rows
     {

@@ -83,7 +83,8 @@ inline const std::vector<InstrumentPreset>& bassPresets()
     auto base = [&v] { return std::vector<PresetValue> { v (B::Weight, BassVoice::defaultOf (B::Weight)), v (B::Grit, BassVoice::defaultOf (B::Grit)), v (B::Focus, 0.0f),
                                                           v (B::Fold, 0.0f), v (B::Metal, 0.0f), v (B::MetalRatio, BassVoice::defaultOf (B::MetalRatio)), v (B::Instability, 0.0f),
                                                           v (B::Length, 400.0f), v (B::Glide, 0.0f),
-                                                          v (B::AccentMetalFold, 0.0f), v (B::AccentFocus, 0.06f), v (B::AccentDecay, 100.0f), v (B::Tone, 1.0f), v (B::Engine, 0.0f) }; };
+                                                          v (B::AccentMetalFold, 0.0f), v (B::AccentFocus, 0.06f), v (B::AccentDecay, 100.0f), v (B::Tone, 1.0f), v (B::Engine, 0.0f),
+                                                          v (B::Speed, BassVoice::defaultOf (B::Speed)), v (B::Decay, 0.0f), v (B::Release, BassVoice::defaultOf (B::Release)) }; };
     auto with = [] (std::vector<PresetValue> a, std::initializer_list<PresetValue> b) { for (const auto& x : b) { for (auto& y : a) if (y.paramId == x.paramId) { y.value = x.value; goto next; } a.push_back (x); next:; } return a; };
     static const std::vector<InstrumentPreset> presets {
         { "Round",  base(), -1, 0 },                                                                                                                            // G1
@@ -96,6 +97,13 @@ inline const std::vector<InstrumentPreset>& bassPresets()
         { "Edge",   with (base(), { v (B::Metal, 0.0258f), v (B::Fold, 0.04f), v (B::Instability, 0.3618f), v (B::Focus, 0.06f), v (B::AccentMetalFold, 0.5f), v (B::AccentFocus, 0.0f), v (B::AccentDecay, 150.0f) }), -1, 0 },
         { "Heavy",  with (base(), { v (B::Weight, 0.5f), v (B::Grit, 0.6f), v (B::Length, 2000.0f) }), -1, 0 },
         { "Glide",  with (base(), { v (B::Length, 1000.0f), v (B::Glide, 40.0f) }), -1, 1 },
+        // Engine D (saw / pulse). Rows read as Cutoff, Sweep, Pulse, Resonance, Width, Width sweep (+ Speed = sweep time): values from the lab refits through BassV2Mapping.h
+        { "D Sub",   with (base(), { v (B::Engine, 1.0f), v (B::Weight, 0.2571f), v (B::Grit, 0.1159f), v (B::Focus, 0.3559f), v (B::Fold, 0.0f), v (B::Metal, 0.0833f), v (B::Instability, 0.855f),
+                                      v (B::Speed, 490.0f), v (B::Decay, 24.0f), v (B::Release, 118.0f) }), -1, 0 },          // the "fascinating" Truth sub (anchor D_truth_fascinating)
+        { "D Round", with (base(), { v (B::Engine, 1.0f), v (B::Weight, 0.2552f), v (B::Grit, 0.132f), v (B::Focus, 0.19f), v (B::Fold, 0.0f), v (B::Metal, 0.3333f), v (B::Instability, 0.7333f),
+                                      v (B::Speed, 100.0f), v (B::Decay, 6.0f), v (B::Release, 95.0f) }), -1, 0 },            // Babylon, reduced refit
+        { "D Reso",  with (base(), { v (B::Engine, 1.0f), v (B::Weight, 0.229f), v (B::Grit, 0.0087f), v (B::Focus, 0.283f), v (B::Fold, 0.4163f), v (B::Metal, 0.3333f), v (B::Instability, 0.7333f),
+                                      v (B::Speed, 100.0f), v (B::Decay, 0.8f), v (B::Release, 47.0f) }), -1, 0 },            // Prowling Lion, reduced refit
     };
     return presets;
 }

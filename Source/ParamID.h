@@ -101,6 +101,8 @@ enum class BassParamID
     AccentDecay,     // D1: decay time of both, ms
     Tone,            // continuous; post low-pass (Bass V3). 0..1 normalised, log taper to Hz in BassV2Mapping.h; >= kToneOpen = Open (filter out of the path)
     Engine,          // per note: which generator plays it (0 = A, the V2 shaped sine; engines that exist: bassv2::kEngineCount). Appended after Tone: saved projects keep their numbering; a project without the key is engine A
+    Decay,           // per note, dB/s: the held level falls at this rate (frame, any engine); 0 = flat hold (V2)
+    Release,         // per note, ms: the release time (frame, any engine); 100 = V2
     Count,
 };
 

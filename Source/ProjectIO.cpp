@@ -412,8 +412,8 @@ void voiceFromVar (AudioEngine& engine, VoiceId v, const juce::var& obj, const j
     for (int id = 0; id < table.count; ++id)
         if (auto* p = engineParam (engine, v, id))
         {
-            // a key the file does not have keeps the live value (older formats) - except Bass Tone and Engine: a project from before them must sound as it did (Open, engine A), whatever they were left at
-            const bool newerDefault = v == VoiceId::Bass && (id == (int) BassParamID::Tone || id == (int) BassParamID::Engine) && ! params.hasProperty (table.rows[id].name);
+            // a key the file does not have keeps the live value (older formats) - except the Bass parameters added after V2 (Tone, Engine, Decay, Release): a project from before them must sound as it did (Open, engine A, flat hold, 100 ms), whatever they were left at
+            const bool newerDefault = v == VoiceId::Bass && id >= (int) BassParamID::Tone && ! params.hasProperty (table.rows[id].name);
             p->store (newerDefault ? BassVoice::defaultOf ((BassParamID) id) : (float) (double) params.getProperty (table.rows[id].name, (double) p->load()));
         }
 

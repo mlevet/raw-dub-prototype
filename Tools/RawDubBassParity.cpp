@@ -11,6 +11,7 @@
 #include "../Source/AudioEngine.h"
 #include "../Source/ProjectIO.h"
 #include "../Source/InstrumentPreset.h"
+#include "../Source/BassVoice.h"
 #include <iostream>
 #include <cmath>
 #include "../Source/BassV2Dsp.h"
@@ -66,6 +67,60 @@ static int renderDirect (const juce::var& spec, const juce::File& outDir, double
     return 0;
 }
 
+// "mode":"voice": the production BassVoice only (frame + engine + Tone, no mix / master), driven by a note list with sample-exact times: the way the lab renders and the frozen
+// anchors are made. spec: params {slider units, any BassParamID name incl. Engine, Tone, Decay, Release}, notes [ {t, gate, freq, level, legato} ], seconds. Output mono float WAV.
+static int renderVoice (const juce::var& spec, const juce::File& outDir, double sr, const juce::String& name)
+{
+    static const char* const names[] = { "Tune", "Weight", "Grit", "Focus", "Fold", "Metal", "MetalRatio", "Instability", "Settle", "Speed",
+                                         "Length", "Glide", "Drift", "AccentMetalFold", "AccentFocus", "AccentDecay", "Tone", "Engine", "Decay", "Release" };
+    BassVoice v;
+    v.prepare (sr);
+    if (auto* obj = spec["params"].getDynamicObject())
+        for (auto& p : obj->getProperties())
+        {
+            int id = -1;
+            for (int i = 0; i < (int) BassParamID::Count; ++i)
+                if (p.name.toString() == names[i]) id = i;
+            if (id < 0) { std::cout << "unknown param " << p.name.toString() << "\n"; return 2; }
+            v.getParam ((BassParamID) id)->store ((float) (double) p.value);
+        }
+    struct N { double t, gate, freq, level; bool legato; };
+    std::vector<N> notes;
+    for (auto& n : *spec["notes"].getArray())
+        notes.push_back ({ (double) n["t"], (double) n["gate"], (double) n["freq"], n.hasProperty ("level") ? (double) n["level"] : 0.85, n.hasProperty ("legato") && (double) n["legato"] != 0.0 });
+    std::sort (notes.begin(), notes.end(), [] (const N& a, const N& b) { return a.t < b.t; });
+    const int total = (int) ((double) spec["seconds"] * sr);
+    std::vector<float> out ((size_t) total, 0.0f);
+    size_t next = 0;
+    int pos = 0;
+    while (pos < total)
+    {
+        while (next < notes.size() && (int) std::lround (notes[next].t * sr) <= pos)
+        {
+            const auto& n = notes[next++];
+            v.getParam (BassParamID::Tune)->store ((float) n.freq);
+            v.getParam (BassParamID::Length)->store ((float) (n.gate * 1000.0));
+            v.legato.store (n.legato);
+            v.trigger (0, (float) n.level, {}, false);
+        }
+        int len = std::min (512, total - pos);
+        if (next < notes.size()) len = std::min (len, std::max (1, (int) std::lround (notes[next].t * sr) - pos));
+        v.renderAdd (out.data() + pos, len, 1.0);
+        pos += len;
+    }
+    juce::AudioBuffer<float> buf (1, total);
+    std::copy (out.begin(), out.end(), buf.getWritePointer (0));
+    auto wav = outDir.getChildFile (name + ".wav");
+    wav.deleteFile();
+    std::unique_ptr<juce::OutputStream> stream (wav.createOutputStream());
+    auto writer = juce::WavAudioFormat().createWriterFor (stream, juce::AudioFormatWriterOptions{}.withSampleRate (sr).withNumChannels (1).withBitsPerSample (32)
+                                                                   .withSampleFormat (juce::AudioFormatWriterOptions::SampleFormat::floatingPoint));
+    if (writer == nullptr) return 3;
+    writer->writeFromAudioSampleBuffer (buf, 0, total);
+    std::cout << "wrote " << wav.getFullPathName() << "\n";
+    return 0;
+}
+
 int main (int argc, char* argv[])
 {
     if (argc < 3)
@@ -81,6 +136,8 @@ int main (int argc, char* argv[])
 
     if (spec["mode"].toString() == "direct")
         return renderDirect (spec, outDir, sr, name);
+    if (spec["mode"].toString() == "voice")
+        return renderVoice (spec, outDir, sr, name);
 
     auto engine = std::make_unique<AudioEngine>();
     auto& e = *engine;
@@ -91,7 +148,7 @@ int main (int argc, char* argv[])
     e.delay.bypass.store (true);
 
     static const char* const names[] = { "Tune", "Weight", "Grit", "Focus", "Fold", "Metal", "MetalRatio", "Instability", "Settle", "Speed",
-                                         "Length", "Glide", "Drift", "AccentMetalFold", "AccentFocus", "AccentDecay", "Tone", "Engine" };
+                                         "Length", "Glide", "Drift", "AccentMetalFold", "AccentFocus", "AccentDecay", "Tone", "Engine", "Decay", "Release" };
     auto idOf = [] (const juce::String& n) -> int
     {
         for (int i = 0; i < (int) BassParamID::Count; ++i)

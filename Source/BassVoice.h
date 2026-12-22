@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "BassV2Dsp.h"
+#include "BassDDsp.h"
 #include "BassV2Mapping.h"
 #include "TptLowpass4.h"
 #include "ParamID.h"
@@ -56,6 +57,7 @@ public:
             case BassParamID::Length:      return 2000.0f;
             case BassParamID::AccentDecay: return 150.0f;
             case BassParamID::Tone:        return 1.0f;     // Open
+            case BassParamID::Release:     return 100.0f;
             default:                       return 0.0f;
         }
     }
@@ -63,10 +65,15 @@ public:
     std::atomic<bool> legato { false };
     // D6: one constexpr, no control. E9 voice gain 0.209 (-6.6 dB re 0.5/A) plus the +6 dB approved after the P3 listening; a Normal step (0.85) plays at 0.209 * 1.9953.
     static constexpr double voiceGain = 0.209 * 1.9952623149688795 / 0.85;
-    double latencySamples() const { return voice.latencySamples(); }
+    double latencySamples() const { return voice.latencySamples(); }   // engines A and D share the same decimation chain
+    // level of engine D relative to A at the same slider travel (measured, Tools/analysis; see docs/architecture/BASS_V3_ENGINE_D.md)
+    static constexpr float kEngineDGain = 3.5f;   // D peaks about 2 dB under A on the same notes (D crest 8.4 dB, A 4.2); equal RMS would push D to -2 dBFS
 
 private:
-    static constexpr double attackTau = 0.003, releaseTau = 0.1, chokeTau = 0.008;
+    static constexpr double attackTau = 0.003, chokeTau = 0.008;
+    double releaseTau = 0.1, decayDbPerSec = 0.0;   // per note (snapshot): Release and Decay
+    // the held level: 1 for a flat hold, else it falls at decayDbPerSec down to -60 dB (the lab's envelope, dec_db_s)
+    double decayGain (double tt) const { return decayDbPerSec > 0.0 ? std::max (0.001, std::pow (10.0, -decayDbPerSec * tt / 20.0)) : 1.0; }
     void applyTrigger (int semitoneOffset, float levelGain, const BassVoicingOverrides& ov, bool accent);
     void snapshot (int semitoneOffset, float levelGain, const BassVoicingOverrides& ov);
     // lane (this call) > the per-note curve/override value > the live knob
@@ -100,7 +107,8 @@ private:
     double sampleRate = 44100.0;
     const BassLaneView* lanesNow = nullptr;
     int laneIndex = 0;
-    bassv2::Voice<true> voice;
+    bassv2::Voice<true> voice;                 // engine A
+    bassv2::SawPulseVoice dVoice;              // engine D
     TptLowpass4 toneFilter;      // Tone: after the Sub Lock, before the envelope and gains
     double toneMix = 0.0;        // 0 = Open (untouched), 1 = filtered; 5 ms crossfade between the two
     std::array<std::atomic<float>, (size_t) BassParamID::Count> knobs;

@@ -685,7 +685,7 @@ MainComponent::MainComponent()
         // (saturation) -> filter (Cutoff/Resonance) -> envelope (Length),
         // AM Depth, then the three Transient modules. currentInstrumentTab
         // 1 = Bass, see switchInstrumentTab.
-        // the eighteen Bass parameters in BassParamID order; the six timbre ones store a normalised 0..1 value (tapers in BassV2Mapping.h)
+        // the twenty Bass parameters in BassParamID order; the six timbre ones store a normalised 0..1 value (tapers in BassV2Mapping.h)
         struct RowSpec { const char* name; BassParamID id; double minV, maxV, step; };
         const RowSpec specs[] = {
             { "Tune",        BassParamID::Tune,            30.0, 120.0,  1.0 },
@@ -705,7 +705,9 @@ MainComponent::MainComponent()
             { "Accent Focus",      BassParamID::AccentFocus,     0.0, 1.0, 0.01 },
             { "Accent Decay",      BassParamID::AccentDecay,     20.0, 1000.0, 1.0 },
             { "Tone",              BassParamID::Tone,            0.0,  1.0,    0.0 },
-            { "Engine",            BassParamID::Engine,          0.0,  3.0,    1.0 },   // hidden until a second engine exists   // interval 0 = continuous (no quantisation); text in Hz via ParamText.h
+            { "Engine",            BassParamID::Engine,          0.0,  3.0,    1.0 },   // A, D (F and C later); shown once a second engine exists
+            { "Decay",             BassParamID::Decay,           0.0,  60.0,   0.5 },
+            { "Release",           BassParamID::Release,         20.0, 400.0,  1.0 },   // interval 0 = continuous (no quantisation); text in Hz via ParamText.h
         };
         static_assert (std::size (specs) == (size_t) BassParamID::Count);
         for (size_t i = 0; i < std::size (specs); ++i)
@@ -722,7 +724,31 @@ MainComponent::MainComponent()
             toneSlider.setVelocityModeParameters (1.0, 1, 0.02, true, juce::ModifierKeys::shiftModifier);
             toneSlider.updateText();
         }
-        bassCurveRows[(size_t) BassParamID::Engine].hidden = RawDub::bassv2::kEngineCount < 2;
+        {   // Engine: a choice by name; picking one relabels the rows that are that engine's controls (refreshBassEngine)
+            auto& engineSlider = bassCurveRows[(size_t) BassParamID::Engine].slider;
+            engineSlider.textFromValueFunction = [] (double v) { return RawDub::paramtext::engineName (RawDub::bassv2::engineIndexOfSlider (v)); };
+            engineSlider.updateText();
+            auto previous = engineSlider.onValueChange;
+            engineSlider.onValueChange = [this, previous] { if (previous) previous(); refreshBassEngine(); };
+            // rows whose meaning and text depend on the engine: the six continuous rows and Speed
+            for (auto id : { BassParamID::Weight, BassParamID::Grit, BassParamID::Focus, BassParamID::Fold, BassParamID::Metal, BassParamID::Instability, BassParamID::Speed })
+            {
+                auto& r = bassCurveRows[(size_t) id];
+                bassAName[(size_t) id] = r.baseName;
+                r.slider.textFromValueFunction = [this, id, &r] (double v)
+                {
+                    if (RawDub::bassv2::engineIndex (engine.bass.getParam (BassParamID::Engine)->load()) == RawDub::bassv2::kEngineD)
+                        if (auto t = RawDub::paramtext::dRowText ((int) id, v); t.isNotEmpty()) return t;
+                    return juce::String (v, juce::jmax (0, r.slider.getNumDecimalPlacesToDisplay()));
+                };
+                r.slider.valueFromTextFunction = [this, id, &r] (const juce::String& s)
+                {
+                    if (RawDub::bassv2::engineIndex (engine.bass.getParam (BassParamID::Engine)->load()) == RawDub::bassv2::kEngineD)
+                        if (auto v = RawDub::paramtext::dRowFromText ((int) id, s); v >= 0.0) return v;
+                    return s.trim().getDoubleValue();
+                };
+            }
+        }
         setupCurveableParam (bassCurveRows[(size_t) BassParamID::Count], "Delay Send", engine.mix[(size_t) RawDub::VoiceId::Bass].sends[0], 0.0, 1.0, 0.01, RawDub::voiceParamId (RawDub::VoiceParamID::Send0), 1, bassPattern, bassOverrides);
         for (auto* heading : { &bassSoundHeading, &bassMotionHeading })
         {
@@ -2390,14 +2416,14 @@ int MainComponent::layoutBassSection (juce::Rectangle<int> area)
     auto row = [&] (BassParamID id) { layoutCurveRow (bassCurveRows[(size_t) id]); };
     bassSoundHeading.setBounds (area.removeFromTop (22));
     area.removeFromTop (4);
-    for (auto id : { BassParamID::Weight, BassParamID::Grit, BassParamID::Focus, BassParamID::Fold, BassParamID::Metal, BassParamID::MetalRatio, BassParamID::Instability, BassParamID::Tone, BassParamID::Engine })
+    for (auto id : { BassParamID::Engine, BassParamID::Weight, BassParamID::Grit, BassParamID::Focus, BassParamID::Fold, BassParamID::Metal, BassParamID::MetalRatio, BassParamID::Instability, BassParamID::Tone })
         row (id);
 
     area.removeFromTop (6);
     bassMotionHeading.setBounds (area.removeFromTop (22));
     area.removeFromTop (4);
     for (auto id : { BassParamID::Tune, BassParamID::Length, BassParamID::Glide, BassParamID::Drift,
-                     BassParamID::Settle, BassParamID::Speed, BassParamID::AccentMetalFold, BassParamID::AccentFocus, BassParamID::AccentDecay })
+                     BassParamID::Settle, BassParamID::Speed, BassParamID::Decay, BassParamID::Release, BassParamID::AccentMetalFold, BassParamID::AccentFocus, BassParamID::AccentDecay })
         row (id);
 
     area.removeFromTop (6);
@@ -3422,6 +3448,17 @@ void MainComponent::refreshLayerPanel (LayerPanel& panel)
 
 void MainComponent::refreshBassEngine()
 {
+    using RawDub::BassParamID;
+    // the live Engine value decides how the rows that every engine shares are named and displayed
+    const bool isD = RawDub::bassv2::engineIndex (engine.bass.getParam (BassParamID::Engine)->load()) == RawDub::bassv2::kEngineD;
+    for (auto id : { BassParamID::Weight, BassParamID::Grit, BassParamID::Focus, BassParamID::Fold, BassParamID::Metal, BassParamID::Instability, BassParamID::Speed })
+    {
+        auto& r = bassCurveRows[(size_t) id];
+        r.baseName = isD ? RawDub::paramtext::dRowName ((int) id) : bassAName[(size_t) id];
+        refreshCurveRow (r);
+        r.slider.updateText();
+    }
+    bassCurveRows[(size_t) BassParamID::MetalRatio].hidden = isD;   // A's metal ratio does nothing on D
     bool legato = engine.bass.legato.load();
     bassLegatoButton.setColour (juce::TextButton::buttonColourId, legato ? juce::Colours::black : juce::Colours::white);
     bassLegatoButton.setColour (juce::TextButton::textColourOffId, legato ? juce::Colours::white : juce::Colours::black);
