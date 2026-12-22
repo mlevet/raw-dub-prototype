@@ -98,6 +98,16 @@ private:
     int skankPitchEdgeScrollDirection = 0;
     int skankPitchEdgeScrollStepIndex = -1;
     void auditionStep (RawDub::VoiceId v, int stepIndex, bool force = false);
+
+    // Copy a page of the pattern onto another: right-click a page button ("17-32") and pick the page to copy there (see MainComponent.cpp, showPageCopyMenu)
+    juce::TextButton* pageButton (RawDub::VoiceId v, int page);
+    void showPageCopyMenu (RawDub::VoiceId v, int targetPage);
+    struct PageMenuListener : juce::MouseListener
+    {
+        explicit PageMenuListener (MainComponent& o) : owner (o) {}
+        void mouseDown (const juce::MouseEvent& e) override;
+        MainComponent& owner;
+    } pageMenuListener { *this };
     // per-engine memory of the rows engines read differently (see MainComponent.cpp, changeBassEngineRows)
     struct EngineRowMemory { std::array<float, 10> values {}; bool valid = false; };
     std::array<EngineRowMemory, 4> bassEngineMemory;

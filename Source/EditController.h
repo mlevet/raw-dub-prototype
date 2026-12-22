@@ -206,6 +206,29 @@ public:
         engine.publishPattern (v);
     }
 
+    // Copies one page (numSteps steps: on/off, level, pitch, decay scale, roll, and for the Skank the chord quality) of the current pattern onto another page of it. One gesture.
+    // Curves and overrides are spread over the whole pattern and are not touched. Both pages must lie inside the active length.
+    void copyPage (VoiceId v, int fromPage, int toPage)
+    {
+        auto& p = current (v);
+        const int first = fromPage * numSteps, target = toPage * numSteps;
+        if (fromPage == toPage || fromPage < 0 || toPage < 0 || target + numSteps > p.getActiveLength() || first + numSteps > p.getActiveLength())
+            return;
+        Gesture g (*this, "Copy page");
+        touchCurrentSlot (v);
+        for (int i = 0; i < numSteps; ++i)
+        {
+            p.setOn (target + i, p.isOn (first + i));
+            p.setLevel (target + i, p.getLevel (first + i));
+            p.setSemitoneOffset (target + i, p.getSemitoneOffset (first + i));
+            p.setDecayScale (target + i, p.getDecayScale (first + i));
+            p.setRoll (target + i, p.getRoll (first + i));
+            if (v == VoiceId::Skank)
+                engine.skankPatternSlot().setChordIsMinor (target + i, engine.skankPatternSlot().getChordIsMinor (first + i));
+        }
+        engine.publishPattern (v);
+    }
+
     // Empties the current pattern (steps, levels, pitches and curves).
     void clearPattern (VoiceId v)
     {

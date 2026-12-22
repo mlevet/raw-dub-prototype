@@ -2072,6 +2072,11 @@ MainComponent::MainComponent()
     setupDrumsPage();
     switchInstrumentTab (engineTabOf (engine.getDrumEngine (focusedDrum)));
 
+    for (auto& row : stepRows())          // right-click on a page button: copy another page here
+        for (int p = 0; p < maxPages; ++p)
+            if (auto* b = pageButton (row.voice, p))
+                b->addMouseListener (&pageMenuListener, false);
+
     refreshBassPitchViewport (false);
     refreshSkankPitchViewport (false);
     refreshStepColours();
@@ -4285,6 +4290,58 @@ void MainComponent::auditionStep (RawDub::VoiceId v, int stepIndex, bool force)
     last = offset;
     const int minor = v == RawDub::VoiceId::Skank ? (engine.skankPatternSlot().getChordIsMinor (stepIndex) ? 1 : 0) : -1;
     engine.requestAudition (v, offset, steps.getLevel (stepIndex), minor);
+}
+
+juce::TextButton* MainComponent::pageButton (RawDub::VoiceId v, int page)
+{
+    if (page < 0 || page >= maxPages)
+        return nullptr;
+    using V = RawDub::VoiceId;
+    switch (v)
+    {
+        case V::Kick:  return &kickPageButtons[(size_t) page];
+        case V::Bass:  return &bassPageButtons[(size_t) page];
+        case V::Skank: return &skankPageButtons[(size_t) page];
+        case V::Snare: return &snarePageButtons[(size_t) page];
+        case V::HiHat: return &hihatPageButtons[(size_t) page];
+        case V::Perc:  return &percPageButtons[(size_t) page];
+        case V::Lead:  return &leadPageButtons[(size_t) page];
+        default:       return nullptr;
+    }
+}
+
+void MainComponent::PageMenuListener::mouseDown (const juce::MouseEvent& e)
+{
+    if (! e.mods.isPopupMenu())
+        return;
+    for (auto& row : owner.stepRows())
+        for (int p = 0; p < maxPages; ++p)
+            if (owner.pageButton (row.voice, p) == e.eventComponent)
+            {
+                owner.showPageCopyMenu (row.voice, p);
+                return;
+            }
+}
+
+// Right-click on a page button: "Copy 1-16 here" for every other page of the pattern. The step data of that page (notes, levels, pitches, lengths, rolls, chord qualities) replaces the one here;
+// the curves, which run over the whole pattern, stay as they are. One undo step.
+void MainComponent::showPageCopyMenu (RawDub::VoiceId v, int targetPage)
+{
+    const int pages = (edit.currentSteps (v).getActiveLength() + RawDub::numSteps - 1) / RawDub::numSteps;
+    juce::PopupMenu menu;
+    for (int p = 0; p < pages; ++p)
+        if (p != targetPage)
+            menu.addItem (p + 1, "Copy " + juce::String (p * RawDub::numSteps + 1) + "-" + juce::String ((p + 1) * RawDub::numSteps) + " here");
+    if (menu.getNumItems() == 0)
+        return;
+    auto* anchor = pageButton (v, targetPage);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (anchor), [this, v, targetPage] (int result)
+    {
+        if (result <= 0)
+            return;
+        edit.copyPage (v, result - 1, targetPage);
+        refreshStepColours();
+    });
 }
 
 void MainComponent::tickPitchEdgeScroll (RawDub::VoiceId voice, int& viewportMin, int direction, int stepIndex)

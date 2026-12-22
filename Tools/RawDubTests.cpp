@@ -692,6 +692,35 @@ void testBassAudition()
     expect ("no request, no sound", peak (std::vector<float> (buf.getReadPointer (0), buf.getReadPointer (0) + 512)) == 0.0f);
 }
 
+// Copying a page of a pattern onto another: steps, levels, pitches, rolls and (Skank) chord qualities are copied, the source and the other pages are untouched, one undo step.
+void testCopyPage()
+{
+    std::cout << "\n== Copy page\n";
+    AudioEngine e;
+    EditController edit (e);
+    auto& steps = e.bassPattern();
+    steps.setActiveLength (32);
+    steps.setOn (0, true); steps.setSemitoneOffset (0, -5); steps.setLevel (0, StepLevel::Accent);
+    steps.setOn (3, true); steps.setSemitoneOffset (3, 7); steps.setRoll (3, 4); steps.setDecayScale (3, 2.0f);
+    steps.setOn (16 + 5, true); steps.setSemitoneOffset (16 + 5, 12);   // something already on the target page: replaced
+    edit.copyPage (VoiceId::Bass, 0, 1);
+    const auto& p = e.bassPattern();
+    expect ("copy page: notes, pitch and level land on the target page", p.isOn (16) && p.getSemitoneOffset (16) == -5 && p.getLevel (16) == StepLevel::Accent && p.isOn (19) && p.getSemitoneOffset (19) == 7);
+    expect ("copy page: roll and decay scale come along", p.getRoll (19) == 4 && std::abs (p.getDecayScale (19) - 2.0f) < 1e-6f);
+    expect ("copy page: what was on the target page is replaced", ! p.isOn (16 + 5));
+    expect ("copy page: the source page is untouched", p.isOn (0) && p.getSemitoneOffset (0) == -5 && p.isOn (3) && ! p.isOn (1));
+    edit.copyPage (VoiceId::Bass, 0, 5);   // outside the pattern: nothing happens
+    expect ("copy page: a target outside the active length does nothing", ! e.bassPattern().isOn (5 * 16));
+    edit.undo();
+    expect ("copy page is one undo step", ! e.bassPattern().isOn (16) && e.bassPattern().isOn (16 + 5));
+    // the Skank's chord quality follows
+    e.skankPattern().setActiveLength (32);
+    e.skankPattern().setOn (2, true);
+    e.skankPatternSlot().setChordIsMinor (2, true);
+    edit.copyPage (VoiceId::Skank, 0, 1);
+    expect ("copy page: the Skank chord quality is copied", e.skankPattern().isOn (18) && e.skankPatternSlot().getChordIsMinor (18));
+}
+
 void testMixStrips()
 {
     std::cout << "\n== MixStrip / stereo bus / FX returns\n";
@@ -4165,6 +4194,7 @@ int main()
     testSectionsRoundTrip (temp.getFile());
     testMixStrips();
     testBassAudition();
+    testCopyPage();
     testLiveEvents();
     testVoiceScopeSends (temp.getFile());
     testEditController (temp.getFile());
