@@ -24,6 +24,7 @@ public:
     std::function<void (int)> onRemovePoint;
     std::function<void()> onGestureBegin;   // mouse down: one point drag (or add) = one edit gesture
     std::function<void()> onGestureEnd;     // mouse up
+    std::function<void()> onShowMenu;       // right-click / ctrl-click: the ready-made shapes menu (no gesture, no point is touched)
 
     void setGridDivisions (int divisions) { gridDivisions = divisions; repaint(); }
 
@@ -98,6 +99,13 @@ public:
 
     void mouseDown (const juce::MouseEvent& e) override
     {
+        menuClick = false;
+        if (e.mods.isPopupMenu() && onShowMenu)
+        {
+            menuClick = true;
+            onShowMenu();
+            return;
+        }
         if (onGestureBegin)
             onGestureBegin();
         int idx = findPointNear (e.position);
@@ -127,6 +135,11 @@ public:
 
     void mouseUp (const juce::MouseEvent&) override
     {
+        if (menuClick)
+        {
+            menuClick = false;
+            return;
+        }
         draggingIndex = -1;
         if (onGestureEnd)
             onGestureEnd();
@@ -143,6 +156,7 @@ public:
     }
 
 private:
+    bool menuClick = false;
     juce::Point<float> toScreen (float position, float value) const
     {
         return { position * (float) getWidth(), (1.0f - value) * (float) getHeight() };

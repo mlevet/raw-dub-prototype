@@ -1,5 +1,6 @@
 #include "MainComponent.h"
 #include "ParamText.h"
+#include "CurveShapes.h"
 
 namespace
 {
@@ -716,6 +717,8 @@ MainComponent::MainComponent()
             auto& toneSlider = bassCurveRows[(size_t) BassParamID::Tone].slider;
             toneSlider.textFromValueFunction = [] (double u) { return RawDub::paramtext::toneText (u); };
             toneSlider.valueFromTextFunction = [&toneSlider] (const juce::String& s) { return RawDub::paramtext::toneFromText (s, toneSlider.getValue()); };
+            // Shift fine drag: JUCE's velocity mode moves ~speed^2, so slow gestures (1-3 px per event) barely move at offset 0. A floor of 0.02 gives about 0.0004 of the travel per mouse event at the slowest (0.2 sin curve, juce_Slider.cpp handleVelocityDrag), i.e. the 0.0005 step wanted in 100-250 Hz.
+            toneSlider.setVelocityModeParameters (1.0, 1, 0.02, true, juce::ModifierKeys::shiftModifier);
             toneSlider.updateText();
         }
         setupCurveableParam (bassCurveRows[(size_t) BassParamID::Count], "Delay Send", engine.mix[(size_t) RawDub::VoiceId::Bass].sends[0], 0.0, 1.0, 0.01, RawDub::voiceParamId (RawDub::VoiceParamID::Send0), 1, bassPattern, bassOverrides);
@@ -3575,6 +3578,60 @@ void MainComponent::refreshAllOverrideControls()
 // resolve dynamically (see CurveableParamRow's own comment) - a bare
 // std::function, not a reference, since the actual pattern/GlobalPattern
 // each points to can change independently of this row's own lifetime.
+void MainComponent::showCurveShapeMenu (CurveableParamRow& row)
+{
+    using namespace RawDub::curveshapes;
+    struct Item { Shape shape; int cycles, steps; };
+    static std::vector<Item> items;          // the menu ids index this table (built once)
+    if (items.empty())
+    {
+        for (int n : { 1, 2, 3, 4, 6, 8 }) items.push_back ({ Shape::sawUp, n, 0 });
+        for (int n : { 1, 2, 3, 4, 6, 8 }) items.push_back ({ Shape::sawDown, n, 0 });
+        for (auto [c, s] : { std::pair { 1, 4 }, std::pair { 1, 6 }, std::pair { 1, 8 }, std::pair { 2, 3 }, std::pair { 2, 4 }, std::pair { 4, 2 } }) items.push_back ({ Shape::stairsUp, c, s });
+        for (auto [c, s] : { std::pair { 1, 4 }, std::pair { 1, 6 }, std::pair { 1, 8 }, std::pair { 2, 3 }, std::pair { 2, 4 }, std::pair { 4, 2 } }) items.push_back ({ Shape::stairsDown, c, s });
+    }
+    juce::PopupMenu menu, up, down, sUp, sDown, depth;
+    for (size_t i = 0; i < items.size(); ++i)
+    {
+        const auto& it = items[i];
+        const bool stairs = it.shape == Shape::stairsUp || it.shape == Shape::stairsDown;
+        const juce::String text = stairs ? (it.cycles == 1 ? juce::String (it.steps) + " steps" : juce::String (it.cycles) + " x " + juce::String (it.steps) + " steps")
+                                         : (it.cycles == 1 ? juce::String ("1 cycle") : juce::String (it.cycles) + " cycles");
+        auto& target = it.shape == Shape::sawUp ? up : it.shape == Shape::sawDown ? down : it.shape == Shape::stairsUp ? sUp : sDown;
+        target.addItem (100 + (int) i, text);
+    }
+    menu.addSubMenu ("Saw up", up);
+    menu.addSubMenu ("Saw down", down);
+    menu.addSubMenu ("Stairs up", sUp);
+    menu.addSubMenu ("Stairs down", sDown);
+    menu.addSeparator();
+    depth.addItem (1, "Full range", true, curveFillDepth == 1.0f);
+    depth.addItem (2, "Half range", true, curveFillDepth == 0.5f);
+    depth.addItem (3, "Quarter range", true, curveFillDepth == 0.25f);
+    menu.addSubMenu ("Depth (around the value)", depth);
+    menu.showMenuAsync (juce::PopupMenu::Options(), [this, &row] (int result)
+    {
+        if (result >= 1 && result <= 3)
+        {
+            curveFillDepth = result == 1 ? 1.0f : result == 2 ? 0.5f : 0.25f;
+            return;
+        }
+        if (result < 100 || result - 100 >= (int) items.size())
+            return;
+        const auto& it = items[(size_t) (result - 100)];
+        const float v = (float) row.slider.getValue();
+        const float centre = row.rangeMax > row.rangeMin ? (v - row.rangeMin) / (row.rangeMax - row.rangeMin) : 0.5f;
+        const auto [lo, hi] = RawDub::curveshapes::window (centre, curveFillDepth);
+        const auto points = RawDub::curveshapes::make (it.shape, it.cycles, it.steps, lo, hi);
+        if (points.empty() || ! edit.fillCurve (curveTarget (row), points, centre))
+            return;
+        row.curveExpanded = true;
+        refreshCurveRow (row);
+        resized();
+        row.curveEditor.repaint();
+    });
+}
+
 void MainComponent::setupCurveableParam (CurveableParamRow& row, const juce::String& name, std::atomic<float>& baseParam,
                                           double minV, double maxV, double step, int paramId, int ownerTab,
                                           std::function<RawDub::StepPattern& ()> getPattern,
@@ -3683,6 +3740,7 @@ void MainComponent::setupCurveableParam (CurveableParamRow& row, const juce::Str
     // points together, or removing all but two equal-value anchors) -
     // same auto-removal rule as the slider, checked here via isFlat()
     // since the curve is not reset on this path.
+    row.curveEditor.onShowMenu = [this, &row] { showCurveShapeMenu (row); };
     row.curveEditor.onGestureBegin = [this] { edit.beginGesture ("Curve edit"); };
     row.curveEditor.onGestureEnd   = [this] { edit.endGesture(); };
     row.curveEditor.onPointValueChanged = [this, &row] (int i, float v)

@@ -261,6 +261,9 @@ private:
     // space - same convention as PointCurve::resetToValue).
     bool activeCurveExists (const CurveableParamRow& row) const;
     RawDub::EditController::CurveTarget curveTarget (CurveableParamRow& row);
+    // Right-click on a curve: ready-made shapes (saw up / down, stairs up / down, CurveShapes.h). Depth = how much of the row's range the shape spans, centred on the row's value.
+    float curveFillDepth = 1.0f;
+    void showCurveShapeMenu (CurveableParamRow& row);
     // Distinct from activeCurveExists (which is strictly in-scope: only
     // true if the override, when active, already has its OWN materialized
     // curve). This is true if curve material exists ANYWHERE relevant to

@@ -142,6 +142,24 @@ public:
         return val[(size_t) (n - 1)].load();
     }
 
+    // Replaces every point (a ready-made shape). Requires 2..maxPoints points, the first at 0, the last at 1, positions strictly increasing; returns false and changes nothing otherwise.
+    bool assignPoints (const std::vector<std::pair<float, float>>& points)
+    {
+        const int n = (int) points.size();
+        if (n < 2 || n > maxPoints || points.front().first != 0.0f || points.back().first != 1.0f)
+            return false;
+        for (int i = 1; i < n; ++i)
+            if (! (points[(size_t) i].first > points[(size_t) i - 1].first))
+                return false;
+        for (int i = 0; i < n; ++i)
+        {
+            pos[(size_t) i].store (points[(size_t) i].first);
+            val[(size_t) i].store (juce::jlimit (0.0f, 1.0f, points[(size_t) i].second));
+        }
+        count.store (n);
+        return true;
+    }
+
     // collapses to the two anchors at this value, discarding every interior point
     void resetToValue (float value)
     {

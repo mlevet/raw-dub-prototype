@@ -359,6 +359,19 @@ public:
         return created;
     }
 
+    // Replace the active curve with a ready-made shape (CurveShapes.h); creates the curve first if the scope has none. One undo step. False if the shape does not fit.
+    bool fillCurve (const CurveTarget& t, const std::vector<std::pair<float, float>>& points, float seedNormalized)
+    {
+        if (points.size() < 2 || points.size() > (size_t) PointCurve::maxPoints)
+            return false;
+        Gesture g (*this, "Fill curve");
+        auto& c = createActiveCurve (t, seedNormalized);
+        touchTarget (t);
+        const bool ok = c.assignPoints (points);
+        publishPatternOf (*t.pattern);
+        return ok;
+    }
+
     void removeActiveCurve (const CurveTarget& t)
     {
         Gesture g (*this, "Remove curve");

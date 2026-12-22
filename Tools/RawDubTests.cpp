@@ -17,6 +17,7 @@
 #include "../Source/ParamInfo.h"
 #include "../Source/BassVoice.h"
 #include "../Source/ParamText.h"
+#include "../Source/CurveShapes.h"
 #include "../Source/DubDelay.h"
 #include "../Source/EditController.h"
 
@@ -2586,6 +2587,63 @@ static std::vector<float> renderBassGritJump (int mode)
     return out;
 }
 
+// DRAW ready-made shapes (CurveShapes.h): saw up / down, stairs up / down.
+static void testCurveShapes()
+{
+    std::cout << "\n== curve shapes (saw up / down, stairs)\n";
+    using namespace curveshapes;
+    auto valid = [] (const Points& p)
+    {
+        if (p.size() < 2 || p.size() > (size_t) PointCurve::maxPoints || p.front().first != 0.0f || p.back().first != 1.0f) return false;
+        for (size_t i = 0; i < p.size(); ++i)
+        {
+            if (p[i].second < 0.0f || p[i].second > 1.0f) return false;
+            if (i > 0 && ! (p[i].first - p[i - 1].first >= 0.00099f)) return false;
+        }
+        return true;
+    };
+    bool allValid = true;
+    for (int c : { 1, 2, 3, 4, 6, 8 })
+        for (auto sh : { Shape::sawUp, Shape::sawDown })
+            allValid = allValid && valid (make (sh, c, 0, 0.0f, 1.0f));
+    for (auto [c, st] : { std::pair { 1, 4 }, std::pair { 1, 6 }, std::pair { 1, 8 }, std::pair { 2, 3 }, std::pair { 2, 4 }, std::pair { 4, 2 } })
+        for (auto sh : { Shape::stairsUp, Shape::stairsDown })
+            allValid = allValid && valid (make (sh, c, st, 0.2f, 0.8f));
+    expect ("every shape in the menu fits a curve (<= 16 points, anchors at 0 and 1, values in 0..1, edges >= 0.001 apart)", allValid);
+    expect ("too many cycles / steps are refused (empty)", make (Shape::sawUp, 9, 0, 0, 1).empty() && make (Shape::stairsUp, 3, 4, 0, 1).empty() && make (Shape::stairsUp, 1, 1, 0, 1).empty() && make (Shape::sawUp, 0, 0, 0, 1).empty());
+
+    PointCurve c;
+    expect ("assignPoints refuses a bad list and changes nothing", ! c.assignPoints ({ { 0.1f, 0.0f }, { 1.0f, 1.0f } }) && c.getPointCount() == 2 && ! c.assignPoints ({ { 0.0f, 0.0f }, { 0.5f, 1.0f }, { 0.5f, 0.0f }, { 1.0f, 1.0f } }));
+    expect ("saw up x1 sample: ramp from lo to hi", c.assignPoints (make (Shape::sawUp, 1, 0, 0.2f, 0.8f)) && std::abs (c.sample (0.0f) - 0.2f) < 1e-6f && std::abs (c.sample (0.5f) - 0.5f) < 1e-6f && std::abs (c.sample (1.0f) - 0.8f) < 1e-6f);
+    c.assignPoints (make (Shape::sawUp, 2, 0, 0.0f, 1.0f));
+    expect ("saw up x2: rises, falls at the half, rises again", c.sample (0.25f) > 0.45f && c.sample (0.25f) < 0.55f && c.sample (0.4985f) > 0.95f && c.sample (0.5005f) < 0.05f && c.sample (0.75f) > 0.45f && c.sample (0.75f) < 0.55f);
+    c.assignPoints (make (Shape::sawDown, 2, 0, 0.0f, 1.0f));
+    expect ("saw down x2: starts at the top and falls", c.sample (0.0f) > 0.99f && c.sample (0.25f) > 0.45f && c.sample (0.25f) < 0.55f && c.sample (0.4985f) < 0.05f && c.sample (0.5005f) > 0.95f);
+    c.assignPoints (make (Shape::stairsUp, 1, 4, 0.0f, 1.0f));
+    expect ("stairs up 4: four flat plateaus 0, 1/3, 2/3, 1", std::abs (c.sample (0.125f) - 0.0f) < 1e-5f && std::abs (c.sample (0.375f) - 1.0f / 3.0f) < 1e-5f && std::abs (c.sample (0.625f) - 2.0f / 3.0f) < 1e-5f && std::abs (c.sample (0.875f) - 1.0f) < 1e-5f);
+    c.assignPoints (make (Shape::stairsDown, 2, 3, 0.0f, 1.0f));
+    expect ("stairs down 2 x 3: 1, 0.5, 0, then again", std::abs (c.sample (0.08f) - 1.0f) < 1e-5f && std::abs (c.sample (0.25f) - 0.5f) < 1e-5f && std::abs (c.sample (0.42f) - 0.0f) < 1e-5f && std::abs (c.sample (0.58f) - 1.0f) < 1e-5f);
+    const auto w = window (0.5f, 0.5f), w0 = window (0.0f, 0.25f), w1 = window (1.0f, 0.25f), wf = window (0.3f, 1.0f);
+    expect ("window: centred, kept inside 0..1, full = 0..1", std::abs (w.first - 0.25f) < 1e-6f && std::abs (w.second - 0.75f) < 1e-6f && w0.first == 0.0f && std::abs (w0.second - 0.25f) < 1e-6f
+            && std::abs (w1.first - 0.75f) < 1e-6f && w1.second == 1.0f && wf.first == 0.0f && wf.second == 1.0f);
+
+    // through the edit path: one undo step, creates the curve if the row has none, undo removes it again
+    {
+        AudioEngine e;
+        EditController ec (e);
+        EditController::CurveTarget t;
+        t.pattern = &e.bassPattern();
+        t.paramId = (int) BassParamID::Tone;
+        expect ("no Tone curve to begin with", e.bassPattern().findCurve (t.paramId) == nullptr);
+        expect ("fillCurve creates the curve and applies the shape", ec.fillCurve (t, make (Shape::sawUp, 4, 0, 0.0f, 1.0f), 0.5f) && e.bassPattern().findCurve (t.paramId) != nullptr
+                && e.bassPattern().findCurve (t.paramId)->getPointCount() == 8);
+        expect ("one undo step", ec.getNumUndoSteps() == 1);
+        expect ("undo removes it", ec.undo() && e.bassPattern().findCurve (t.paramId) == nullptr);
+        expect ("redo brings the shape back", ec.redo() && e.bassPattern().findCurve (t.paramId) != nullptr && e.bassPattern().findCurve (t.paramId)->getPointCount() == 8);
+        expect ("a shape with too many points is refused", ! ec.fillCurve (t, Points (17, { 0.5f, 0.5f }), 0.5f));
+    }
+}
+
 // Bass Tone (V3): post low-pass, default Open. Taper, display text, project loading, filter behaviour.
 static double goertzelDb (const std::vector<float>& y, int a, int b, double f, double fs)
 {
@@ -3825,6 +3883,7 @@ int main()
     testBassLanesRobust();
     testBassKnobSmoothing();
     testBassTone (temp.getFile());
+    testCurveShapes();
     testLanesLeaveOtherVoicesAlone();
     testDrumEngineChange (temp.getFile());
     testHitAtEngineSwitch();
