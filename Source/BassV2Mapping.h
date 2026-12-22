@@ -1,6 +1,7 @@
 #pragma once
 #include "BassV2Tables.h"
 #include <algorithm>
+#include <cmath>
 
 // Bass V2 slider -> internal value maps (D2). Everything here is a fixed, pure function of the NORMALISED 0..1 slider value that is stored in projects and curves.
 // Tuning a table later changes the sound of old stored values: treat these as frozen once a project format that stores them ships.
@@ -39,6 +40,13 @@ inline float focusV (float u)     { return 0.5f + 5.0f * focusDepth (u); }
 // The live Bass knobs (a hand on a slider) reach the voice through a one-pole smoother, 5 ms: it takes the staircase out of a drag. Lanes that follow a curve, a section override or
 // a programmed accent are never smoothed (their edges are the music).
 inline constexpr float kKnobSmoothMs = 5.0f;
+
+// Tone (Bass V3): the stored value u in [0,1] is continuous and normalised. Physical value: log taper 80 Hz .. 12.8 kHz over [0, kToneOpen]; u >= kToneOpen is Open
+// (the filter is out of the path, bit-exact with a voice without Tone). The UI shows Hz through the same pair of functions (Docs: RAWDUB_PARAMETER_CONTROL_CONVENTION.md).
+inline constexpr float kToneOpen = 0.98f, kToneLoHz = 80.0f, kToneHiHz = 12800.0f;
+inline double toneHz (double u) { return (double) kToneLoHz * std::pow ((double) kToneHiHz / (double) kToneLoHz, std::min (1.0, std::max (0.0, u) / (double) kToneOpen)); }
+inline double toneU (double hz)  { return (double) kToneOpen * std::log (std::max (1.0e-3, hz) / (double) kToneLoHz) / std::log ((double) kToneHiHz / (double) kToneLoHz); }
+inline bool toneIsOpen (float u) { return u >= kToneOpen; }
 
 // Metal index 0..3 and Instability 0..1 from their tapers.
 inline float metalIndex (float u)  { return taper (kMetalTaper, u); }

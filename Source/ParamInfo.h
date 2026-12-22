@@ -80,6 +80,7 @@ inline constexpr std::array<ParamInfo, (size_t) BassParamID::Count> kBassParams 
     row ("AccentMetalFold", 0.0f,   1.0f),
     row ("AccentFocus",     0.0f,   1.0f),
     row ("AccentDecay",     20.0f,  1000.0f),
+    detail::contRow ("Tone",        0.0f, 1.0f),        // Bass V3: post low-pass, 1.0 = Open
 }};
 
 inline constexpr std::array<ParamInfo, (size_t) KickParamID::Count> kKickParams {{

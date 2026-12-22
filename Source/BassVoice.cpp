@@ -76,6 +76,8 @@ void BassVoice::applyTrigger (int semitoneOffset, float levelGain, const BassVoi
     choking = false;
     t = 0.0;
     voice.reset();            // fresh lock state per note, as in the offline renders
+    toneFilter.reset();       // the filter state belongs to the signal of the note; its Open/closed position is re-read at the first tick
+    toneMix = -1.0;           // sentinel: snapped to the target at the first tick (a new note has no earlier filtered signal to crossfade from)
     smoothPrimed.fill (false);   // knob smoothing starts on the knob's value
     tickPos = bassv2::kTick;
     snapshot (semitoneOffset, levelGain, ov);
@@ -137,6 +139,21 @@ void BassVoice::runTick()
         if (d < 1.0e-4f) accentOn = false;
     }
     voice.tick (tg, tickBuf);
+    {
+        // Tone: low-pass after the lock and the 25 Hz compensation (the lock must see the unfiltered signal). Open: samples untouched (bit-exact); the filter keeps running
+        // so it is warm when Tone is closed, and a closing/opening move is a 5 ms crossfade.
+        const float u = contKnob (BassParamID::Tone);
+        toneFilter.set (bassv2::toneHz ((double) u), sampleRate);
+        const double target = bassv2::toneIsOpen (u) ? 0.0 : 1.0, step = 1.0 / (0.005 * sampleRate);
+        if (toneMix < 0.0) toneMix = target;
+        for (int i = 0; i < bassv2::kTick; ++i)
+        {
+            toneMix += std::clamp (target - toneMix, -step, step);
+            const double dry = (double) tickBuf[i], wet = toneFilter.tick (dry);
+            if (toneMix >= 1.0)    tickBuf[i] = (float) wet;
+            else if (toneMix > 0.0) tickBuf[i] = (float) (dry + toneMix * (wet - dry));
+        }
+    }
     tickPos = 0;
 }
 

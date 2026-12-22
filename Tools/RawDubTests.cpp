@@ -16,6 +16,7 @@
 #include "../Source/LeadSynth.h"
 #include "../Source/ParamInfo.h"
 #include "../Source/BassVoice.h"
+#include "../Source/ParamText.h"
 #include "../Source/DubDelay.h"
 #include "../Source/EditController.h"
 
@@ -2165,7 +2166,7 @@ static void testBassV2Skeleton()
 {
     std::cout << "\n== Bass V2 skeleton (P2)\n";
     expect ("kBassParams size == Count", (int) kBassParams.size() == (int) BassParamID::Count);
-    expect ("Bass V2 has 16 parameters and fits the instrument cap", (int) BassParamID::Count == 16 && (int) BassParamID::Count <= maxParamsPerInstrument);
+    expect ("Bass has 17 parameters (V2's 16 + Tone) and fits the instrument cap", (int) BassParamID::Count == 17 && (int) BassParamID::Count <= maxParamsPerInstrument);
     juce::StringArray names; int continuous = 0;
     for (int i = 0; i < (int) BassParamID::Count; ++i)
     {
@@ -2179,7 +2180,7 @@ static void testBassV2Skeleton()
         expect (w + " default inside range", d >= r.min && d <= r.max);
         if (r.rate == ParamRate::continuous) ++continuous;
     }
-    expect ("exactly the six timbre parameters are continuous", continuous == 6
+    expect ("exactly the six timbre parameters and Tone are continuous", continuous == 7 && kBassParams[(size_t) BassParamID::Tone].rate == ParamRate::continuous
             && kBassParams[(size_t) BassParamID::Weight].rate == ParamRate::continuous && kBassParams[(size_t) BassParamID::Grit].rate == ParamRate::continuous
             && kBassParams[(size_t) BassParamID::Focus].rate == ParamRate::continuous && kBassParams[(size_t) BassParamID::Fold].rate == ParamRate::continuous
             && kBassParams[(size_t) BassParamID::Metal].rate == ParamRate::continuous && kBassParams[(size_t) BassParamID::Instability].rate == ParamRate::continuous);
@@ -2413,7 +2414,7 @@ static std::vector<float> renderBassDraw (int block, bool withCurve, bool legato
 static void testBassDraw()
 {
     std::cout << "\n== Bass V2 continuous DRAW (P4)\n";
-    expect ("the six continuous Bass rows are lanes of a new engine", AudioEngine().getContinuousLaneCount() == 6);
+    expect ("the seven continuous Bass rows are lanes of a new engine", AudioEngine().getContinuousLaneCount() == 7);
     const auto drawn = renderBassDraw (512, true), flat = renderBassDraw (512, false);
     const double early = bandShare (drawn, 3000, 15000, 44100), late = bandShare (drawn, 66000, 78000, 44100);
     const double flatEarly = bandShare (flat, 3000, 15000, 44100), flatLate = bandShare (flat, 66000, 78000, 44100);
@@ -2585,6 +2586,109 @@ static std::vector<float> renderBassGritJump (int mode)
     return out;
 }
 
+// Bass Tone (V3): post low-pass, default Open. Taper, display text, project loading, filter behaviour.
+static double goertzelDb (const std::vector<float>& y, int a, int b, double f, double fs)
+{
+    const double w = 2.0 * juce::MathConstants<double>::pi * f / fs, c = 2.0 * std::cos (w);
+    double s1 = 0, s2 = 0;
+    for (int i = a; i < b; ++i) { const double s0 = (double) y[(size_t) i] + c * s1 - s2; s2 = s1; s1 = s0; }
+    return 10.0 * std::log10 ((s1 * s1 + s2 * s2 - c * s1 * s2) / ((double) (b - a) * (b - a)) + 1e-30);
+}
+
+static void testBassTone (const juce::File& file)
+{
+    std::cout << "\n== Bass Tone (V3)\n";
+    using namespace bassv2;
+    expect ("Tone is a continuous row, default 1.0 (Open)", BassVoice::defaultOf (BassParamID::Tone) == 1.0f && kBassParams[(size_t) BassParamID::Tone].rate == ParamRate::continuous
+            && kBassParams[(size_t) BassParamID::Tone].min == 0.0f && kBassParams[(size_t) BassParamID::Tone].max == 1.0f);
+    expect ("taper: 80 Hz at 0, 12.8 kHz at the Open threshold", std::abs (toneHz (0.0) - 80.0) < 1e-9 && std::abs (toneHz ((double) kToneOpen) - 12800.0) < 1e-6);
+    bool inverse = true, fine = true;
+    for (double u = 0.0; u < 0.98; u += 0.01) inverse = inverse && std::abs (toneU (toneHz (u)) - u) < 1e-12;
+    expect ("toneU inverts toneHz", inverse);
+    double worst = 0.0;
+    for (double u = toneU (100.0); u < toneU (250.0); u += 0.0001) worst = std::max (worst, toneHz (u + 0.0005) - toneHz (u));
+    fine = worst < 0.66;
+    expect ("100-250 Hz: a 0.0005 move of the stored value is at most 0.66 Hz", fine);
+
+    using namespace paramtext;
+    expect ("text: Open", toneText (1.0) == "Open" && toneText ((double) kToneOpen) == "Open");
+    expect ("text: 130.0 Hz", toneText (toneU (130.0)) == "130.0 Hz");
+    expect ("text: 1.60 kHz", toneText (toneU (1600.0)) == "1.60 kHz");
+    expect ("text: 12.0 kHz", toneText (toneU (12000.0)) == "12.0 kHz");
+    expect ("text: never 1000.0 Hz", toneText (toneU (999.97)) == "1.00 kHz");
+    auto hzOf = [] (const char* t) { return toneHz (toneFromText (t, 0.5)); };
+    expect ("entry: 130 / 130 Hz / 130.4", std::abs (hzOf ("130") - 130.0) < 1e-6 && std::abs (hzOf ("130 Hz") - 130.0) < 1e-6 && std::abs (hzOf (" 130.4hz ") - 130.4) < 1e-6);
+    expect ("entry: 1.6k / 1.6 kHz / 1.6 K", std::abs (hzOf ("1.6k") - 1600.0) < 1e-6 && std::abs (hzOf ("1.6 kHz") - 1600.0) < 1e-6 && std::abs (hzOf ("1.6 K") - 1600.0) < 1e-6);
+    expect ("entry: open, OPEN, and anything at or above 12.8 kHz is Open", toneFromText ("open", 0.5) == 1.0 && toneFromText ("OPEN", 0.5) == 1.0 && toneFromText ("20k", 0.5) == 1.0);
+    expect ("entry: unreadable text returns the fallback, below 80 Hz clamps to 0", toneFromText ("abc", 0.37) == 0.37 && toneFromText ("", 0.37) == 0.37 && toneFromText ("50", 0.37) == 0.0);
+    expect ("text: typed 130 reads back 130.0 Hz", toneText (toneFromText ("130", 0.5)) == "130.0 Hz");
+
+    // a project from before Tone has no key: Tone is Open whatever it was left at; a project that has the key keeps it
+    {
+        AudioEngine a;
+        a.bass.getParam (BassParamID::Tone)->store (0.4f);
+        ProjectIO::save (a, file);
+        const auto withKey = file.loadFileAsString();
+        AudioEngine b;
+        b.bass.getParam (BassParamID::Tone)->store (0.9f);
+        expect ("a project with Tone loads its value", ProjectIO::load (b, file) && std::abs (b.bass.getParam (BassParamID::Tone)->load() - 0.4f) < 1e-6f);
+        a.bass.getParam (BassParamID::Tone)->store (1.0f);
+        ProjectIO::save (a, file);
+        auto old = file.loadFileAsString();
+        auto stripped = old.replace (",\r\n        \"Tone\": 1.0", "");   // the writer uses CRLF
+        if (stripped == old) stripped = old.replace (",\n        \"Tone\": 1.0", "");
+        expect ("the test strips the Tone key", stripped != old && ! stripped.contains ("\"Tone\""));
+        file.replaceWithText (stripped);
+        b.bass.getParam (BassParamID::Tone)->store (0.2f);
+        expect ("a project without Tone sets Open", ProjectIO::load (b, file) && b.bass.getParam (BassParamID::Tone)->load() == 1.0f);
+        juce::ignoreUnused (withKey);
+    }
+
+    const double fs = 44100.0;
+    const int total = 44100 * 2;
+    auto render = [&] (float tone, float toneLater = -1.0f)
+    {
+        BassVoice v; v.prepare (fs);
+        v.getParam (BassParamID::Length)->store (3000.0f);
+        v.getParam (BassParamID::Grit)->store (0.8f);
+        v.getParam (BassParamID::Fold)->store (0.3f);
+        v.getParam (BassParamID::Tone)->store (tone);
+        std::vector<float> out ((size_t) total, 0.0f);
+        v.trigger (0, 1.0f, {}, false);
+        for (int i = 0; i < total; i += 512)
+        {
+            if (toneLater >= 0.0f && i >= 44100) v.getParam (BassParamID::Tone)->store (toneLater);
+            v.renderAdd (out.data() + i, std::min (512, total - i), 1.0);
+        }
+        return out;
+    };
+    const auto open1 = render (1.0f), open098 = render (0.98f), open099 = render (0.99f);
+    expect ("Open: Tone 1.0, 0.99 and 0.98 are bit-identical", open1 == open098 && open1 == open099);
+    const auto c130 = render ((float) toneU (130.0));
+    bool finite = true; for (float x : c130) finite = finite && std::isfinite (x);
+    expect ("Tone 130 Hz: finite output", finite);
+    const double f0 = 43.65;
+    auto level = [&] (const std::vector<float>& y, double f) { return goertzelDb (y, 44100 / 2, 44100 * 3 / 2, f, fs); };
+    expect ("Tone 130 Hz: the fundamental moves by less than 0.7 dB", std::abs (level (c130, f0) - level (open1, f0)) < 0.7);
+    expect ("Tone 130 Hz: the 8th harmonic (349 Hz) drops by at least 25 dB", level (open1, 8 * f0) - level (c130, 8 * f0) > 25.0);
+    expect ("Tone 130 Hz: the 20th harmonic (873 Hz) drops by at least 50 dB", level (open1, 20 * f0) - level (c130, 20 * f0) > 50.0);
+    const auto c3k = render ((float) toneU (3200.0));
+    expect ("Tone 3.2 kHz keeps the 20th harmonic within 1 dB", std::abs (level (open1, 20 * f0) - level (c3k, 20 * f0)) < 1.0);
+    // closing during a held note (knob 1.0 -> 130 Hz at 1 s): no click beyond the signal's own steepness
+    const auto closing = render (1.0f, (float) toneU (130.0));
+    auto maxJump = [] (const std::vector<float>& y, int a, int b) { double m = 0; for (int i = a + 1; i < b; ++i) m = std::max (m, (double) std::abs (y[(size_t) i] - y[(size_t) i - 1])); return m; };
+    expect ("closing Tone during a held note: no jump larger than the open signal's own", maxJump (closing, 44100 - 64, 44100 + 4096) <= 1.05 * maxJump (open1, 44100 - 64, 44100 + 4096));
+    const auto opening = render ((float) toneU (130.0), 1.0f);
+    expect ("opening Tone during a held note: no jump larger than the open signal's own", maxJump (opening, 44100 - 64, 44100 + 4096) <= 1.05 * maxJump (open1, 44100 - 64, 44100 + 4096));
+    // a lane (DRAW curve) drives it like the other continuous rows
+    {
+        AudioEngine e;
+        bool hasLane = false;
+        for (int i = 0; i < e.getContinuousLaneCount(); ++i) { juce::ignoreUnused (i); hasLane = true; }
+        expect ("Tone has a lane in a new engine", hasLane && e.getContinuousLaneCount() == 7);
+    }
+}
+
 static void testBassKnobSmoothing()
 {
     std::cout << "bass knob smoothing and DRAW edges\n";
@@ -2692,7 +2796,7 @@ static void testControlGrid()
 
     {
         AudioEngine e;
-        expect ("a new engine has the six Bass lanes", e.getContinuousLaneCount() == 6);
+        expect ("a new engine has the seven Bass lanes", e.getContinuousLaneCount() == 7);
         e.clearContinuousParams();
         expect ("a lane for an id that is not a parameter is refused", ! e.addContinuousParam (VoiceId::Kick, 999));
         for (int i = 0; i < maxContinuousLanes; ++i)
@@ -3720,6 +3824,7 @@ int main()
     testBassArticulation();
     testBassLanesRobust();
     testBassKnobSmoothing();
+    testBassTone (temp.getFile());
     testLanesLeaveOtherVoicesAlone();
     testDrumEngineChange (temp.getFile());
     testHitAtEngineSwitch();

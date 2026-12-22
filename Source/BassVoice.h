@@ -1,6 +1,8 @@
 #pragma once
 #include <JuceHeader.h>
 #include "BassV2Dsp.h"
+#include "BassV2Mapping.h"
+#include "TptLowpass4.h"
 #include "ParamID.h"
 #include "ParamInfo.h"
 #include "MixStrip.h"
@@ -53,6 +55,7 @@ public:
             case BassParamID::Speed:       return 100.0f;
             case BassParamID::Length:      return 2000.0f;
             case BassParamID::AccentDecay: return 150.0f;
+            case BassParamID::Tone:        return 1.0f;     // Open
             default:                       return 0.0f;
         }
     }
@@ -98,6 +101,8 @@ private:
     const BassLaneView* lanesNow = nullptr;
     int laneIndex = 0;
     bassv2::Voice<true> voice;
+    TptLowpass4 toneFilter;      // Tone: after the Sub Lock, before the envelope and gains
+    double toneMix = 0.0;        // 0 = Open (untouched), 1 = filtered; 5 ms crossfade between the two
     std::array<std::atomic<float>, (size_t) BassParamID::Count> knobs;
     std::array<float, (size_t) BassParamID::Count> noteOv;
     float tickBuf[bassv2::kTick] {};

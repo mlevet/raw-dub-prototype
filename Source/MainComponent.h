@@ -504,7 +504,7 @@ private:
     // Amount(8), Filter Decay(9), Drive Transient Amount(10) - matches
     // BassParamID's declaration order exactly. Each row can independently
     // grow a curve editor - see CurveableParamRow.
-    std::array<CurveableParamRow, 17> bassCurveRows; // BassParamID order (0..15), Delay Send (16)
+    std::array<CurveableParamRow, 18> bassCurveRows; // BassParamID order (0..16), Delay Send (17)
     // Volume - continuously-read per-block mixing control, not a
     // trigger-time snapshot, so it doesn't fit this mechanism (see
     // ParamID.h) - headed to a future mixer page instead. Delay Send

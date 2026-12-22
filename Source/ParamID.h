@@ -99,6 +99,7 @@ enum class BassParamID
     AccentMetalFold, // D1: amount of the G3-style push on Accent steps
     AccentFocus,     // D1: amount of the G4-style push
     AccentDecay,     // D1: decay time of both, ms
+    Tone,            // continuous; post low-pass (Bass V3). 0..1 normalised, log taper to Hz in BassV2Mapping.h; >= kToneOpen = Open (filter out of the path)
     Count,
 };
 

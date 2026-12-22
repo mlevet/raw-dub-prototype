@@ -411,7 +411,11 @@ void voiceFromVar (AudioEngine& engine, VoiceId v, const juce::var& obj, const j
     auto table = engineTable ((int) v, engine.getDrumEngine (v));
     for (int id = 0; id < table.count; ++id)
         if (auto* p = engineParam (engine, v, id))
-            p->store ((float) (double) params.getProperty (table.rows[id].name, (double) p->load()));
+        {
+            // a key the file does not have keeps the live value (older formats) - except Bass Tone: a project from before Tone must sound as it did (Open), whatever Tone was left at
+            const bool toneDefault = v == VoiceId::Bass && id == (int) BassParamID::Tone && ! params.hasProperty (table.rows[id].name);
+            p->store (toneDefault ? BassVoice::defaultOf (BassParamID::Tone) : (float) (double) params.getProperty (table.rows[id].name, (double) p->load()));
+        }
 
     if (isDrumVoice (v))
     {
