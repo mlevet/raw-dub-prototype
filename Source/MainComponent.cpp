@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include <limits>
 #include "ParamText.h"
 #include "CurveShapes.h"
 
@@ -137,6 +138,7 @@ MainComponent::MainComponent()
                 }
                 {
                     edit.clearHistory();
+                    bassEngineMemory = {};   // the remembered engine rows belong to the project they were set in
                     currentProjectFile = file;
                     kickViewPage = 0;
                     bassViewPage = 0;
@@ -173,6 +175,7 @@ MainComponent::MainComponent()
 
                 engine.resetToDefaults();
                 edit.clearHistory();
+                bassEngineMemory = {};
                 currentProjectFile = juce::File();
                 kickViewPage = 0;
                 bassViewPage = 0;
@@ -329,6 +332,7 @@ MainComponent::MainComponent()
         btn.onToggle = [this, s]
         {
             edit.toggleStep (RawDub::VoiceId::Kick, kickViewPage * RawDub::numSteps + s);
+            auditionStep (RawDub::VoiceId::Kick, kickViewPage * RawDub::numSteps + s, true);   // a step switched on sounds (a step switched off is not on: silent)
             refreshStepColours();
         };
         btn.onLevelDrag = [this, s] (RawDub::StepLevel lvl)
@@ -525,7 +529,21 @@ MainComponent::MainComponent()
             // looking, not always the root - matches the existing
             // precedent that toggling on already resets level to Normal
             if (engine.bassPattern().isOn (stepIndex))
+            {
                 edit.setStepPitch (RawDub::VoiceId::Bass, stepIndex, bassPitchViewportMin + pitchViewportSize / 2);
+                auditionStep (RawDub::VoiceId::Bass, stepIndex, true);     // hear the note you just placed
+            }
+            refreshStepColours();
+        };
+        btn.onPlaceAt = [this, s] (int offset)
+        {
+            int stepIndex = bassViewPage * RawDub::numSteps + s;
+            edit.toggleStep (RawDub::VoiceId::Bass, stepIndex);
+            if (engine.bassPattern().isOn (stepIndex))
+            {
+                edit.setStepPitch (RawDub::VoiceId::Bass, stepIndex, offset);
+                auditionStep (RawDub::VoiceId::Bass, stepIndex, true);
+            }
             refreshStepColours();
         };
         btn.onPitchDrag = [this, s] (int offset, int edgeDirection)
@@ -545,6 +563,7 @@ MainComponent::MainComponent()
             bassPitchEdgeScrollDirection = 0;
 
             edit.setStepPitch (RawDub::VoiceId::Bass, stepIndex, offset);
+            auditionStep (RawDub::VoiceId::Bass, stepIndex);   // only sounds when the pitch changed since the last audition
             refreshBassGuideLines(); // reflect the live-updated pitch as you drag
 
             // fallback for a fast/coalesced move that jumps straight past
@@ -561,6 +580,7 @@ MainComponent::MainComponent()
         btn.onPitchDragEnd = [this]
         {
             bassDraggingStepIndex = -1;
+            lastAuditionedOffset[(size_t) RawDub::VoiceId::Bass] = std::numeric_limits<int>::min();   // the next drag sounds its first note again
             refreshBassGuideLines(); // hides again unless still hovering an active step
         };
         btn.onHoverChanged = [this, s] (bool entering)
@@ -729,7 +749,12 @@ MainComponent::MainComponent()
             engineSlider.textFromValueFunction = [] (double v) { return RawDub::paramtext::engineName (RawDub::bassv2::engineIndexOfSlider (v)); };
             engineSlider.updateText();
             auto previous = engineSlider.onValueChange;
-            engineSlider.onValueChange = [this, previous] { if (previous) previous(); refreshBassEngine(); };
+            engineSlider.onValueChange = [this, previous]
+            {
+                if (previous) previous();
+                changeBassEngineRows();      // the engine's own timbre rows come back (before the labels are refreshed)
+                refreshBassEngine();
+            };
             // rows whose meaning and text depend on the engine: the six continuous rows and Speed
             for (auto id : { BassParamID::Weight, BassParamID::Grit, BassParamID::Focus, BassParamID::Fold, BassParamID::Metal, BassParamID::Instability, BassParamID::Speed, BassParamID::AccentMetalFold, BassParamID::AccentFocus })
             {
@@ -766,6 +791,7 @@ MainComponent::MainComponent()
             pageContent.addAndMakeVisible (*button);
             button->onClick = [this, &preset]
             {
+                rememberBassEngineRows();   // the engine you are leaving keeps its rows, whichever way you leave it
                 edit.applyPreset (engine.bass, preset);
                 for (auto& row : bassCurveRows)
                     refreshOverrideControls (row);
@@ -839,6 +865,19 @@ MainComponent::MainComponent()
                 // currently looking pitch-wise, not always the root
                 edit.setSkankChordMinor (stepIndex, engine.skank.minorChord.load());
                 edit.setStepPitch (RawDub::VoiceId::Skank, stepIndex, skankPitchViewportMin + pitchViewportSize / 2);
+                auditionStep (RawDub::VoiceId::Skank, stepIndex, true);
+            }
+            refreshStepColours();
+        };
+        btn.onPlaceAt = [this, s] (int offset)
+        {
+            int stepIndex = skankViewPage * RawDub::numSteps + s;
+            edit.toggleStep (RawDub::VoiceId::Skank, stepIndex);
+            if (engine.skankPattern().isOn (stepIndex))
+            {
+                edit.setSkankChordMinor (stepIndex, engine.skank.minorChord.load());   // seeded with the global chord quality, as onToggle does
+                edit.setStepPitch (RawDub::VoiceId::Skank, stepIndex, offset);
+                auditionStep (RawDub::VoiceId::Skank, stepIndex, true);
             }
             refreshStepColours();
         };
@@ -856,6 +895,7 @@ MainComponent::MainComponent()
             skankPitchEdgeScrollDirection = 0;
 
             edit.setStepPitch (RawDub::VoiceId::Skank, stepIndex, offset);
+            auditionStep (RawDub::VoiceId::Skank, stepIndex);
             refreshSkankGuideLines();
 
             if (offset < skankPitchViewportMin)
@@ -869,6 +909,7 @@ MainComponent::MainComponent()
         btn.onPitchDragEnd = [this]
         {
             skankDraggingStepIndex = -1;
+            lastAuditionedOffset[(size_t) RawDub::VoiceId::Skank] = std::numeric_limits<int>::min();
             refreshSkankGuideLines();
         };
         btn.onHoverChanged = [this, s] (bool entering)
@@ -1102,6 +1143,7 @@ MainComponent::MainComponent()
         btn.onToggle = [this, s]
         {
             edit.toggleStep (RawDub::VoiceId::Snare, snareViewPage * RawDub::numSteps + s);
+            auditionStep (RawDub::VoiceId::Snare, snareViewPage * RawDub::numSteps + s, true);   // a step switched on sounds (a step switched off is not on: silent)
             refreshStepColours();
         };
         btn.onLevelDrag = [this, s] (RawDub::StepLevel lvl)
@@ -1267,6 +1309,7 @@ MainComponent::MainComponent()
         btn.onToggle = [this, s]
         {
             edit.toggleStep (RawDub::VoiceId::Perc, percViewPage * RawDub::numSteps + s);
+            auditionStep (RawDub::VoiceId::Perc, percViewPage * RawDub::numSteps + s, true);   // a step switched on sounds (a step switched off is not on: silent)
             refreshStepColours();
         };
         btn.onLevelDrag = [this, s] (RawDub::StepLevel lvl)
@@ -1425,11 +1468,24 @@ MainComponent::MainComponent()
         btn.onToggle = [this, s]
         {
             edit.toggleStep (RawDub::VoiceId::Lead, leadViewPage * RawDub::numSteps + s);
+            auditionStep (RawDub::VoiceId::Lead, leadViewPage * RawDub::numSteps + s, true);   // a step switched on sounds (a step switched off is not on: silent)
+            refreshStepColours();
+        };
+        btn.onPlaceAt = [this, s] (int offset)
+        {
+            const int stepIndex = leadViewPage * RawDub::numSteps + s;
+            edit.toggleStep (RawDub::VoiceId::Lead, stepIndex);
+            if (engine.leadPattern().isOn (stepIndex))
+            {
+                edit.setStepPitch (RawDub::VoiceId::Lead, stepIndex, juce::jlimit (-12, 12, offset));
+                auditionStep (RawDub::VoiceId::Lead, stepIndex, true);
+            }
             refreshStepColours();
         };
         btn.onPitchDrag = [this, s] (int offset, int)
         {
             edit.setStepPitch (RawDub::VoiceId::Lead, leadViewPage * RawDub::numSteps + s, juce::jlimit (-12, 12, offset));
+            auditionStep (RawDub::VoiceId::Lead, leadViewPage * RawDub::numSteps + s);
             refreshStepColours();
         };
         btn.onLevelDrag = [this, s] (RawDub::StepLevel lvl)
@@ -1593,6 +1649,7 @@ MainComponent::MainComponent()
         btn.onToggle = [this, s]
         {
             edit.toggleStep (RawDub::VoiceId::HiHat, hihatViewPage * RawDub::numSteps + s);
+            auditionStep (RawDub::VoiceId::HiHat, hihatViewPage * RawDub::numSteps + s, true);   // a step switched on sounds (a step switched off is not on: silent)
             refreshStepColours();
         };
         btn.onLevelDrag = [this, s] (RawDub::StepLevel lvl)
@@ -3444,11 +3501,65 @@ void MainComponent::refreshLayerPanel (LayerPanel& panel)
     panel.clearButton.setEnabled (layers.samplePath.isNotEmpty());
 }
 
+// The rows that engines read differently (the six timbre rows, Metal Ratio, Speed and the two accent amounts) are remembered per engine, so switching engine by hand brings back what
+// that engine had instead of reinterpreting the previous engine's values (Instability 0.86 is a gentle sweep on D and an extreme on A). An engine not visited yet starts from its first
+// preset (A: its defaults). The memory is the app's, not the project's: a loaded project holds the live values only.
+const std::array<RawDub::BassParamID, 10>& MainComponent::bassEngineRowIds()
+{
+    using B = RawDub::BassParamID;
+    static const std::array<B, 10> ids { B::Weight, B::Grit, B::Focus, B::Fold, B::Metal, B::MetalRatio, B::Instability, B::Speed, B::AccentMetalFold, B::AccentFocus };
+    return ids;
+}
+
+void MainComponent::rememberBassEngineRows()
+{
+    auto& slot = bassEngineMemory[(size_t) bassShownEngine];
+    const auto& ids = bassEngineRowIds();
+    for (size_t i = 0; i < ids.size(); ++i)
+        slot.values[i] = engine.bass.getParam (ids[i])->load();
+    slot.valid = true;
+}
+
+void MainComponent::changeBassEngineRows()
+{
+    const int to = RawDub::bassv2::engineIndex (engine.bass.getParam (RawDub::BassParamID::Engine)->load());
+    if (to == bassShownEngine)
+        return;
+    rememberBassEngineRows();
+    const auto& ids = bassEngineRowIds();
+    RawDub::InstrumentPreset incoming { "Engine rows", {} };
+    const auto& slot = bassEngineMemory[(size_t) to];
+    if (slot.valid)
+        for (size_t i = 0; i < ids.size(); ++i)
+            incoming.values.push_back ({ (int) ids[i], slot.values[i] });
+    else
+    {
+        static const char* const first[] = { nullptr, "D Sub", "F Truth", "C Illbient" };
+        const RawDub::InstrumentPreset* source = nullptr;
+        for (const auto& p : RawDub::bassPresets())
+            if (first[to] != nullptr && juce::String (p.name) == first[to])
+                source = &p;
+        for (auto id : ids)
+        {
+            float v = RawDub::BassVoice::defaultOf (id);
+            if (source != nullptr)
+                for (const auto& pv : source->values)
+                    if (pv.paramId == (int) id)
+                        v = pv.value;
+            incoming.values.push_back ({ (int) id, v });
+        }
+    }
+    edit.applyPreset (engine.bass, incoming);
+    for (auto& row : bassCurveRows)
+        refreshOverrideControls (row);
+}
+
 void MainComponent::refreshBassEngine()
 {
     using RawDub::BassParamID;
     // the live Engine value decides how the rows that every engine shares are named and displayed
     const int eng = RawDub::bassv2::engineIndex (engine.bass.getParam (BassParamID::Engine)->load());
+    bassShownEngine = eng;
     for (auto id : { BassParamID::Weight, BassParamID::Grit, BassParamID::Focus, BassParamID::Fold, BassParamID::Metal, BassParamID::Instability, BassParamID::Speed, BassParamID::AccentMetalFold, BassParamID::AccentFocus })
     {
         auto& r = bassCurveRows[(size_t) id];
@@ -4160,6 +4271,22 @@ void MainComponent::refreshSkankPitchViewport (bool autoCenter)
 // shared by both instruments' timerCallback ticks - advances the
 // dragged step's pitch by one semitone and scrolls the viewport to
 // match, for as long as the edge zone is held (see StepButton::edgeZonePx)
+// Sounds a step's note (pitch, level and, for the Skank, chord quality as stored) through the engine's live-event queue. Called while a note is placed or dragged: a drag only sounds again
+// when the semitone changed, so holding still or moving within the same note is silent. `force` sounds it even at the offset of the previous audition (a note just placed).
+void MainComponent::auditionStep (RawDub::VoiceId v, int stepIndex, bool force)
+{
+    const auto& steps = edit.currentSteps (v);
+    if (! steps.isOn (stepIndex))
+        return;
+    const int offset = steps.getSemitoneOffset (stepIndex);
+    auto& last = lastAuditionedOffset[(size_t) v];
+    if (! force && offset == last)
+        return;
+    last = offset;
+    const int minor = v == RawDub::VoiceId::Skank ? (engine.skankPatternSlot().getChordIsMinor (stepIndex) ? 1 : 0) : -1;
+    engine.requestAudition (v, offset, steps.getLevel (stepIndex), minor);
+}
+
 void MainComponent::tickPitchEdgeScroll (RawDub::VoiceId voice, int& viewportMin, int direction, int stepIndex)
 {
     // runs while the pitch drag's gesture is still open (mouse held), so
@@ -4167,6 +4294,7 @@ void MainComponent::tickPitchEdgeScroll (RawDub::VoiceId voice, int& viewportMin
     int newOffset = juce::jlimit (-RawDub::StepPattern::maxSemitoneOffset, RawDub::StepPattern::maxSemitoneOffset,
                                    edit.currentSteps (voice).getSemitoneOffset (stepIndex) + direction);
     edit.setStepPitch (voice, stepIndex, newOffset);
+    auditionStep (voice, stepIndex);
     viewportMin = juce::jlimit (-RawDub::StepPattern::maxSemitoneOffset, RawDub::StepPattern::maxSemitoneOffset - pitchViewportSize,
                                  viewportMin + direction);
 }

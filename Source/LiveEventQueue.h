@@ -10,7 +10,7 @@ namespace RawDub
 // D11 class 1: discrete performance gestures (manual triggers, mute) that
 // must reach the audio thread without locks or allocation and must never
 // be lost silently.
-enum class LiveEventType : std::uint8_t { Trigger, Mute };
+enum class LiveEventType : std::uint8_t { Trigger, Mute, Audition };
 
 struct LiveEvent
 {
@@ -20,7 +20,9 @@ struct LiveEvent
     int sampleOffset = 0;
     VoiceId voice = VoiceId::Kick;
     LiveEventType type = LiveEventType::Trigger;
-    float value = 0.0f;   // Mute: 0 = unmute, otherwise mute
+    float value = 0.0f;   // Mute: 0 = unmute, otherwise mute; Audition: the semitone offset of the note to sound
+    std::int8_t level = 1; // Audition: the step level (StepLevel: 0 ghost, 1 normal, 2 accent)
+    std::int8_t extra = -1; // Audition of a Skank chord: 0 major, 1 minor, -1 the global quality
 };
 
 // Fixed-capacity single-producer / single-consumer ring: one producer

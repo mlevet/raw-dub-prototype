@@ -31,7 +31,10 @@ class StepButton : public juce::Component
 public:
     std::function<void()> onGestureBegin;           // mouse down: start of one edit gesture (one undo step)
     std::function<void()> onGestureEnd;             // end of mouseUp, after any toggle/drag callbacks
-    std::function<void()> onToggle;                // click without drag: flip on/off
+    std::function<void()> onToggle;                // click without drag: flip on/off (a step that is on; an empty step is placed, see onPlaceAt)
+    // press on an EMPTY pitch-capable step: the owner switches it on at this semitone offset, taken from where the cursor is (the bar rises to the cursor).
+    // The gesture then goes on as an ordinary drag, so pressing, moving up or down and releasing places a note and tunes it in one movement.
+    std::function<void (int offset)> onPlaceAt;
     // vertical drag while on (pitch-capable steps only). offset is the
     // usual absolute semitone value. edgeZoneDirection is 0 normally;
     // +1/-1 while the cursor is held within a small zone near the
@@ -104,6 +107,7 @@ private:
     int dragStartLevelIndex = 1;
     bool dragging = false;
     bool draggingVertical = false;
+    bool justPlaced = false; // this press created the note (onPlaceAt): the release must not toggle it back off
     bool inEdgeZone = false; // tracks the transition so the drag baseline can resync on exit
 
     static constexpr int dragThresholdPx = 4;

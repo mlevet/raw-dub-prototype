@@ -635,6 +635,63 @@ bool allZero (const std::vector<float>& v) { for (float x : v) if (x != 0.0f) re
 float peak (const std::vector<float>& v) { float p = 0; for (float x : v) p = std::max (p, std::abs (x)); return p; }
 }
 
+// Audition: placing a Bass note sounds it, with the transport stopped, at the requested pitch and level; a ghost is quieter than an accent.
+void testBassAudition()
+{
+    std::cout << "\n== Bass audition (live event)\n";
+    auto render = [] (int semitones, StepLevel level)
+    {
+        AudioEngine e;
+        e.prepare (44100.0, 512);
+        e.requestBassAudition (semitones, level);
+        std::vector<float> out;
+        juce::AudioBuffer<float> buf (2, 512);
+        for (int b = 0; b < 40; ++b) { e.renderNextBlock (buf, 512); out.insert (out.end(), buf.getReadPointer (0), buf.getReadPointer (0) + 512); }
+        return out;
+    };
+    const auto root = render (0, StepLevel::Normal), fifth = render (7, StepLevel::Normal), ghost = render (0, StepLevel::Ghost), accent = render (0, StepLevel::Accent);
+    expect ("an audition sounds with the transport stopped", peak (root) > 0.01f);
+    expect ("a different semitone offset sounds different", root != fifth);
+    expect ("the same request renders the same bits", root == render (0, StepLevel::Normal));
+    expect ("a ghost audition is quieter than a normal one", peak (ghost) < peak (root));
+    expect ("an accented audition differs from a normal one", accent != root);
+    // the audition is short even when the preset's Length is long: a 3 s hold is cut to about 0.2 s + 0.1 s of release
+    {
+        AudioEngine e;
+        e.prepare (44100.0, 512);
+        e.bass.getParam (BassParamID::Length)->store (3000.0f);
+        e.requestBassAudition (0, StepLevel::Normal);
+        juce::AudioBuffer<float> buf (2, 512);
+        std::vector<float> out;
+        for (int b = 0; b < 172; ++b) { e.renderNextBlock (buf, 512); out.insert (out.end(), buf.getReadPointer (0), buf.getReadPointer (0) + 512); }   // 2 s
+        const std::vector<float> tail (out.begin() + 44100, out.end());   // from 1 s on
+        expect ("an audition of a 3 s Length note is over after 1 s", peak (tail) < 1.0e-4f && peak (out) > 0.01f);
+    }
+    // every instrument sounds when a step is placed, with the transport stopped
+    {
+        auto renderVoice = [] (VoiceId v, int semitones, StepLevel level, int minor, double seconds)
+        {
+            AudioEngine e;
+            e.prepare (44100.0, 512);
+            e.requestAudition (v, semitones, level, minor);
+            std::vector<float> out;
+            juce::AudioBuffer<float> buf (2, 512);
+            for (int b = 0; b < (int) (seconds * 44100.0 / 512.0); ++b) { e.renderNextBlock (buf, 512); out.insert (out.end(), buf.getReadPointer (0), buf.getReadPointer (0) + 512); }
+            return out;
+        };
+        for (auto v : { VoiceId::Kick, VoiceId::Snare, VoiceId::HiHat, VoiceId::Perc, VoiceId::Skank, VoiceId::Lead })
+            expect ("an audition sounds on voice " + juce::String ((int) v), peak (renderVoice (v, 0, StepLevel::Normal, -1, 0.5)) > 0.001f);
+        expect ("Skank audition: a minor chord differs from a major one", renderVoice (VoiceId::Skank, 0, StepLevel::Normal, 1, 0.5) != renderVoice (VoiceId::Skank, 0, StepLevel::Normal, 0, 0.5));
+        expect ("Skank audition: another semitone offset sounds different", renderVoice (VoiceId::Skank, 0, StepLevel::Normal, 0, 0.5) != renderVoice (VoiceId::Skank, 5, StepLevel::Normal, 0, 0.5));
+        expect ("Lead audition: another semitone offset sounds different", renderVoice (VoiceId::Lead, 0, StepLevel::Normal, -1, 0.5) != renderVoice (VoiceId::Lead, 7, StepLevel::Normal, -1, 0.5));
+    }
+    AudioEngine silent;
+    silent.prepare (44100.0, 512);
+    juce::AudioBuffer<float> buf (2, 512);
+    silent.renderNextBlock (buf, 512);
+    expect ("no request, no sound", peak (std::vector<float> (buf.getReadPointer (0), buf.getReadPointer (0) + 512)) == 0.0f);
+}
+
 void testMixStrips()
 {
     std::cout << "\n== MixStrip / stereo bus / FX returns\n";
@@ -4107,6 +4164,7 @@ int main()
     testVoiceBanks();
     testSectionsRoundTrip (temp.getFile());
     testMixStrips();
+    testBassAudition();
     testLiveEvents();
     testVoiceScopeSends (temp.getFile());
     testEditController (temp.getFile());

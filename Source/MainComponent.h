@@ -1,4 +1,5 @@
 #pragma once
+#include <limits>
 #include <JuceHeader.h>
 #include "AudioEngine.h"
 #include "EditController.h"
@@ -96,6 +97,15 @@ private:
     int bassPitchEdgeScrollStepIndex = -1;
     int skankPitchEdgeScrollDirection = 0;
     int skankPitchEdgeScrollStepIndex = -1;
+    void auditionStep (RawDub::VoiceId v, int stepIndex, bool force = false);
+    // per-engine memory of the rows engines read differently (see MainComponent.cpp, changeBassEngineRows)
+    struct EngineRowMemory { std::array<float, 10> values {}; bool valid = false; };
+    std::array<EngineRowMemory, 4> bassEngineMemory;
+    int bassShownEngine = 0;                       // the engine the rows are currently labelled and valued for
+    static const std::array<RawDub::BassParamID, 10>& bassEngineRowIds();
+    void rememberBassEngineRows();
+    void changeBassEngineRows();
+    std::array<int, RawDub::numVoices> lastAuditionedOffset = [] { std::array<int, RawDub::numVoices> a; a.fill (std::numeric_limits<int>::min()); return a; }();   // per voice: the offset the audition last sounded (dedupes a drag)
     void tickPitchEdgeScroll (RawDub::VoiceId voice, int& viewportMin, int direction, int stepIndex);
 
     // Wheel/trackpad deltas are usually well under 1.0 per event - an

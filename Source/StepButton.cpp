@@ -149,6 +149,21 @@ void StepButton::mouseDown (const juce::MouseEvent& e)
     hDrag = e.mods.isShiftDown() ? HDrag::roll : e.mods.isAltDown() ? HDrag::decay : HDrag::level;
     dragging = false;
     draggingVertical = false;
+    justPlaced = false;
+
+    // an empty pitch-capable step is placed where the cursor is: the offset at which the bar's top is under the cursor, one semitone above the bottom of the window at the lowest
+    // (a bar of height 0 would be invisible) and at most the top of the window
+    if (! on && hasPitch && onPlaceAt && getHeight() > 0)
+    {
+        const double fromBottom = 1.0 - juce::jlimit (0.0, 1.0, (double) e.position.y / (double) getHeight());
+        const int offset = juce::jlimit (viewportMin + 1, viewportMax, viewportMin + (int) std::lround (fromBottom * (viewportMax - viewportMin)));
+        on = true;
+        semitoneOffset = offset;
+        dragStartOffset = offset;
+        justPlaced = true;
+        repaint();
+        onPlaceAt (offset);
+    }
 }
 
 void StepButton::mouseDrag (const juce::MouseEvent& e)
@@ -278,8 +293,9 @@ void StepButton::mouseDrag (const juce::MouseEvent& e)
 
 void StepButton::mouseUp (const juce::MouseEvent&)
 {
-    if (! dragging && onToggle)
+    if (! dragging && ! justPlaced && onToggle)
         onToggle();
+    justPlaced = false;
 
     if (draggingVertical)
     {

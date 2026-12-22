@@ -945,6 +945,44 @@ void AudioEngine::applyLiveEvent (const LiveEvent& e)
     }
 
     const auto& manualGp = globalPatterns[(size_t) currentGlobalPatternSlot.load()];
+    if (e.type == LiveEventType::Audition)
+    {
+        // an audition is a short sample of the note, not the whole of it: holds and releases are capped (the instrument's own values when they are shorter)
+        const auto level = (StepLevel) juce::jlimit (0, 2, (int) e.level);
+        const float gain = stepLevelGain (level);
+        const int semitones = (int) e.value;
+        switch (e.voice)
+        {
+            case VoiceId::Bass:
+            {
+                auto ov = resolveBassVoicingOverrides (playingSteps<VoiceId::Bass>(), manualGp, 0.0f);
+                for (auto [id, cap] : { std::pair { BassParamID::Length, kAuditionLengthMs }, std::pair { BassParamID::Release, kAuditionReleaseMs } })
+                    ov[id] = std::min (cap, ov[id] > unsetParam * 0.5f ? ov[id] : bass.getParam (id)->load());
+                bass.trigger (semitones, gain, ov, level == StepLevel::Accent);
+                break;
+            }
+            case VoiceId::Skank:
+            {
+                auto ov = resolveSkankVoicingOverrides (playingSteps<VoiceId::Skank>(), manualGp, 0.0f);
+                ov.decayMs = std::min (kAuditionSkankDecayMs, ov.decayMs >= 0.0f ? ov.decayMs : skank.decayMs.load());
+                const float sawMix = resolve (playingSteps<VoiceId::Skank>(), SkankParamID::SawMix, 0.0f,
+                                              AudioEngine::findOverride (manualGp.overrides[(size_t) VoiceId::Skank], (int) SkankParamID::SawMix));
+                skank.triggerChord (semitones, gain, sawMix, ov, (int) e.extra);
+                break;
+            }
+            case VoiceId::Lead:
+            {
+                auto ov = resolveLeadVoicingOverrides (playingSteps<VoiceId::Lead>(), manualGp, 0.0f);
+                ov.lengthMs = std::min (kAuditionLeadLengthMs, ov.lengthMs >= 0.0f ? ov.lengthMs : lead.lengthMs.load());
+                lead.trigger (semitones, gain, ov);
+                break;
+            }
+            default:   // the drum slots: the hit as the sequencer would play it
+                triggerDrum (e.voice, gain, semitones, 0.0f, manualGp);
+                break;
+        }
+        return;
+    }
     switch (e.voice)
     {
         case VoiceId::Bass:

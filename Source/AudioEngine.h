@@ -51,6 +51,13 @@ public:
     // event's sample offset. A refused event (queue full) is counted, never
     // dropped silently: see getLiveEventOverflowCount().
     bool requestTrigger (VoiceId v, int sampleOffset = 0) { return liveEvents.push ({ sampleOffset, v, LiveEventType::Trigger, 0.0f }); }
+    // Audition: sounds one note of any voice at a semitone offset, with the step level, while a step is being placed (the same voice, preset and engine as the sequenced note;
+    // it takes the voice over like any retrigger). Wait-free like the other live events.
+    bool requestAudition (VoiceId v, int semitoneOffset, StepLevel level, int chordMinor = -1)
+    {
+        return liveEvents.push ({ 0, v, LiveEventType::Audition, (float) semitoneOffset, (std::int8_t) level, (std::int8_t) chordMinor });
+    }
+    bool requestBassAudition (int semitoneOffset, StepLevel level) { return requestAudition (VoiceId::Bass, semitoneOffset, level); }
     bool setMuted (VoiceId v, bool muted, int sampleOffset = 0) { return liveEvents.push ({ sampleOffset, v, LiveEventType::Mute, muted ? 1.0f : 0.0f }); }
     std::uint32_t getLiveEventOverflowCount() const { return liveEvents.getOverflowCount(); }
 
@@ -919,6 +926,8 @@ private:
     // loop and the "stopped but letting a manual hit ring out" branch).
     void renderInstrumentsAndDelay (float* outL, float* outR, int numSamples);
     void applyLiveEvent (const LiveEvent& e);
+    static constexpr float kAuditionLengthMs = 200.0f, kAuditionReleaseMs = 100.0f;   // the longest a Bass audition rings (hold, release)
+    static constexpr float kAuditionSkankDecayMs = 400.0f, kAuditionLeadLengthMs = 300.0f;   // and the Skank chord / Lead note
 
     std::atomic<int> currentGlobalPatternSlot { 0 }; // always valid, defaults to Pattern 1
 
