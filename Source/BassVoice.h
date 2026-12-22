@@ -128,6 +128,7 @@ private:
     // Accent pushes at amount 1, in the voice's internal units: the deepest settings of the experiments (E7): Metal index +0.50 (G5; G3 is amount 0.9 = +0.45),
     // Fold depth +0.12/0.9 (G3 at amount 0.9 = +0.12), Focus depth +0.25 (G4). Grit +0.25 (every E7 accent): driven by the same two amounts, full as soon as either
     // reaches 1/16 (so a Grit-only accent, the E7 G1, is a small amount, and Metal/Fold/Focus join as the amounts rise). All share the one AccentDecay.
+    static constexpr float kAccentOpenOct = 2.0f, kAccentPulse = 0.6f;   // engine D: cutoff octaves and Pulse-row push at full accent amount
     static constexpr float kAccentMetal = 0.50f, kAccentFold = 0.12f / 0.9f, kAccentFocus = 0.25f, kAccentGrit = 0.25f, kAccentGritRamp = 16.0f;
     float accentG = 0;
     void startAccent();

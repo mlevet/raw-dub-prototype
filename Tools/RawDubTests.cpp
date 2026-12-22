@@ -2867,6 +2867,24 @@ static void testBassTone (const juce::File& file)
             bool firstSame = true; for (int i = 0; i < h - 512; ++i) firstSame = firstSame && mixed[(size_t) i] == allA[(size_t) i];
             expect ("per-note engine: the first note (A) is untouched, the second (D via the note override) differs", firstSame && mixed != allA);
         }
+        // accents on D: Accent Open lifts the cutoff at the start of an accented note and fades with Accent Decay; an unaccented note and the accent-off settings are untouched
+        {
+            auto accented = [&] (bool accent, float openAmount, float pulseAmount)
+            {
+                BassVoice v; v.prepare (fs);
+                v.getParam (BassParamID::Engine)->store (d); v.getParam (BassParamID::Length)->store (1500.0f);
+                v.getParam (BassParamID::AccentMetalFold)->store (openAmount); v.getParam (BassParamID::AccentFocus)->store (pulseAmount); v.getParam (BassParamID::AccentDecay)->store (150.0f);
+                std::vector<float> out ((size_t) (2.0 * fs), 0.0f);
+                v.trigger (0, 1.0f, {}, accent);
+                for (int i = 0; i < (int) out.size(); i += 512) v.renderAdd (out.data() + i, std::min (512, (int) out.size() - i), 1.0);
+                return out;
+            };
+            const auto plain = accented (false, 1.0f, 0.0f), open = accented (true, 1.0f, 0.0f), none = accented (true, 0.0f, 0.0f), pulsed = accented (true, 0.0f, 1.0f);
+            expect ("D accent amounts at zero: an accented note is the plain note", none == plain);
+            expect ("D Accent Open: brighter in the first 100 ms (more energy above 1 kHz)", bandShare (open, 441, 4410, 44100) > bandShare (plain, 441, 4410, 44100) + 3.0);
+            expect ("D Accent Open: back to the plain note once Accent Decay has run out (1.2 s later)", std::abs (bandShare (open, 52920, 70000, 44100) - bandShare (plain, 52920, 70000, 44100)) < 0.5);
+            expect ("D Accent Pulse changes the accented note and only it", pulsed != plain && accented (false, 0.0f, 1.0f) == plain);
+        }
         // presets by name exist and select D
         bool dPresets = false;
         for (const auto& pr : bassPresets())

@@ -15,7 +15,10 @@ A saw and a pulse mixed, two cascaded TPT state-variable low-passes (24 dB/oct, 
 | Metal | Width | pulse width 5 % .. 50 % |
 | Instability | Width sweep | 0 .. 0.3 extra width at the note start |
 | Speed (ms) | Sweep time | 20 .. 500 ms |
-Metal Ratio is hidden on D; accents do not act on D yet. The value box shows Hz / oct / % and accepts them typed.
+Metal Ratio is hidden on D.
+
+## Accents on D (2026-12-22)
+The two accent amount rows are renamed and act on D: **Accent Open** (A: Accent Metal+Fold) lifts the cutoff by up to 2 octaves at the start of an accented note, **Accent Pulse** (A: Accent Focus) pushes the Pulse row up by up to 0.6 (saw toward pulse); both fade with **Accent Decay** (same envelope and carry-over as A). Constants `kAccentOpenOct`, `kAccentPulse` in `BassVoice.h`, to be tuned by ear. Amounts at 0 leave an accented note identical to a plain one (tested). The value box shows Hz / oct / % and accepts them typed.
 
 ## Frame additions (any engine, defaults keep A bit-exact)
 `Decay` (dB/s, 0 = flat hold) and `Release` (20..400 ms, default 100): the lab's `dec_db_s` and `rel_ms`, which the D anchor needs (24 dB/s, 118 ms). A legato retrigger restarts the hold, so it also restarts the decay (the lab continues it); the D anchor has no legato.
@@ -29,4 +32,4 @@ Extremes (every row at 1) reach a peak near 4.7 (resonance 0.8), as the lab: D i
 `D Sub` (the Truth anchor), `D Round` (Babylon reduced refit), `D Reso` (Prowling reduced refit), all through `BassV2Mapping.h`.
 
 ## Open
-Accents on D; Tone on D works (same post low-pass); engines F and C reserved (indices 2 and 3).
+Tone on D works (same post low-pass); engines F and C reserved (indices 2 and 3).

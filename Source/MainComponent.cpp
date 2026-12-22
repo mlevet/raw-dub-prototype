@@ -731,7 +731,7 @@ MainComponent::MainComponent()
             auto previous = engineSlider.onValueChange;
             engineSlider.onValueChange = [this, previous] { if (previous) previous(); refreshBassEngine(); };
             // rows whose meaning and text depend on the engine: the six continuous rows and Speed
-            for (auto id : { BassParamID::Weight, BassParamID::Grit, BassParamID::Focus, BassParamID::Fold, BassParamID::Metal, BassParamID::Instability, BassParamID::Speed })
+            for (auto id : { BassParamID::Weight, BassParamID::Grit, BassParamID::Focus, BassParamID::Fold, BassParamID::Metal, BassParamID::Instability, BassParamID::Speed, BassParamID::AccentMetalFold, BassParamID::AccentFocus })
             {
                 auto& r = bassCurveRows[(size_t) id];
                 bassAName[(size_t) id] = r.baseName;
@@ -3451,7 +3451,7 @@ void MainComponent::refreshBassEngine()
     using RawDub::BassParamID;
     // the live Engine value decides how the rows that every engine shares are named and displayed
     const bool isD = RawDub::bassv2::engineIndex (engine.bass.getParam (BassParamID::Engine)->load()) == RawDub::bassv2::kEngineD;
-    for (auto id : { BassParamID::Weight, BassParamID::Grit, BassParamID::Focus, BassParamID::Fold, BassParamID::Metal, BassParamID::Instability, BassParamID::Speed })
+    for (auto id : { BassParamID::Weight, BassParamID::Grit, BassParamID::Focus, BassParamID::Fold, BassParamID::Metal, BassParamID::Instability, BassParamID::Speed, BassParamID::AccentMetalFold, BassParamID::AccentFocus })
     {
         auto& r = bassCurveRows[(size_t) id];
         r.baseName = isD ? RawDub::paramtext::dRowName ((int) id) : bassAName[(size_t) id];

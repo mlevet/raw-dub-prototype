@@ -133,9 +133,11 @@ void BassVoice::runTick()
     tg.I = bassv2::metalIndex (contKnob (BassParamID::Metal));
     tg.sigma = bassv2::instability (contKnob (BassParamID::Instability));
     tg.R = (float) ratio;
+    float accentNow = 0.0f;   // the accent envelope this tick (0 when none): engine D reads it too
     if (accentOn)
     {
         const float d = (float) std::exp (-accentAge / accentTau);
+        accentNow = d;
         tg.I += kAccentMetal * accentMF * d;
         tg.w += kAccentFold * accentMF * d;
         tg.f += kAccentFocus * accentF * d;
@@ -151,9 +153,10 @@ void BassVoice::runTick()
             bassv2::SawPulseControls c;
             c.f0 = f0;
             c.tn = noteAge - dt;
-            c.cut = bassv2::dCutoffHz (contKnob (BassParamID::Weight));
+            // accents on D: "Accent Open" lifts the cutoff by up to kAccentOpenOct octaves, "Accent Pulse" pushes the saw toward the pulse; both decay with Accent Decay
+            c.cut = bassv2::dCutoffHz (contKnob (BassParamID::Weight)) * std::pow (2.0, (double) (kAccentOpenOct * accentMF * accentNow));
             c.famt = bassv2::dSweepOct (contKnob (BassParamID::Grit));
-            c.sawMix = bassv2::dSawMix (contKnob (BassParamID::Focus));
+            c.sawMix = bassv2::dSawMix (contKnob (BassParamID::Focus) + kAccentPulse * accentF * accentNow);
             c.res = bassv2::dResonance (contKnob (BassParamID::Fold));
             c.pw = bassv2::dWidth (contKnob (BassParamID::Metal));
             c.pwAmt = bassv2::dWidthSweep (contKnob (BassParamID::Instability));

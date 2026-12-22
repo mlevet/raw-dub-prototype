@@ -58,6 +58,8 @@ inline juce::String dRowName (int bassParamId)
         case BassParamID::Metal:       return "Width";
         case BassParamID::Instability: return "Width sweep";
         case BassParamID::Speed:       return "Sweep time";
+        case BassParamID::AccentMetalFold: return "Accent Open";
+        case BassParamID::AccentFocus: return "Accent Pulse";
         default:                       return {};
     }
 }
