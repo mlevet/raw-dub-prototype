@@ -2929,6 +2929,26 @@ static void testBassTone (const juce::File& file)
             return out;
         };
         expect ("F Accent Open brightens the accented note's onset", bandShare (accented (true), 2000, 6000, 44100) > bandShare (accented (false), 2000, 6000, 44100) + 2.0);
+        // a note after another starts as cleanly as the first one: no residue of the previous note's end at the onset
+        {
+            auto twoNotes = [&] (double second)
+            {
+                BassVoice v; v.prepare (fs);
+                v.getParam (BassParamID::Engine)->store (2.0f); v.getParam (BassParamID::Weight)->store (0.29f); v.getParam (BassParamID::Grit)->store (0.9f); v.getParam (BassParamID::Fold)->store (0.14f);
+                v.getParam (BassParamID::Length)->store (400.0f); v.getParam (BassParamID::Release)->store (100.0f);
+                std::vector<float> out ((size_t) (3.0 * fs), 0.0f);
+                int ni = 0; const double starts[] = { 0.5, second };   // both are multiples of 32 samples: 0.5 s = 22050 -> triggers at 22080 and 79392
+                for (int i = 0; i < (int) out.size(); i += 32)
+                {
+                    if (ni < 2 && i >= (int) (starts[ni] * fs)) { v.trigger (0, 1.0f, {}, false); ++ni; }
+                    v.renderAdd (out.data() + i, 32, 1.0);
+                }
+                return out;
+            };
+            const auto y = twoNotes (1.8);
+            auto firstMs = [&] (double t0) { double m = 0; const int from = ((int) (t0 * fs) + 31) / 32 * 32; for (int i = from; i < from + 44; ++i) m = std::max (m, (double) std::abs (y[(size_t) i])); return m; };   // first millisecond
+            expect ("F: the second note starts as quietly as the first (no stale residue at the onset)", firstMs (1.8) < 2.0 * firstMs (0.5) + 1.0e-4);
+        }
         bool fPresets = false;
         for (const auto& pr : bassPresets())
             if (juce::String (pr.name) == "F Truth")

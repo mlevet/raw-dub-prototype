@@ -27,7 +27,9 @@ public:
 
     void prepare (double sampleRate, double protectHz = 16000.0) { fs = sampleRate; tail.prepare (sampleRate, protectHz); reset(); }
     void reset() { tail.reset(); phase = 0; primed = false; }
-    void restartNote() { phase = 0; }          // a new note restarts the phase; the decimation chain keeps its state (as engine D)
+    // a new note starts from a clean state: the envelope is applied after the decimation chain, so its delay lines still hold the end of the previous note
+    // (full-scale, in the wrong phase) and would play it as a click at the start of the next one. (Engine D keeps that state on purpose: it is part of its anchor's onset.)
+    void restartNote() { tail.reset(); phase = 0; primed = false; }
     double latencySamples() const { return tail.latencySamples(); }
 
     // one control tick: 32 output samples; controls move linearly from the previous tick's values
