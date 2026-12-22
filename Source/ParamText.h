@@ -44,7 +44,7 @@ namespace RawDub::paramtext
 {
 inline juce::String engineName (int index)
 {
-    static const char* const names[] = { "A  plucked", "D  saw / pulse", "F  additive", "C  (not built)" };
+    static const char* const names[] = { "A  plucked", "D  saw / pulse", "F  additive", "C  triangle / square" };
     return names[juce::jlimit (0, 3, index)];
 }
 // the row's name on that engine; empty = keep engine A's name
@@ -63,6 +63,19 @@ inline juce::String engineRowName (int engine, int bassParamId)
             case BassParamID::Speed:       return "Sweep time";
             case BassParamID::AccentMetalFold: return "Accent Open";
             case BassParamID::AccentFocus: return "Accent Pulse";
+            default: break;
+        }
+    if (engine == bassv2::kEngineC)
+        switch (id)
+        {
+            case BassParamID::Weight:      return "Cutoff";
+            case BassParamID::Grit:        return "Sweep";
+            case BassParamID::Focus:       return "Square";
+            case BassParamID::Fold:        return "Resonance";
+            case BassParamID::Metal:       return "Key track";
+            case BassParamID::Speed:       return "Sweep time";
+            case BassParamID::AccentMetalFold: return "Accent Open";
+            case BassParamID::AccentFocus: return "Accent Square";
             default: break;
         }
     if (engine == bassv2::kEngineF)
@@ -96,6 +109,16 @@ inline juce::String engineRowText (int engine, int bassParamId, double u)
             case BassParamID::Instability: return juce::String (bassv2::dWidthSweep (u), 2);
             default: break;
         }
+    if (engine == bassv2::kEngineC)
+        switch (id)
+        {
+            case BassParamID::Weight:      return hzText (bassv2::dCutoffHz (u));
+            case BassParamID::Grit:        return juce::String (bassv2::dSweepOct (u), 2) + " oct";
+            case BassParamID::Focus:       return juce::String (juce::roundToInt (100.0 * u)) + " %";
+            case BassParamID::Fold:        return juce::String (bassv2::dResonance (u), 2);
+            case BassParamID::Metal:       return juce::String (bassv2::cKeyTrack (u), 2);
+            default: break;
+        }
     if (engine == bassv2::kEngineF)
         switch (id)
         {
@@ -126,6 +149,16 @@ inline double engineRowFromText (int engine, int bassParamId, const juce::String
             case BassParamID::Fold:        return u01 (x / 0.8);
             case BassParamID::Metal:       return u01 ((x / 100.0 - 0.05) / 0.45);
             case BassParamID::Instability: return u01 (x / 0.3);
+            default: break;
+        }
+    if (engine == bassv2::kEngineC)
+        switch (id)
+        {
+            case BassParamID::Weight:      return u01 (bassv2::dCutoffU (t.contains ("k") ? x * 1000.0 : x));
+            case BassParamID::Grit:        return u01 (x / 3.0);
+            case BassParamID::Focus:       return u01 (x / 100.0);
+            case BassParamID::Fold:        return u01 (x / 0.8);
+            case BassParamID::Metal:       return bassv2::cKeyTrackU (x);
             default: break;
         }
     if (engine == bassv2::kEngineF)

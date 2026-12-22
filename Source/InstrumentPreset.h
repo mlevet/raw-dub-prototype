@@ -113,6 +113,13 @@ inline const std::vector<InstrumentPreset>& bassPresets()
                                       v (B::Decay, 0.0f), v (B::Release, 200.0f) }), -1, 0 },   // Prowling Lion, reduced refit
         { "F TNT", with (base(), { v (B::Engine, 2.0f), v (B::Weight, 0.3945f), v (B::Grit, 0.5429f), v (B::Focus, 0.1009f), v (B::Fold, 0.5608f), v (B::Metal, 0.2250f), v (B::Instability, 0.3000f),
                                       v (B::Decay, 0.0f), v (B::Release, 103.0f) }), -1, 0 },   // TNT, reduced refit (the dark one)
+        // Engine C (triangle / square). Rows read as Cutoff, Sweep, Square, Resonance, Key track (+ Speed = sweep time): the lab settings of the two illbient anchors and the Babylon fit
+        { "C Illbient", with (base(), { v (B::Engine, 3.0f), v (B::Weight, 0.1541f), v (B::Grit, 0.4880f), v (B::Focus, 1.0000f), v (B::Fold, 1.0000f), v (B::Metal, 0.6833f),
+                                      v (B::Speed, 89.0f), v (B::Decay, 0.0f), v (B::Release, 60.0f) }), -1, 0 },   // mechanical digital roots, the illbient anchor
+        { "C Primitive", with (base(), { v (B::Engine, 3.0f), v (B::Weight, 0.1660f), v (B::Grit, 0.6963f), v (B::Focus, 0.7030f), v (B::Fold, 1.0000f), v (B::Metal, 0.8458f),
+                                      v (B::Speed, 109.0f), v (B::Decay, 10.0f), v (B::Release, 200.0f) }), -1, 0 },   // primitive heavyweight, the second illbient anchor
+        { "C Babylon", with (base(), { v (B::Engine, 3.0f), v (B::Weight, 0.1943f), v (B::Grit, 0.2957f), v (B::Focus, 1.0000f), v (B::Fold, 0.0000f), v (B::Metal, 0.3583f),
+                                      v (B::Speed, 500.0f), v (B::Decay, 12.8f), v (B::Release, 95.0f) }), -1, 0 },   // Babylon fit (square, no resonance)
     };
     return presets;
 }

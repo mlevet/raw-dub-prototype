@@ -3457,7 +3457,8 @@ void MainComponent::refreshBassEngine()
         refreshCurveRow (r);
         r.slider.updateText();
     }
-    bassCurveRows[(size_t) BassParamID::MetalRatio].hidden = eng != RawDub::bassv2::kEngineA;   // A's metal ratio does nothing on D or F
+    bassCurveRows[(size_t) BassParamID::MetalRatio].hidden = eng != RawDub::bassv2::kEngineA;   // A's metal ratio does nothing on D, F or C
+    bassCurveRows[(size_t) BassParamID::Instability].hidden = eng == RawDub::bassv2::kEngineC;   // there is no pulse width to sweep on C
     bool legato = engine.bass.legato.load();
     bassLegatoButton.setColour (juce::TextButton::buttonColourId, legato ? juce::Colours::black : juce::Colours::white);
     bassLegatoButton.setColour (juce::TextButton::textColourOffId, legato ? juce::Colours::white : juce::Colours::black);

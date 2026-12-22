@@ -49,8 +49,8 @@ inline double toneU (double hz)  { return (double) kToneOpen * std::log (std::ma
 inline bool toneIsOpen (float u) { return u >= kToneOpen; }
 
 // Engines (Bass V3): the stored Engine value is rounded to an index; an index past the engines that exist plays engine 0 (A).
-inline constexpr int kEngineA = 0, kEngineD = 1, kEngineF = 2;   // C = 3 is reserved for the engine still to build
-inline constexpr int kEngineCount = 3;
+inline constexpr int kEngineA = 0, kEngineD = 1, kEngineF = 2, kEngineC = 3;
+inline constexpr int kEngineCount = 4;
 inline int engineIndex (float v) { const int i = (int) std::lround (v); return i >= 0 && i < kEngineCount ? i : 0; }
 inline int engineIndexOfSlider (double v) { return (int) std::lround (std::min (3.0, std::max (0.0, v))); }   // the raw slot, for display (names exist for the engines not built yet)
 
@@ -65,6 +65,11 @@ inline double dResonance (double u)  { return 0.8 * std::min (1.0, std::max (0.0
 inline double dWidth (double u)      { return 0.05 + 0.45 * std::min (1.0, std::max (0.0, u)); }
 inline double dWidthSweep (double u) { return 0.3 * std::min (1.0, std::max (0.0, u)); }
 inline double dCutoffU (double hz)   { return std::log (std::max (1.0, hz) / 50.0) / std::log (60.0); }   // inverse of dCutoffHz (presets, tests)
+
+// Engine C (triangle / square through the same two-cell filter as D, lab arch 3): Weight -> Cutoff, Grit -> Sweep, Focus -> Square (triangle amount = 1 - u, the lab's mixC = u),
+// Fold -> Resonance, Metal -> Key track (0..1.2, free on C because there is no pulse width), Instability does nothing (hidden), Speed -> sweep time.
+inline double cKeyTrack (double u) { return 1.2 * std::min (1.0, std::max (0.0, u)); }
+inline double cKeyTrackU (double k) { return std::min (1.0, std::max (0.0, k / 1.2)); }
 
 // Engine F (additive, lab arch 6): eight harmonics with a tilt, an even/odd balance, a slower decay of the upper ones, a rolloff that can follow pitch.
 //   Weight -> Tilt (0..40 dB per octave of harmonic number)   Grit -> Even (-30..+6 dB on harmonics 2, 4, 6, 8)   Focus -> Hi decay (0..40 dB/s, the more the higher the harmonic)

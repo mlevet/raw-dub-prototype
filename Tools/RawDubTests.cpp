@@ -2786,12 +2786,12 @@ static void testBassTone (const juce::File& file)
         expect ("Engine row: default 0, trigger rate, 0..3", BassVoice::defaultOf (BassParamID::Engine) == 0.0f && kBassParams[(size_t) BassParamID::Engine].rate == ParamRate::trigger
                 && kBassParams[(size_t) BassParamID::Engine].min == 0.0f && kBassParams[(size_t) BassParamID::Engine].max == 3.0f);
         expect ("Engine, Decay and Release are appended after Tone (older projects keep their numbering)", (int) BassParamID::Engine == (int) BassParamID::Tone + 1 && (int) BassParamID::Release == (int) BassParamID::Count - 1);
-        expect ("engineIndex: rounds, and anything past the engines that exist is A", engineIndex (0.0f) == 0 && engineIndex (0.4f) == 0 && engineIndex (-1.0f) == 0 && engineIndex (1.0f) == kEngineD && engineIndex (2.0f) == kEngineF && engineIndex (3.0f) == 0 && engineIndex (99.0f) == 0);   // C (3) is not built yet
+        expect ("engineIndex: rounds, and anything past the engines that exist is A", engineIndex (0.0f) == 0 && engineIndex (0.4f) == 0 && engineIndex (-1.0f) == 0 && engineIndex (1.0f) == kEngineD && engineIndex (2.0f) == kEngineF && engineIndex (3.0f) == kEngineC && engineIndex (4.0f) == 0 && engineIndex (99.0f) == 0);
         expect ("Engine 0 and an engine that does not exist render the same bits", render (1.0f) == [&]
         {
             BassVoice v; v.prepare (fs);
             v.getParam (BassParamID::Length)->store (3000.0f); v.getParam (BassParamID::Grit)->store (0.8f); v.getParam (BassParamID::Fold)->store (0.3f);
-            v.getParam (BassParamID::Engine)->store (3.0f);   // C: not built, plays A
+            v.getParam (BassParamID::Engine)->store (4.0f);   // beyond the last engine: plays A
             std::vector<float> out ((size_t) total, 0.0f);
             v.trigger (0, 1.0f, {}, false);
             for (int i = 0; i < total; i += 512) v.renderAdd (out.data() + i, std::min (512, total - i), 1.0);
@@ -2897,7 +2897,7 @@ static void testBassTone (const juce::File& file)
     {
         using namespace RawDub::bassv2;
         const double fs = 44100.0;
-        expect ("engine index 2 is F, 3 (C, not built) still plays A", engineIndex (2.0f) == kEngineF && engineIndex (3.0f) == kEngineA);
+        expect ("engine index 2 is F, 3 is C", engineIndex (2.0f) == kEngineF && engineIndex (3.0f) == kEngineC);
         expect ("F mappings invert (rolloff Hz, even dB)", std::abs (fRolloffU (fRolloffHz (0.37)) - 0.37) < 1e-12 && std::abs (fEvenU (fEvenDb (0.62)) - 0.62) < 1e-12);
         auto render = [&] (float tilt, float even, float hiDecay, float rolloff, float delay, float track)
         {
@@ -2954,6 +2954,31 @@ static void testBassTone (const juce::File& file)
             if (juce::String (pr.name) == "F Truth")
                 for (const auto& pv : pr.values) fPresets = fPresets || (pv.paramId == (int) BassParamID::Engine && pv.value == 2.0f);
         expect ("the F presets exist and select engine F", fPresets);
+    }
+    // engine C (triangle / square)
+    {
+        using namespace RawDub::bassv2;
+        const double fs = 44100.0;
+        auto renderC = [&] (float focus, float key, float cutoff)
+        {
+            BassVoice v; v.prepare (fs);
+            v.getParam (BassParamID::Engine)->store (3.0f); v.getParam (BassParamID::Weight)->store (cutoff); v.getParam (BassParamID::Focus)->store (focus);
+            v.getParam (BassParamID::Metal)->store (key); v.getParam (BassParamID::Fold)->store (0.5f); v.getParam (BassParamID::Length)->store (1000.0f);
+            std::vector<float> out ((size_t) (1.2 * fs), 0.0f);
+            v.trigger (0, 1.0f, {}, false);
+            for (int i = 0; i < (int) out.size(); i += 256) v.renderAdd (out.data() + i, std::min (256, (int) out.size() - i), 1.0);
+            return out;
+        };
+        auto peak = [] (const std::vector<float>& y) { float m = 0; for (float x : y) m = std::max (m, std::abs (x)); return m; };
+        const auto tri = renderC (0.0f, 0.5f, 0.45f), sq = renderC (1.0f, 0.5f, 0.45f);
+        expect ("C is deterministic, audible and bounded", tri == renderC (0.0f, 0.5f, 0.45f) && peak (tri) > 0.05f && peak (tri) < 8.0f);
+        expect ("C: the square is brighter than the triangle (Focus = Square)", bandShare (sq, 4000, 30000, 44100) > bandShare (tri, 4000, 30000, 44100) + 6.0);
+        expect ("C key track mapping inverts", std::abs (cKeyTrackU (cKeyTrack (0.37)) - 0.37) < 1e-12 && std::abs (cKeyTrack (1.0) - 1.2) < 1e-12);
+        bool cPresets = false;
+        for (const auto& pr : bassPresets())
+            if (juce::String (pr.name) == "C Illbient")
+                for (const auto& pv : pr.values) cPresets = cPresets || (pv.paramId == (int) BassParamID::Engine && pv.value == 3.0f);
+        expect ("the C presets exist and select engine C", cPresets);
     }
     // a lane (DRAW curve) drives it like the other continuous rows
     {

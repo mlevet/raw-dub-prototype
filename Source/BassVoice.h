@@ -68,6 +68,7 @@ public:
     static constexpr double voiceGain = 0.209 * 1.9952623149688795 / 0.85;
     double latencySamples() const { return voice.latencySamples(); }   // engines A and D share the same decimation chain
     // level of engine D relative to A at the same slider travel (measured, Tools/analysis; see docs/architecture/BASS_V3_ENGINE_D.md)
+    static constexpr float kEngineCGain = 0.8f;   // measured on an 8-note phrase: C Illbient peak -3.9 dB / RMS -11 dB (A: -4.7 / -9.9); resonance 0.8 is loud, see BASS_V3_ENGINE_C.md
     static constexpr float kEngineFGain = 1.0f;   // level of engine F relative to A, measured: see docs/architecture/BASS_V3_ENGINE_F.md
     static constexpr float kEngineDGain = 3.5f;   // D peaks about 2 dB under A on the same notes (D crest 8.4 dB, A 4.2); equal RMS would push D to -2 dBFS
 
@@ -111,6 +112,7 @@ private:
     int laneIndex = 0;
     bassv2::Voice<true> voice;                 // engine A
     bassv2::SawPulseVoice dVoice;              // engine D
+    bassv2::SawPulseVoice cVoice;              // engine C: the same filter and tail as D with a triangle/square oscillator
     bassv2::AdditiveVoice fVoice;              // engine F
     TptLowpass4 toneFilter;      // Tone: after the Sub Lock, before the envelope and gains
     double toneMix = 0.0;        // 0 = Open (untouched), 1 = filtered; 5 ms crossfade between the two

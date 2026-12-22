@@ -20,12 +20,14 @@ struct SawPulseControls
     double pw = 0.2;        // pulse width
     double pwAmt = 0.22;    // extra width at the start of the note, decaying over kPwDecay
     double fdec = 0.1;      // seconds, decay of the filter envelope
+    double keyTrack = 0.56; // exponent of the cutoff's pitch tracking (D keeps the reduced refits' 0.56; engine C exposes it)
+    bool triangle = false;  // engine C: the first waveform is a triangle instead of the saw (sawMix = triangle amount, the pulse is the square when pw = 0.5)
 };
 
 class SawPulseVoice
 {
 public:
-    static constexpr double kKeyTrack = 0.56, kRefHz = 60.0, kPwDecay = 0.1;   // fixed (the reduced refits fixed them: ktrack 0.56, pwDec 100 ms)
+    static constexpr double kRefHz = 60.0, kPwDecay = 0.1;   // fixed (the reduced refits fixed pwDec 100 ms)
 
     void prepare (double sampleRate, double protectHz = 16000.0)
     {
@@ -56,7 +58,7 @@ public:
             auto lerp = [fr] (double a, double b) { return a + (b - a) * fr; };
             const double f0 = lerp (from.f0, c.f0), tn = c.tn + (double) i / fs;
             const double fe = std::exp (-tn / std::max (1.0e-3, c.fdec));
-            const double fc = lerp (from.cut, c.cut) * std::pow (f0 / kRefHz, kKeyTrack) * std::pow (2.0, lerp (from.famt, c.famt) * fe);
+            const double fc = lerp (from.cut, c.cut) * std::pow (f0 / kRefHz, lerp (from.keyTrack, c.keyTrack)) * std::pow (2.0, lerp (from.famt, c.famt) * fe);
             const double pw = std::min (0.5, std::max (0.02, lerp (from.pw, c.pw) + lerp (from.pwAmt, c.pwAmt) * std::exp (-tn / kPwDecay)));
             const double mix = lerp (from.sawMix, c.sawMix);
             f1.set (fc, 0.5411961001461970, fsOs);
@@ -65,7 +67,8 @@ public:
             for (int j = 0; j < kOS; ++j)
             {
                 const double p = phase - std::floor (phase);
-                const double x = mix * (2.0 * p - 1.0) + (1.0 - mix) * (p < pw ? 1.0 : -1.0) * 0.8;
+                const double first = c.triangle ? 4.0 * std::fabs (p - 0.5) - 1.0 : 2.0 * p - 1.0;
+                const double x = mix * first + (1.0 - mix) * (p < pw ? 1.0 : -1.0) * 0.8;
                 double lp, hpv, bp, lp2;
                 f1.tick (x, lp, hpv, bp);
                 f2.tick (lp, lp2, hpv, bp);
