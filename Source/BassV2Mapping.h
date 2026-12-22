@@ -49,8 +49,8 @@ inline double toneU (double hz)  { return (double) kToneOpen * std::log (std::ma
 inline bool toneIsOpen (float u) { return u >= kToneOpen; }
 
 // Engines (Bass V3): the stored Engine value is rounded to an index; an index past the engines that exist plays engine 0 (A).
-inline constexpr int kEngineA = 0, kEngineD = 1;   // F = 2 and C = 3 are reserved for the engines still to build
-inline constexpr int kEngineCount = 2;
+inline constexpr int kEngineA = 0, kEngineD = 1, kEngineF = 2;   // C = 3 is reserved for the engine still to build
+inline constexpr int kEngineCount = 3;
 inline int engineIndex (float v) { const int i = (int) std::lround (v); return i >= 0 && i < kEngineCount ? i : 0; }
 inline int engineIndexOfSlider (double v) { return (int) std::lround (std::min (3.0, std::max (0.0, v))); }   // the raw slot, for display (names exist for the engines not built yet)
 
@@ -65,6 +65,19 @@ inline double dResonance (double u)  { return 0.8 * std::min (1.0, std::max (0.0
 inline double dWidth (double u)      { return 0.05 + 0.45 * std::min (1.0, std::max (0.0, u)); }
 inline double dWidthSweep (double u) { return 0.3 * std::min (1.0, std::max (0.0, u)); }
 inline double dCutoffU (double hz)   { return std::log (std::max (1.0, hz) / 50.0) / std::log (60.0); }   // inverse of dCutoffHz (presets, tests)
+
+// Engine F (additive, lab arch 6): eight harmonics with a tilt, an even/odd balance, a slower decay of the upper ones, a rolloff that can follow pitch.
+//   Weight -> Tilt (0..40 dB per octave of harmonic number)   Grit -> Even (-30..+6 dB on harmonics 2, 4, 6, 8)   Focus -> Hi decay (0..40 dB/s, the more the higher the harmonic)
+//   Fold -> Rolloff (100 Hz..3 kHz, log, 4th order on the harmonic ladder)   Metal -> Hi delay (0..200 ms before harmonics 2..8 appear)   Instability -> Rolloff track (0..1)
+// Ranges are those of the lab fits (arch_fit.SPACE).
+inline double fTiltDb (double u)        { return 40.0 * std::min (1.0, std::max (0.0, u)); }
+inline double fEvenDb (double u)        { return -30.0 + 36.0 * std::min (1.0, std::max (0.0, u)); }
+inline double fHiDecayDbS (double u)    { return 40.0 * std::min (1.0, std::max (0.0, u)); }
+inline double fRolloffHz (double u)     { return 100.0 * std::pow (30.0, std::min (1.0, std::max (0.0, u))); }
+inline double fHiDelayMs (double u)     { return 200.0 * std::min (1.0, std::max (0.0, u)); }
+inline double fRolloffTrack (double u)  { return std::min (1.0, std::max (0.0, u)); }
+inline double fRolloffU (double hz)     { return std::log (std::max (1.0, hz) / 100.0) / std::log (30.0); }
+inline double fEvenU (double db)        { return (db + 30.0) / 36.0; }
 
 // Metal index 0..3 and Instability 0..1 from their tapers.
 inline float metalIndex (float u)  { return taper (kMetalTaper, u); }

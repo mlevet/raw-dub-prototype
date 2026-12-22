@@ -737,14 +737,12 @@ MainComponent::MainComponent()
                 bassAName[(size_t) id] = r.baseName;
                 r.slider.textFromValueFunction = [this, id, &r] (double v)
                 {
-                    if (RawDub::bassv2::engineIndex (engine.bass.getParam (BassParamID::Engine)->load()) == RawDub::bassv2::kEngineD)
-                        if (auto t = RawDub::paramtext::dRowText ((int) id, v); t.isNotEmpty()) return t;
+                    if (auto t = RawDub::paramtext::engineRowText (RawDub::bassv2::engineIndex (engine.bass.getParam (BassParamID::Engine)->load()), (int) id, v); t.isNotEmpty()) return t;
                     return juce::String (v, juce::jmax (0, r.slider.getNumDecimalPlacesToDisplay()));
                 };
                 r.slider.valueFromTextFunction = [this, id, &r] (const juce::String& s)
                 {
-                    if (RawDub::bassv2::engineIndex (engine.bass.getParam (BassParamID::Engine)->load()) == RawDub::bassv2::kEngineD)
-                        if (auto v = RawDub::paramtext::dRowFromText ((int) id, s); v >= 0.0) return v;
+                    if (auto v = RawDub::paramtext::engineRowFromText (RawDub::bassv2::engineIndex (engine.bass.getParam (BassParamID::Engine)->load()), (int) id, s); v >= 0.0) return v;
                     return s.trim().getDoubleValue();
                 };
             }
@@ -3450,15 +3448,16 @@ void MainComponent::refreshBassEngine()
 {
     using RawDub::BassParamID;
     // the live Engine value decides how the rows that every engine shares are named and displayed
-    const bool isD = RawDub::bassv2::engineIndex (engine.bass.getParam (BassParamID::Engine)->load()) == RawDub::bassv2::kEngineD;
+    const int eng = RawDub::bassv2::engineIndex (engine.bass.getParam (BassParamID::Engine)->load());
     for (auto id : { BassParamID::Weight, BassParamID::Grit, BassParamID::Focus, BassParamID::Fold, BassParamID::Metal, BassParamID::Instability, BassParamID::Speed, BassParamID::AccentMetalFold, BassParamID::AccentFocus })
     {
         auto& r = bassCurveRows[(size_t) id];
-        r.baseName = isD ? RawDub::paramtext::dRowName ((int) id) : bassAName[(size_t) id];
+        const auto renamed = RawDub::paramtext::engineRowName (eng, (int) id);
+        r.baseName = renamed.isNotEmpty() ? renamed : bassAName[(size_t) id];
         refreshCurveRow (r);
         r.slider.updateText();
     }
-    bassCurveRows[(size_t) BassParamID::MetalRatio].hidden = isD;   // A's metal ratio does nothing on D
+    bassCurveRows[(size_t) BassParamID::MetalRatio].hidden = eng != RawDub::bassv2::kEngineA;   // A's metal ratio does nothing on D or F
     bool legato = engine.bass.legato.load();
     bassLegatoButton.setColour (juce::TextButton::buttonColourId, legato ? juce::Colours::black : juce::Colours::white);
     bassLegatoButton.setColour (juce::TextButton::textColourOffId, legato ? juce::Colours::white : juce::Colours::black);

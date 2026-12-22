@@ -104,6 +104,15 @@ inline const std::vector<InstrumentPreset>& bassPresets()
                                       v (B::Speed, 100.0f), v (B::Decay, 6.0f), v (B::Release, 95.0f) }), -1, 0 },            // Babylon, reduced refit
         { "D Reso",  with (base(), { v (B::Engine, 1.0f), v (B::Weight, 0.229f), v (B::Grit, 0.0087f), v (B::Focus, 0.283f), v (B::Fold, 0.4163f), v (B::Metal, 0.3333f), v (B::Instability, 0.7333f),
                                       v (B::Speed, 100.0f), v (B::Decay, 0.8f), v (B::Release, 47.0f) }), -1, 0 },            // Prowling Lion, reduced refit
+        // Engine F (additive). Rows read as Tilt, Even, Hi decay, Rolloff, Hi delay, Rolloff track (BassV2Mapping.h)
+        { "F Truth", with (base(), { v (B::Engine, 2.0f), v (B::Weight, 0.2930f), v (B::Grit, 0.8663f), v (B::Focus, 0.5808f), v (B::Fold, 0.2361f), v (B::Metal, 0.2250f), v (B::Instability, 0.3000f),
+                                      v (B::Decay, 8.4f), v (B::Release, 158.0f) }), -1, 0 },   // Truth, reduced refit
+        { "F Babylon", with (base(), { v (B::Engine, 2.0f), v (B::Weight, 0.2421f), v (B::Grit, 0.5421f), v (B::Focus, 1.0000f), v (B::Fold, 0.3022f), v (B::Metal, 0.2250f), v (B::Instability, 0.3000f),
+                                      v (B::Decay, 0.0f), v (B::Release, 88.0f) }), -1, 0 },   // Babylon, reduced refit
+        { "F Prowl", with (base(), { v (B::Engine, 2.0f), v (B::Weight, 0.2877f), v (B::Grit, 0.9340f), v (B::Focus, 0.8147f), v (B::Fold, 0.1388f), v (B::Metal, 0.2250f), v (B::Instability, 0.3000f),
+                                      v (B::Decay, 0.0f), v (B::Release, 200.0f) }), -1, 0 },   // Prowling Lion, reduced refit
+        { "F TNT", with (base(), { v (B::Engine, 2.0f), v (B::Weight, 0.3945f), v (B::Grit, 0.5429f), v (B::Focus, 0.1009f), v (B::Fold, 0.5608f), v (B::Metal, 0.2250f), v (B::Instability, 0.3000f),
+                                      v (B::Decay, 0.0f), v (B::Release, 103.0f) }), -1, 0 },   // TNT, reduced refit (the dark one)
     };
     return presets;
 }

@@ -5,6 +5,7 @@
 // glide, legato, accents, Tone and gains.
 #pragma once
 #include "BassV2Dsp.h"
+#include "BassTail.h"
 
 namespace RawDub::bassv2
 {
@@ -29,25 +30,19 @@ public:
     void prepare (double sampleRate, double protectHz = 16000.0)
     {
         fs = sampleRate;
-        hb[0].design (8 * fs, protectHz, 100, 0.02, kBlock);
-        hb[1].design (4 * fs, protectHz, 100, 0.02, kBlock / 2);
-        hb[2].design (2 * fs, protectHz, 100, 0.02, kBlock / 4);
-        tauOs = hb[0].c + 2 * hb[1].c + 4 * hb[2].c;
-        hp[0].design (true, 25.0, fs, 0.54119610014619698);
-        hp[1].design (true, 25.0, fs, 1.3065629648763766);
+        tail.prepare (sampleRate, protectHz);
         reset();
     }
     void reset()
     {
-        for (auto& h : hb) h.reset();
-        hp[0].z1 = hp[0].z2 = hp[1].z1 = hp[1].z2 = 0;
+        tail.reset();
         f1 = f2 = Svf();
         phase = 0; primed = false;
     }
     // a new note: the oscillator restarts at phase 0, the filters and the decimation chain keep their state (as the lab does: an analogue filter does not forget the
     // previous note at once; the jump of the waveform into a charged filter is part of the onset)
     void restartNote() { phase = 0; }
-    double latencySamples() const { return (double) tauOs / kOS; }
+    double latencySamples() const { return tail.latencySamples(); }
 
     // one control tick: 32 output samples. The controls move linearly from the previous tick's values to these over the tick (no steps on a knob or a lane).
     void tick (const SawPulseControls& c, float* out)
@@ -80,10 +75,7 @@ public:
             phase -= std::floor (phase);
         }
         from = c;
-        alignas(16) float a[kBlock / 2], b2[kBlock / 4], y[kTick];
-        hb[0].process (s_, a, kBlock); hb[1].process (a, b2, kBlock / 2); hb[2].process (b2, y, kBlock / 4);
-        for (int i = 0; i < kTick; ++i)
-            out[i] = (float) hp[1].tick (hp[0].tick ((double) y[i]));
+        tail.process (s_, out);
     }
 
 private:
@@ -97,9 +89,7 @@ private:
         }
     };
     double fs = 44100;
-    int tauOs = 0;
-    Halfband hb[3];
-    Biquad hp[2];
+    Tail8 tail;
     Svf f1, f2;
     double phase = 0;
     bool primed = false;

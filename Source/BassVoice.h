@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "BassV2Dsp.h"
 #include "BassDDsp.h"
+#include "BassFDsp.h"
 #include "BassV2Mapping.h"
 #include "TptLowpass4.h"
 #include "ParamID.h"
@@ -67,6 +68,7 @@ public:
     static constexpr double voiceGain = 0.209 * 1.9952623149688795 / 0.85;
     double latencySamples() const { return voice.latencySamples(); }   // engines A and D share the same decimation chain
     // level of engine D relative to A at the same slider travel (measured, Tools/analysis; see docs/architecture/BASS_V3_ENGINE_D.md)
+    static constexpr float kEngineFGain = 1.0f;   // level of engine F relative to A, measured: see docs/architecture/BASS_V3_ENGINE_F.md
     static constexpr float kEngineDGain = 3.5f;   // D peaks about 2 dB under A on the same notes (D crest 8.4 dB, A 4.2); equal RMS would push D to -2 dBFS
 
 private:
@@ -109,6 +111,7 @@ private:
     int laneIndex = 0;
     bassv2::Voice<true> voice;                 // engine A
     bassv2::SawPulseVoice dVoice;              // engine D
+    bassv2::AdditiveVoice fVoice;              // engine F
     TptLowpass4 toneFilter;      // Tone: after the Sub Lock, before the envelope and gains
     double toneMix = 0.0;        // 0 = Open (untouched), 1 = filtered; 5 ms crossfade between the two
     std::array<std::atomic<float>, (size_t) BassParamID::Count> knobs;
@@ -128,7 +131,8 @@ private:
     // Accent pushes at amount 1, in the voice's internal units: the deepest settings of the experiments (E7): Metal index +0.50 (G5; G3 is amount 0.9 = +0.45),
     // Fold depth +0.12/0.9 (G3 at amount 0.9 = +0.12), Focus depth +0.25 (G4). Grit +0.25 (every E7 accent): driven by the same two amounts, full as soon as either
     // reaches 1/16 (so a Grit-only accent, the E7 G1, is a small amount, and Metal/Fold/Focus join as the amounts rise). All share the one AccentDecay.
-    static constexpr float kAccentOpenOct = 2.0f, kAccentPulse = 0.6f;   // engine D: cutoff octaves and Pulse-row push at full accent amount
+    static constexpr float kAccentOpenOct = 2.0f, kAccentPulse = 0.6f;   // engines D and F: cutoff / rolloff octaves at full accent amount; D: Pulse-row push
+    static constexpr float kAccentBrightDb = 8.0f;                       // engine F: tilt lowered by this many dB at full "Accent Bright"
     static constexpr float kAccentMetal = 0.50f, kAccentFold = 0.12f / 0.9f, kAccentFocus = 0.25f, kAccentGrit = 0.25f, kAccentGritRamp = 16.0f;
     float accentG = 0;
     void startAccent();

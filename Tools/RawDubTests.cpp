@@ -2786,12 +2786,12 @@ static void testBassTone (const juce::File& file)
         expect ("Engine row: default 0, trigger rate, 0..3", BassVoice::defaultOf (BassParamID::Engine) == 0.0f && kBassParams[(size_t) BassParamID::Engine].rate == ParamRate::trigger
                 && kBassParams[(size_t) BassParamID::Engine].min == 0.0f && kBassParams[(size_t) BassParamID::Engine].max == 3.0f);
         expect ("Engine, Decay and Release are appended after Tone (older projects keep their numbering)", (int) BassParamID::Engine == (int) BassParamID::Tone + 1 && (int) BassParamID::Release == (int) BassParamID::Count - 1);
-        expect ("engineIndex: rounds, and anything past the engines that exist is A", engineIndex (0.0f) == 0 && engineIndex (0.4f) == 0 && engineIndex (-1.0f) == 0 && engineIndex (1.0f) == kEngineD && engineIndex (2.0f) == 0 && engineIndex (3.0f) == 0 && engineIndex (99.0f) == 0);   // F (2) and C (3) are not built yet
+        expect ("engineIndex: rounds, and anything past the engines that exist is A", engineIndex (0.0f) == 0 && engineIndex (0.4f) == 0 && engineIndex (-1.0f) == 0 && engineIndex (1.0f) == kEngineD && engineIndex (2.0f) == kEngineF && engineIndex (3.0f) == 0 && engineIndex (99.0f) == 0);   // C (3) is not built yet
         expect ("Engine 0 and an engine that does not exist render the same bits", render (1.0f) == [&]
         {
             BassVoice v; v.prepare (fs);
             v.getParam (BassParamID::Length)->store (3000.0f); v.getParam (BassParamID::Grit)->store (0.8f); v.getParam (BassParamID::Fold)->store (0.3f);
-            v.getParam (BassParamID::Engine)->store (2.0f);   // F: not built, plays A
+            v.getParam (BassParamID::Engine)->store (3.0f);   // C: not built, plays A
             std::vector<float> out ((size_t) total, 0.0f);
             v.trigger (0, 1.0f, {}, false);
             for (int i = 0; i < total; i += 512) v.renderAdd (out.data() + i, std::min (512, total - i), 1.0);
@@ -2892,6 +2892,48 @@ static void testBassTone (const juce::File& file)
                 for (const auto& pv : pr.values) dPresets = dPresets || (pv.paramId == (int) BassParamID::Engine && pv.value == d);
         expect ("the D presets exist and select engine D", dPresets);
         expect ("Weight on D: dCutoffU inverts dCutoffHz; the anchor cutoff 143.26 Hz maps to 0.2571", std::abs (dCutoffU (dCutoffHz (0.37)) - 0.37) < 1e-12 && std::abs (dCutoffU (143.26263975046595) - 0.2571) < 1e-3);
+    }
+    // engine F (additive)
+    {
+        using namespace RawDub::bassv2;
+        const double fs = 44100.0;
+        expect ("engine index 2 is F, 3 (C, not built) still plays A", engineIndex (2.0f) == kEngineF && engineIndex (3.0f) == kEngineA);
+        expect ("F mappings invert (rolloff Hz, even dB)", std::abs (fRolloffU (fRolloffHz (0.37)) - 0.37) < 1e-12 && std::abs (fEvenU (fEvenDb (0.62)) - 0.62) < 1e-12);
+        auto render = [&] (float tilt, float even, float hiDecay, float rolloff, float delay, float track)
+        {
+            BassVoice v; v.prepare (fs);
+            v.getParam (BassParamID::Engine)->store (2.0f); v.getParam (BassParamID::Weight)->store (tilt); v.getParam (BassParamID::Grit)->store (even);
+            v.getParam (BassParamID::Focus)->store (hiDecay); v.getParam (BassParamID::Fold)->store (rolloff); v.getParam (BassParamID::Metal)->store (delay);
+            v.getParam (BassParamID::Instability)->store (track); v.getParam (BassParamID::Length)->store (1200.0f);
+            std::vector<float> out ((size_t) (1.5 * fs), 0.0f);
+            v.trigger (0, 1.0f, {}, false);
+            for (int i = 0; i < (int) out.size(); i += 256) v.renderAdd (out.data() + i, std::min (256, (int) out.size() - i), 1.0);
+            return out;
+        };
+        auto peak = [] (const std::vector<float>& y) { float m = 0; for (float x : y) m = std::max (m, std::abs (x)); return m; };
+        const auto a = render (0.3f, 0.7f, 0.2f, 0.3f, 0.2f, 0.3f), b = render (0.3f, 0.7f, 0.2f, 0.3f, 0.2f, 0.3f);
+        expect ("F is deterministic, audible and bounded", a == b && peak (a) > 0.05f && peak (a) < 4.0f);
+        const auto dark = render (1.0f, 0.7f, 0.0f, 0.0f, 0.0f, 0.0f), bright = render (0.0f, 0.7f, 0.0f, 1.0f, 0.0f, 0.0f);
+        expect ("F: a steep tilt with a low rolloff is darker than a flat tilt with an open rolloff", bandShare (bright, 2000, 20000, 44100) > bandShare (dark, 2000, 20000, 44100) + 10.0);
+        const auto held = render (0.0f, 0.7f, 0.0f, 1.0f, 1.0f, 0.0f);   // Hi delay at its maximum (200 ms): harmonics 2..8 are absent at the start
+        expect ("F: Hi delay holds the upper harmonics back (about a sine for the first 100 ms, not later)", bandShare (held, 441, 4410, 44100) < bandShare (held, 22050, 30000, 44100) - 10.0);
+        // accents on F: Accent Open lifts the rolloff, and only for the accented note
+        auto accented = [&] (bool acc)
+        {
+            BassVoice v; v.prepare (fs);
+            v.getParam (BassParamID::Engine)->store (2.0f); v.getParam (BassParamID::Weight)->store (0.1f); v.getParam (BassParamID::Fold)->store (0.1f);
+            v.getParam (BassParamID::Length)->store (1200.0f); v.getParam (BassParamID::AccentMetalFold)->store (1.0f); v.getParam (BassParamID::AccentDecay)->store (150.0f);
+            std::vector<float> out ((size_t) (1.5 * fs), 0.0f);
+            v.trigger (0, 1.0f, {}, acc);
+            for (int i = 0; i < (int) out.size(); i += 256) v.renderAdd (out.data() + i, std::min (256, (int) out.size() - i), 1.0);
+            return out;
+        };
+        expect ("F Accent Open brightens the accented note's onset", bandShare (accented (true), 2000, 6000, 44100) > bandShare (accented (false), 2000, 6000, 44100) + 2.0);
+        bool fPresets = false;
+        for (const auto& pr : bassPresets())
+            if (juce::String (pr.name) == "F Truth")
+                for (const auto& pv : pr.values) fPresets = fPresets || (pv.paramId == (int) BassParamID::Engine && pv.value == 2.0f);
+        expect ("the F presets exist and select engine F", fPresets);
     }
     // a lane (DRAW curve) drives it like the other continuous rows
     {

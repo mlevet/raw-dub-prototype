@@ -22,6 +22,7 @@ void BassVoice::prepare (double sr)
     sampleRate = sr;
     voice.prepare (sr);
     dVoice.prepare (sr);
+    fVoice.prepare (sr);
     active = choking = false;
     tickPos = bassv2::kTick;
 }
@@ -78,6 +79,7 @@ void BassVoice::applyTrigger (int semitoneOffset, float levelGain, const BassVoi
     t = 0.0;
     voice.reset();            // fresh lock state per note, as in the offline renders
     dVoice.restartNote();
+    fVoice.restartNote();
     toneFilter.reset();       // the filter state belongs to the signal of the note; its Open/closed position is re-read at the first tick
     toneMix = -1.0;           // sentinel: snapped to the target at the first tick (a new note has no earlier filtered signal to crossfade from)
     smoothPrimed.fill (false);   // knob smoothing starts on the knob's value
@@ -163,6 +165,22 @@ void BassVoice::runTick()
             c.fdec = std::clamp (settleTau, 0.02, 0.5);   // Speed row = sweep time
             dVoice.tick (c, tickBuf);
             for (int i = 0; i < bassv2::kTick; ++i) tickBuf[i] *= kEngineDGain;
+            break;
+        }
+        case bassv2::kEngineF:
+        {
+            // the six continuous rows are F's controls (BassV2Mapping.h); accents brighten it: Accent Open lifts the rolloff, Accent Bright lowers the tilt
+            bassv2::AdditiveControls c;
+            c.f0 = f0;
+            c.tn = noteAge - dt;
+            c.tilt = std::max (0.0, bassv2::fTiltDb (contKnob (BassParamID::Weight)) - (double) (kAccentBrightDb * accentF * accentNow));
+            c.evenDb = bassv2::fEvenDb (contKnob (BassParamID::Grit));
+            c.hiDecay = bassv2::fHiDecayDbS (contKnob (BassParamID::Focus));
+            c.roHz = bassv2::fRolloffHz (contKnob (BassParamID::Fold)) * std::pow (2.0, (double) (kAccentOpenOct * accentMF * accentNow));
+            c.hiDelayS = bassv2::fHiDelayMs (contKnob (BassParamID::Metal)) * 0.001;
+            c.roK = bassv2::fRolloffTrack (contKnob (BassParamID::Instability));
+            fVoice.tick (c, tickBuf);
+            for (int i = 0; i < bassv2::kTick; ++i) tickBuf[i] *= kEngineFGain;
             break;
         }
         case bassv2::kEngineA:

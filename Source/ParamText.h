@@ -39,63 +39,106 @@ inline double toneFromText (const juce::String& text, double fallback)
 }
 }
 
-// Bass engine names (the Engine row shows a name, not a number) and engine D's reading of the rows it shares with A (Bass V3).
+// Bass engine names (the Engine row shows a name, not a number) and the engines' reading of the rows they share with A (Bass V3). engine = bassv2::engineIndex.
 namespace RawDub::paramtext
 {
 inline juce::String engineName (int index)
 {
-    static const char* const names[] = { "A  plucked", "D  saw / pulse", "F  (not built)", "C  (not built)" };
+    static const char* const names[] = { "A  plucked", "D  saw / pulse", "F  additive", "C  (not built)" };
     return names[juce::jlimit (0, 3, index)];
 }
-inline juce::String dRowName (int bassParamId)
+// the row's name on that engine; empty = keep engine A's name
+inline juce::String engineRowName (int engine, int bassParamId)
 {
-    switch ((BassParamID) bassParamId)
-    {
-        case BassParamID::Weight:      return "Cutoff";
-        case BassParamID::Grit:        return "Sweep";
-        case BassParamID::Focus:       return "Pulse";
-        case BassParamID::Fold:        return "Resonance";
-        case BassParamID::Metal:       return "Width";
-        case BassParamID::Instability: return "Width sweep";
-        case BassParamID::Speed:       return "Sweep time";
-        case BassParamID::AccentMetalFold: return "Accent Open";
-        case BassParamID::AccentFocus: return "Accent Pulse";
-        default:                       return {};
-    }
-}
-// text of a stored value in D's units; empty = this row has no D-specific text (show the plain number)
-inline juce::String dRowText (int bassParamId, double u)
-{
-    switch ((BassParamID) bassParamId)
-    {
-        case BassParamID::Weight:
+    const auto id = (BassParamID) bassParamId;
+    if (engine == bassv2::kEngineD)
+        switch (id)
         {
-            const double hz = bassv2::dCutoffHz (u);
-            return hz < 1000.0 ? juce::String (hz, hz < 100.0 ? 1 : 0) + " Hz" : juce::String (hz / 1000.0, 2) + " kHz";
+            case BassParamID::Weight:      return "Cutoff";
+            case BassParamID::Grit:        return "Sweep";
+            case BassParamID::Focus:       return "Pulse";
+            case BassParamID::Fold:        return "Resonance";
+            case BassParamID::Metal:       return "Width";
+            case BassParamID::Instability: return "Width sweep";
+            case BassParamID::Speed:       return "Sweep time";
+            case BassParamID::AccentMetalFold: return "Accent Open";
+            case BassParamID::AccentFocus: return "Accent Pulse";
+            default: break;
         }
-        case BassParamID::Grit:        return juce::String (bassv2::dSweepOct (u), 2) + " oct";
-        case BassParamID::Focus:       return juce::String (juce::roundToInt (100.0 * u)) + " %";
-        case BassParamID::Fold:        return juce::String (bassv2::dResonance (u), 2);
-        case BassParamID::Metal:       return juce::String (juce::roundToInt (100.0 * bassv2::dWidth (u))) + " %";
-        case BassParamID::Instability: return juce::String (bassv2::dWidthSweep (u), 2);
-        default:                       return {};
-    }
+    if (engine == bassv2::kEngineF)
+        switch (id)
+        {
+            case BassParamID::Weight:      return "Tilt";
+            case BassParamID::Grit:        return "Even";
+            case BassParamID::Focus:       return "Hi decay";
+            case BassParamID::Fold:        return "Rolloff";
+            case BassParamID::Metal:       return "Hi delay";
+            case BassParamID::Instability: return "Rolloff track";
+            case BassParamID::AccentMetalFold: return "Accent Open";
+            case BassParamID::AccentFocus: return "Accent Bright";
+            default: break;
+        }
+    return {};
 }
-// typed entry in D's units back to the stored value; negative = not a D-specific row (read the plain number)
-inline double dRowFromText (int bassParamId, const juce::String& text)
+inline juce::String hzText (double hz) { return hz < 1000.0 ? juce::String (hz, hz < 100.0 ? 1 : 0) + " Hz" : juce::String (hz / 1000.0, 2) + " kHz"; }
+// text of a stored value in the engine's units; empty = this row has no engine-specific text (show the plain number)
+inline juce::String engineRowText (int engine, int bassParamId, double u)
+{
+    const auto id = (BassParamID) bassParamId;
+    if (engine == bassv2::kEngineD)
+        switch (id)
+        {
+            case BassParamID::Weight:      return hzText (bassv2::dCutoffHz (u));
+            case BassParamID::Grit:        return juce::String (bassv2::dSweepOct (u), 2) + " oct";
+            case BassParamID::Focus:       return juce::String (juce::roundToInt (100.0 * u)) + " %";
+            case BassParamID::Fold:        return juce::String (bassv2::dResonance (u), 2);
+            case BassParamID::Metal:       return juce::String (juce::roundToInt (100.0 * bassv2::dWidth (u))) + " %";
+            case BassParamID::Instability: return juce::String (bassv2::dWidthSweep (u), 2);
+            default: break;
+        }
+    if (engine == bassv2::kEngineF)
+        switch (id)
+        {
+            case BassParamID::Weight:      return juce::String (bassv2::fTiltDb (u), 1) + " dB/oct";
+            case BassParamID::Grit:        return juce::String (bassv2::fEvenDb (u), 1) + " dB";
+            case BassParamID::Focus:       return juce::String (bassv2::fHiDecayDbS (u), 1) + " dB/s";
+            case BassParamID::Fold:        return hzText (bassv2::fRolloffHz (u));
+            case BassParamID::Metal:       return juce::String (juce::roundToInt (bassv2::fHiDelayMs (u))) + " ms";
+            case BassParamID::Instability: return juce::String (bassv2::fRolloffTrack (u), 2);
+            default: break;
+        }
+    return {};
+}
+// typed entry in the engine's units back to the stored value; negative = not an engine-specific row (read the plain number)
+inline double engineRowFromText (int engine, int bassParamId, const juce::String& text)
 {
     const auto t = text.trim().toLowerCase().removeCharacters (" ");
-    const double x = t.retainCharacters ("0123456789.").getDoubleValue();
+    const bool negative = t.startsWith ("-");
+    const double x = t.retainCharacters ("0123456789.").getDoubleValue() * (negative ? -1.0 : 1.0);
     auto u01 = [] (double v) { return juce::jlimit (0.0, 1.0, v); };
-    switch ((BassParamID) bassParamId)
-    {
-        case BassParamID::Weight:      return u01 (bassv2::dCutoffU (t.contains ("k") ? x * 1000.0 : x));
-        case BassParamID::Grit:        return u01 (x / 3.0);
-        case BassParamID::Focus:       return u01 (x / 100.0);
-        case BassParamID::Fold:        return u01 (x / 0.8);
-        case BassParamID::Metal:       return u01 ((x / 100.0 - 0.05) / 0.45);
-        case BassParamID::Instability: return u01 (x / 0.3);
-        default:                       return -1.0;
-    }
+    const auto id = (BassParamID) bassParamId;
+    if (engine == bassv2::kEngineD)
+        switch (id)
+        {
+            case BassParamID::Weight:      return u01 (bassv2::dCutoffU (t.contains ("k") ? x * 1000.0 : x));
+            case BassParamID::Grit:        return u01 (x / 3.0);
+            case BassParamID::Focus:       return u01 (x / 100.0);
+            case BassParamID::Fold:        return u01 (x / 0.8);
+            case BassParamID::Metal:       return u01 ((x / 100.0 - 0.05) / 0.45);
+            case BassParamID::Instability: return u01 (x / 0.3);
+            default: break;
+        }
+    if (engine == bassv2::kEngineF)
+        switch (id)
+        {
+            case BassParamID::Weight:      return u01 (x / 40.0);
+            case BassParamID::Grit:        return u01 (bassv2::fEvenU (x));
+            case BassParamID::Focus:       return u01 (x / 40.0);
+            case BassParamID::Fold:        return u01 (bassv2::fRolloffU (t.contains ("k") ? x * 1000.0 : x));
+            case BassParamID::Metal:       return u01 (x / 200.0);
+            case BassParamID::Instability: return u01 (x);
+            default: break;
+        }
+    return -1.0;
 }
 }
