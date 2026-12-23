@@ -1,0 +1,663 @@
+{
+ "D_truth_fascinating": {
+  "engine_letter": "D",
+  "lab": "RawDubArchLab (C, D, E, F, G) / RawDubBassLab (A, B)",
+  "params": {
+   "cut": 143.26263975046595,
+   "ktrack": 0.5409290954887178,
+   "res": 0.0,
+   "famt": 0.34763614187763037,
+   "fdec": 490.05902438530455,
+   "sawMix": 0.6440688140684658,
+   "pw": 0.08748156358505862,
+   "pwAmt": 0.25649907844181263,
+   "dec_db_s": 23.981954227175038,
+   "rel_ms": 117.89483708402919
+  },
+  "render_call": "arch_fit.render(arch, Target, build_params(arch, params), name, os_=16)[:n]; Target: Target(\"truth\") (stem and transcription local)",
+  "fit_file": "measurements/fits/truth.json key P2_D",
+  "os_": 16,
+  "n_samples": 302119,
+  "notes": [
+   {
+    "t": 0.9464782701776921,
+    "carry": 1.0,
+    "gate": 0.208625,
+    "freq": 36.116501035147195,
+    "level": 0.85,
+    "lvl": -10.578466955961726,
+    "legato": 0.0,
+    "semi": -3.0,
+    "step": -0.5,
+    "len_steps": 2.46278475
+   },
+   {
+    "t": 1.2676086491115393,
+    "carry": 0.0,
+    "gate": 0.20585416666666667,
+    "freq": 42.95000000000019,
+    "level": 0.85,
+    "lvl": -5.695024339178988,
+    "legato": 0.0,
+    "semi": 0.0,
+    "step": 2.5,
+    "len_steps": 2.436899625
+   },
+   {
+    "t": 1.5352172982230785,
+    "carry": 0.0,
+    "gate": 0.2676875,
+    "freq": 38.264099944127736,
+    "level": 0.85,
+    "lvl": -8.025950121254759,
+    "legato": 0.0,
+    "semi": -2.0,
+    "step": 5.0,
+    "len_steps": 3.014546625
+   },
+   {
+    "t": 1.9633911368015413,
+    "carry": 0.0,
+    "gate": 0.02,
+    "freq": 45.50393990273193,
+    "level": 0.85,
+    "lvl": -13.528102144107876,
+    "legato": 0.0,
+    "semi": 1.0,
+    "step": 9.0,
+    "len_steps": 0.57647925
+   },
+   {
+    "t": 2.1239563262684653,
+    "carry": 0.0,
+    "gate": 0.07741666666666666,
+    "freq": 42.95000000000019,
+    "level": 0.85,
+    "lvl": -7.644239797926019,
+    "legato": 0.0,
+    "semi": 0.0,
+    "step": 10.5,
+    "len_steps": 1.2370364999999999
+   },
+   {
+    "t": 2.391564975380004,
+    "carry": 0.0,
+    "gate": 0.17618750000000002,
+    "freq": 42.95000000000019,
+    "level": 0.85,
+    "lvl": -4.705649536052589,
+    "legato": 0.0,
+    "semi": 0.0,
+    "step": 13.0,
+    "len_steps": 2.159753625
+   },
+   {
+    "t": 2.6056518946692355,
+    "carry": 0.0,
+    "gate": 0.24183333333333334,
+    "freq": 38.264099944127736,
+    "level": 0.85,
+    "lvl": -9.781441276130476,
+    "legato": 0.0,
+    "semi": -2.0,
+    "step": 15.0,
+    "len_steps": 2.773017
+   },
+   {
+    "t": 2.980304003425391,
+    "carry": 0.0,
+    "gate": 0.21210416666666665,
+    "freq": 42.95000000000019,
+    "level": 0.85,
+    "lvl": -5.469511099625664,
+    "legato": 0.0,
+    "semi": 0.0,
+    "step": 18.5,
+    "len_steps": 2.495287125
+   },
+   {
+    "t": 3.24791265253693,
+    "carry": 0.0,
+    "gate": 0.26364583333333336,
+    "freq": 38.264099944127736,
+    "level": 0.85,
+    "lvl": -7.954477414713863,
+    "legato": 0.0,
+    "semi": -2.0,
+    "step": 21.0,
+    "len_steps": 2.976789375
+   },
+   {
+    "t": 4.104260329693856,
+    "carry": 0.0,
+    "gate": 0.3733125,
+    "freq": 42.95000000000019,
+    "level": 0.85,
+    "lvl": -7.262519773688594,
+    "legato": 0.0,
+    "semi": 0.0,
+    "step": 29.0,
+    "len_steps": 4.001295375
+   },
+   {
+    "t": 4.532434168272319,
+    "carry": 0.0,
+    "gate": 0.17660416666666667,
+    "freq": 42.95000000000019,
+    "level": 0.85,
+    "lvl": -9.861819881571481,
+    "legato": 0.0,
+    "semi": 0.0,
+    "step": 33.0,
+    "len_steps": 2.163646125
+   },
+   {
+    "t": 4.960608006850782,
+    "carry": 0.0,
+    "gate": 0.35789583333333336,
+    "freq": 42.95000000000019,
+    "level": 0.85,
+    "lvl": -7.361165883649648,
+    "legato": 0.0,
+    "semi": 0.0,
+    "step": 37.0,
+    "len_steps": 3.857272875
+   },
+   {
+    "t": 5.388781845429245,
+    "carry": 0.0,
+    "gate": 0.12670833333333334,
+    "freq": 42.95000000000019,
+    "level": 0.85,
+    "lvl": -9.540637661100074,
+    "legato": 0.0,
+    "semi": 0.0,
+    "step": 41.0,
+    "len_steps": 1.69751925
+   },
+   {
+    "t": 5.8169556840077075,
+    "carry": 0.0,
+    "gate": 0.1511875,
+    "freq": 42.95000000000019,
+    "level": 0.85,
+    "lvl": -5.681648245945532,
+    "legato": 0.0,
+    "semi": 0.0,
+    "step": 45.0,
+    "len_steps": 1.9262036249999999
+   },
+   {
+    "t": 6.084564333119246,
+    "carry": 0.0,
+    "gate": 0.11045833333333335,
+    "freq": 38.264099944127736,
+    "level": 0.85,
+    "lvl": -7.33836644609536,
+    "legato": 0.0,
+    "semi": -2.0,
+    "step": 47.5,
+    "len_steps": 1.5457117500000002
+   },
+   {
+    "t": 6.24512952258617,
+    "carry": 0.0,
+    "gate": 0.0565,
+    "freq": 38.264099944127736,
+    "level": 0.85,
+    "lvl": -7.779262834745258,
+    "legato": 0.0,
+    "semi": -2.0,
+    "step": 49.0,
+    "len_steps": 1.041633
+   },
+   {
+    "t": 6.405694712053093,
+    "carry": 0.0,
+    "gate": 0.208125,
+    "freq": 42.95000000000019,
+    "level": 0.85,
+    "lvl": -5.601688597668803,
+    "legato": 0.0,
+    "semi": 0.0,
+    "step": 50.5,
+    "len_steps": 2.45811375
+   },
+   {
+    "t": 6.673303361164633,
+    "carry": 0.0,
+    "gate": 0.2360625,
+    "freq": 38.264099944127736,
+    "level": 0.85,
+    "lvl": -6.8364670623871335,
+    "legato": 0.0,
+    "semi": -2.0,
+    "step": 53.0,
+    "len_steps": 2.719105875
+   },
+   {
+    "t": 7.101477199743096,
+    "carry": 0.0,
+    "gate": 0.18920833333333334,
+    "freq": 42.95000000000019,
+    "level": 0.85,
+    "lvl": -5.230445890043215,
+    "legato": 0.0,
+    "semi": 0.0,
+    "step": 57.0,
+    "len_steps": 2.28139425
+   },
+   {
+    "t": 7.529651038321559,
+    "carry": 0.0,
+    "gate": 0.17177083333333334,
+    "freq": 42.95000000000019,
+    "level": 0.85,
+    "lvl": -4.909302689188498,
+    "legato": 0.0,
+    "semi": 0.0,
+    "step": 61.0,
+    "len_steps": 2.118493125
+   }
+  ],
+  "dur_s": 6.850781417255406,
+  "user_quote": "grave sub assez fascinant, a creuser, me fait penser un peu a la basse de move you run",
+  "where_heard": {
+   "file": "truth_protocol2_blind.wav",
+   "start": "0:54.96",
+   "position": 7,
+   "key": "blind_key.json files.truth_protocol2 order[6]=D"
+  },
+  "reproduced_bit_exact_at_freeze_dB": -240.0,
+  "raw_sha256": "7584eb9a3f98563b43f1e8ee9feaaa469e5262f1ddbc630180b765e9c00e46fe",
+  "as_heard_correlation": 0.9998519362830781,
+  "as_heard_start_s": 54.955396825396825
+ },
+ "B_elastic_legato": {
+  "engine_letter": "B",
+  "lab": "RawDubArchLab (C, D, E, F, G) / RawDubBassLab (A, B)",
+  "params": {
+   "Weight": 0.21165831127765078,
+   "Grit": 0.6496036787127211,
+   "Fold": 0.47616974841845605,
+   "Focus": 0.10783927329350912,
+   "Metal": 0.3722433498276154,
+   "MetalRatio": 2.983193281090589,
+   "pdW": 0.7205019376744592,
+   "pdG": -0.15761646664364937,
+   "lp_post_hz": 190.9086345154861,
+   "dec_db_s": 0.0,
+   "rel_ms": 160.0,
+   "glide": 70.0,
+   "Glide": 70.0
+  },
+  "render_call": "arch_fit.render(arch, Target, build_params(arch, params), name, os_=16)[:n]; Target: PhraseTarget(3)",
+  "fit_file": "measurements/fits/phrase3.json key B",
+  "os_": 16,
+  "n_samples": 320460,
+  "notes": [
+   {
+    "t": 1.0,
+    "gate": 0.8533333333333334,
+    "freq": 41.2,
+    "legato": 0.0,
+    "level": 0.85
+   },
+   {
+    "t": 1.8333333333333335,
+    "gate": 0.8533333333333334,
+    "freq": 49.0,
+    "legato": 1.0,
+    "level": 0.85
+   },
+   {
+    "t": 2.666666666666667,
+    "gate": 0.8533333333333334,
+    "freq": 55.0,
+    "legato": 1.0,
+    "level": 0.85
+   },
+   {
+    "t": 3.5,
+    "gate": 1.0616666666666668,
+    "freq": 65.41,
+    "legato": 1.0,
+    "level": 0.85
+   },
+   {
+    "t": 4.541666666666667,
+    "gate": 0.8533333333333334,
+    "freq": 49.0,
+    "legato": 1.0,
+    "level": 0.85
+   },
+   {
+    "t": 5.375,
+    "gate": 1.6116666666666668,
+    "freq": 41.2,
+    "legato": 1.0,
+    "level": 0.85
+   }
+  ],
+  "dur_s": 7.266666666666667,
+  "user_quote": "tres beau facon move you run",
+  "where_heard": {
+   "file": "phrase3_blind.wav",
+   "start": "0:08.27",
+   "position": 2,
+   "key": "blind_key.json files.phrase3 order[1]=B"
+  },
+  "reproduced_bit_exact_at_freeze_dB": -240.0,
+  "raw_sha256": "f2674db78782f637a6415327b8672f61f601e0f505e0896eae9035134ae58e0e",
+  "as_heard_correlation": 0.9999836264027246,
+  "as_heard_start_s": 8.266666666666667
+ },
+ "R1_filter_only_superbe": {
+  "engine_letter": "B",
+  "params": {
+   "Weight": 0.21165831127765078,
+   "Grit": 0.6496036787127211,
+   "Fold": 0.47616974841845605,
+   "Focus": 0.10783927329350912,
+   "Metal": 0.3722433498276154,
+   "MetalRatio": 2.983193281090589,
+   "pdW": 0.0,
+   "pdG": 0.0,
+   "lp_post_hz": 190.9086345154861,
+   "dec_db_s": 0.0,
+   "rel_ms": 160.0,
+   "glide": 70.0,
+   "Glide": 70.0
+  },
+  "os_": 16,
+  "n_samples": 320460,
+  "notes": [
+   {
+    "t": 1.0,
+    "gate": 0.8533333333333334,
+    "freq": 41.2,
+    "legato": 0.0,
+    "level": 0.85
+   },
+   {
+    "t": 1.8333333333333335,
+    "gate": 0.8533333333333334,
+    "freq": 49.0,
+    "legato": 1.0,
+    "level": 0.85
+   },
+   {
+    "t": 2.666666666666667,
+    "gate": 0.8533333333333334,
+    "freq": 55.0,
+    "legato": 1.0,
+    "level": 0.85
+   },
+   {
+    "t": 3.5,
+    "gate": 1.0616666666666668,
+    "freq": 65.41,
+    "legato": 1.0,
+    "level": 0.85
+   },
+   {
+    "t": 4.541666666666667,
+    "gate": 0.8533333333333334,
+    "freq": 49.0,
+    "legato": 1.0,
+    "level": 0.85
+   },
+   {
+    "t": 5.375,
+    "gate": 1.6116666666666668,
+    "freq": 41.2,
+    "legato": 1.0,
+    "level": 0.85
+   }
+  ],
+  "dur_s": 7.266666666666667,
+  "user_quote": "superbe (test 38, file 1; in file 2 it was the 7th and stayed the reference for power)",
+  "where_heard": {
+   "file": "blind_test_38_1.wav",
+   "start": "0:00.00",
+   "position": 1,
+   "key": "blind_test_38_key.json files.1 order[0]=R1 (also last of file 2)"
+  },
+  "render_call": "arch_fit.render(arch, PhraseTarget(3), build_params(arch, params), name, os_=16)[:n]; params = phrase3.json B with pdW=pdG=0 (Register per-octave off, post low-pass 190.9 Hz on)",
+  "as_heard_correlation": 0.9999832645312144,
+  "as_heard_gain_re_raw": 0.7451968996748194,
+  "raw_sha256": "c4b957254ef066c01256b741149b88d9f67ae44714333e7b0665378a122d3ffe"
+ },
+ "L130_superbe": {
+  "engine_letter": "B",
+  "params": {
+   "Weight": 0.21165831127765078,
+   "Grit": 0.6496036787127211,
+   "Fold": 0.47616974841845605,
+   "Focus": 0.10783927329350912,
+   "Metal": 0.3722433498276154,
+   "MetalRatio": 2.983193281090589,
+   "pdW": 0.0,
+   "pdG": 0.0,
+   "lp_post_hz": 130.0,
+   "dec_db_s": 0.0,
+   "rel_ms": 160.0,
+   "glide": 70.0,
+   "Glide": 70.0
+  },
+  "os_": 16,
+  "n_samples": 320460,
+  "notes": [
+   {
+    "t": 1.0,
+    "gate": 0.8533333333333334,
+    "freq": 41.2,
+    "legato": 0.0,
+    "level": 0.85
+   },
+   {
+    "t": 1.8333333333333335,
+    "gate": 0.8533333333333334,
+    "freq": 49.0,
+    "legato": 1.0,
+    "level": 0.85
+   },
+   {
+    "t": 2.666666666666667,
+    "gate": 0.8533333333333334,
+    "freq": 55.0,
+    "legato": 1.0,
+    "level": 0.85
+   },
+   {
+    "t": 3.5,
+    "gate": 1.0616666666666668,
+    "freq": 65.41,
+    "legato": 1.0,
+    "level": 0.85
+   },
+   {
+    "t": 4.541666666666667,
+    "gate": 0.8533333333333334,
+    "freq": 49.0,
+    "legato": 1.0,
+    "level": 0.85
+   },
+   {
+    "t": 5.375,
+    "gate": 1.6116666666666668,
+    "freq": 41.2,
+    "legato": 1.0,
+    "level": 0.85
+   }
+  ],
+  "dur_s": 7.266666666666667,
+  "user_quote": "superbe (test 39, file 1, headphones); the best cutoff of the six",
+  "where_heard": {
+   "file": "blind_test_39_1.wav",
+   "start": "0:00.00",
+   "position": 1,
+   "key": "blind_test_39_key.json files.1 order[0]=L130"
+  },
+  "render_call": "arch_fit.render(arch, PhraseTarget(3), build_params(arch, params), name, os_=16)[:n]; params = phrase3.json B with pdW=pdG=0 (Register per-octave off); post low-pass 190.9 Hz (R1) or 130 Hz (L130)",
+  "as_heard_correlation": 0.9999960330118925,
+  "as_heard_gain_re_raw": 0.9623212096590725,
+  "raw_sha256": "083d76880cb997d22873a19daf8fb40d7fa0a184201aeb380c624b69cee389fc"
+ },
+ "C_illbient_mech_roots": {
+  "engine_letter": "C",
+  "params": {
+   "cut": 93.96390016270638,
+   "ktrack": 0.81987083520986,
+   "res": 0.8,
+   "famt": 1.4639342238626385,
+   "fdec": 88.85732130011498,
+   "mixC": 1.0,
+   "dec_db_s": 0.0,
+   "rel_ms": 60.0
+  },
+  "os_": 16,
+  "n_samples": 320460,
+  "notes": [
+   {
+    "t": 1.0,
+    "gate": 0.15333333333333335,
+    "freq": 43.65,
+    "legato": 0.0,
+    "level": 0.85
+   },
+   {
+    "t": 1.625,
+    "gate": 0.15333333333333335,
+    "freq": 43.65,
+    "legato": 0.0,
+    "level": 0.85
+   },
+   {
+    "t": 2.25,
+    "gate": 0.15333333333333335,
+    "freq": 49.0,
+    "legato": 0.0,
+    "level": 0.85
+   },
+   {
+    "t": 2.666666666666667,
+    "gate": 0.15333333333333335,
+    "freq": 43.65,
+    "legato": 0.0,
+    "level": 0.85
+   },
+   {
+    "t": 3.291666666666667,
+    "gate": 0.15333333333333335,
+    "freq": 55.0,
+    "legato": 0.0,
+    "level": 0.85
+   },
+   {
+    "t": 3.916666666666667,
+    "gate": 0.15333333333333335,
+    "freq": 49.0,
+    "legato": 0.0,
+    "level": 0.85
+   },
+   {
+    "t": 4.333333333333334,
+    "gate": 0.15333333333333335,
+    "freq": 43.65,
+    "legato": 0.0,
+    "level": 0.85
+   },
+   {
+    "t": 4.958333333333334,
+    "gate": 0.15333333333333335,
+    "freq": 43.65,
+    "legato": 0.0,
+    "level": 0.85
+   },
+   {
+    "t": 5.583333333333334,
+    "gate": 0.15333333333333335,
+    "freq": 55.0,
+    "legato": 0.0,
+    "level": 0.85
+   },
+   {
+    "t": 6.0,
+    "gate": 0.3616666666666667,
+    "freq": 49.0,
+    "legato": 0.0,
+    "level": 0.85
+   }
+  ],
+  "dur_s": 7.266666666666667,
+  "user_quote": "j'aime bien mais c'est illbient (test 11 file 12; also 'un peu illbient' file 5, 'illbient' file 8, same C on mechanical digital roots)",
+  "where_heard": {
+   "file": "blind_test_11_12.wav",
+   "start": "0:08.27",
+   "position": 2,
+   "key": "blind_test_11_key.json files.12 order[1]=C"
+  },
+  "render_call": "arch_fit.render(arch, PhraseTarget(pid), build_params(arch, params), name, os_=16)[:n]; B anchors: phrase3.json B with pdW=pdG=0 (R1: post low-pass 190.9 Hz, L130: 130 Hz); C anchors: measurements/fits/bound_phrase{2,5}_C.json (test 11 C bounded fit)",
+  "as_heard_correlation": 0.9999142757007613,
+  "as_heard_start_s": 8.266666666666667,
+  "raw_sha256": "1898d790ee1572642fd509e19aab6ca500a6d665ebf706a954bba549893fac7b"
+ },
+ "C_illbient_primitive": {
+  "engine_letter": "C",
+  "params": {
+   "cut": 98.64895678642019,
+   "ktrack": 1.014954990863082,
+   "res": 0.8,
+   "famt": 2.0894275643136226,
+   "fdec": 108.61786378573714,
+   "mixC": 0.7032973731391388,
+   "dec_db_s": 10.0,
+   "rel_ms": 200.0
+  },
+  "os_": 16,
+  "n_samples": 320460,
+  "notes": [
+   {
+    "t": 1.0,
+    "gate": 1.6116666666666668,
+    "freq": 32.7,
+    "legato": 0.0,
+    "level": 0.85
+   },
+   {
+    "t": 3.0833333333333335,
+    "gate": 0.3616666666666667,
+    "freq": 32.7,
+    "legato": 0.0,
+    "level": 0.85
+   },
+   {
+    "t": 4.333333333333334,
+    "gate": 1.195,
+    "freq": 43.65,
+    "legato": 0.0,
+    "level": 0.85
+   },
+   {
+    "t": 6.0,
+    "gate": 0.57,
+    "freq": 32.7,
+    "legato": 0.0,
+    "level": 0.85
+   }
+  ],
+  "dur_s": 7.266666666666667,
+  "user_quote": "illbient assez nice (test 11 file 6, primitive heavyweight)",
+  "where_heard": {
+   "file": "blind_test_11_6.wav",
+   "start": "0:08.27",
+   "position": 2,
+   "key": "blind_test_11_key.json files.6 order[1]=C"
+  },
+  "render_call": "arch_fit.render(arch, PhraseTarget(pid), build_params(arch, params), name, os_=16)[:n]; B anchors: phrase3.json B with pdW=pdG=0 (R1: post low-pass 190.9 Hz, L130: 130 Hz); C anchors: measurements/fits/bound_phrase{2,5}_C.json (test 11 C bounded fit)",
+  "as_heard_correlation": 0.9997418562965845,
+  "as_heard_start_s": 8.266666666666667,
+  "raw_sha256": "5f4d45f1f9248b1dc871dc7a468242895d26ed29c042fd97765139d8b6ba4941"
+ }
+}
