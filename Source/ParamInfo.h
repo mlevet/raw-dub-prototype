@@ -84,6 +84,8 @@ inline constexpr std::array<ParamInfo, (size_t) BassParamID::Count> kBassParams 
     row ("Engine",          0.0f,   3.0f),      // Bass V3: generator index per note: 0 A, 1 D, 2 F, 3 C (F and C not built yet); values past the engines that exist play A
     row ("Decay",           0.0f,   60.0f),     // dB/s, frame envelope
     row ("Release",         20.0f,  400.0f),    // ms, frame envelope
+    row ("Register Weight", -1.0f,  1.0f),      // engine A, per octave above 43.65 Hz (lab pdW)
+    row ("Register Grit",   -1.0f,  1.0f),      // engine A, per octave above 43.65 Hz (lab pdG)
 }};
 
 inline constexpr std::array<ParamInfo, (size_t) KickParamID::Count> kKickParams {{

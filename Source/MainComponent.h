@@ -528,7 +528,7 @@ private:
     // Amount(8), Filter Decay(9), Drive Transient Amount(10) - matches
     // BassParamID's declaration order exactly. Each row can independently
     // grow a curve editor - see CurveableParamRow.
-    std::array<CurveableParamRow, 21> bassCurveRows; // BassParamID order (0..19), Delay Send (20)
+    std::array<CurveableParamRow, 23> bassCurveRows; // BassParamID order (0..21), Delay Send (22)
     // Volume - continuously-read per-block mixing control, not a
     // trigger-time snapshot, so it doesn't fit this mechanism (see
     // ParamID.h) - headed to a future mixer page instead. Delay Send
@@ -549,7 +549,7 @@ private:
     juce::Label bassSoundHeading { {}, "Timbre" };
     juce::Label bassMotionHeading { {}, "Note" };
     void refreshBassEngine(); // button states + which rows apply to the current engine
-    std::array<juce::String, 20> bassAName;   // the engine-A names of the rows other engines rename (set at setup)
+    std::array<juce::String, 22> bassAName;   // the engine-A names of the rows other engines rename (set at setup)
     juce::Label bassLengthLabel { {}, "Length" };
     std::array<juce::TextButton, 4> bassLengthButtons;
     std::array<juce::TextButton, maxPages> bassPageButtons;

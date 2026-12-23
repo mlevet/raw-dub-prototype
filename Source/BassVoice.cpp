@@ -130,8 +130,11 @@ void BassVoice::runTick()
     }
     bassv2::Targets tg;
     tg.f0 = f0;
-    tg.b = bassv2::weightBias (contKnob (BassParamID::Weight));
-    tg.g = std::clamp (contKnob (BassParamID::Grit), 0.0f, 1.0f);
+    // Register (engine A): Weight and Grit move with the note, by a slope per octave above kRegisterRefHz (0 = the rows as they are, bit-exact with V2)
+    const float regW = knob (BassParamID::RegisterWeight), regG = knob (BassParamID::RegisterGrit);
+    const double octaves = (regW != 0.0f || regG != 0.0f) ? std::log2 (glideFreq / kRegisterRefHz) : 0.0;
+    tg.b = bassv2::weightBias (regW != 0.0f ? (float) std::clamp (contKnob (BassParamID::Weight) + (double) regW * octaves, 0.0, 1.0) : contKnob (BassParamID::Weight));
+    tg.g = std::clamp (regG != 0.0f ? (float) (contKnob (BassParamID::Grit) + (double) regG * octaves) : contKnob (BassParamID::Grit), 0.0f, 1.0f);
     tg.w = bassv2::foldDepth (contKnob (BassParamID::Fold));
     tg.f = bassv2::focusDepth (contKnob (BassParamID::Focus));
     tg.I = bassv2::metalIndex (contKnob (BassParamID::Metal));

@@ -75,6 +75,7 @@ public:
 private:
     static constexpr double attackTau = 0.003, chokeTau = 0.008;
     double releaseTau = 0.1, decayDbPerSec = 0.0;   // per note (snapshot): Release and Decay
+    static constexpr double kRegisterRefHz = 43.65; // Register: the pitch at which Weight and Grit are what their rows say (the lab's pd_ref)
     // the held level: 1 for a flat hold, else it falls at decayDbPerSec down to -60 dB (the lab's envelope, dec_db_s)
     double decayGain (double tt) const { return decayDbPerSec > 0.0 ? std::max (0.001, std::pow (10.0, -decayDbPerSec * tt / 20.0)) : 1.0; }
     void applyTrigger (int semitoneOffset, float levelGain, const BassVoicingOverrides& ov, bool accent);

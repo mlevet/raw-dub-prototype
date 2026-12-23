@@ -2253,7 +2253,7 @@ static void testBassV2Skeleton()
 {
     std::cout << "\n== Bass V2 skeleton (P2)\n";
     expect ("kBassParams size == Count", (int) kBassParams.size() == (int) BassParamID::Count);
-    expect ("Bass has 20 parameters (V2's 16 + Tone, Engine, Decay, Release) and fits the instrument cap", (int) BassParamID::Count == 20 && (int) BassParamID::Count <= maxParamsPerInstrument);
+    expect ("Bass has 22 parameters (V2's 16 + Tone, Engine, Decay, Release, Register Weight, Register Grit) and fits the instrument cap", (int) BassParamID::Count == 22 && (int) BassParamID::Count <= maxParamsPerInstrument);
     juce::StringArray names; int continuous = 0;
     for (int i = 0; i < (int) BassParamID::Count; ++i)
     {
@@ -2871,7 +2871,7 @@ static void testBassTone (const juce::File& file)
     {
         expect ("Engine row: default 0, trigger rate, 0..3", BassVoice::defaultOf (BassParamID::Engine) == 0.0f && kBassParams[(size_t) BassParamID::Engine].rate == ParamRate::trigger
                 && kBassParams[(size_t) BassParamID::Engine].min == 0.0f && kBassParams[(size_t) BassParamID::Engine].max == 3.0f);
-        expect ("Engine, Decay and Release are appended after Tone (older projects keep their numbering)", (int) BassParamID::Engine == (int) BassParamID::Tone + 1 && (int) BassParamID::Release == (int) BassParamID::Count - 1);
+        expect ("Engine, Decay and Release are appended after Tone (older projects keep their numbering)", (int) BassParamID::Engine == (int) BassParamID::Tone + 1 && (int) BassParamID::Release == (int) BassParamID::Tone + 3);
         expect ("engineIndex: rounds, and anything past the engines that exist is A", engineIndex (0.0f) == 0 && engineIndex (0.4f) == 0 && engineIndex (-1.0f) == 0 && engineIndex (1.0f) == kEngineD && engineIndex (2.0f) == kEngineF && engineIndex (3.0f) == kEngineC && engineIndex (4.0f) == 0 && engineIndex (99.0f) == 0);
         expect ("Engine 0 and an engine that does not exist render the same bits", render (1.0f) == [&]
         {
@@ -2978,6 +2978,43 @@ static void testBassTone (const juce::File& file)
                 for (const auto& pv : pr.values) dPresets = dPresets || (pv.paramId == (int) BassParamID::Engine && pv.value == d);
         expect ("the D presets exist and select engine D", dPresets);
         expect ("Weight on D: dCutoffU inverts dCutoffHz; the anchor cutoff 143.26 Hz maps to 0.2571", std::abs (dCutoffU (dCutoffHz (0.37)) - 0.37) < 1e-12 && std::abs (dCutoffU (143.26263975046595) - 0.2571) < 1e-3);
+    }
+    // Register on engine A: Weight and Grit move with the note
+    {
+        const double fs = 44100.0;
+        auto render = [&] (int semitones, float regW, float regG)
+        {
+            BassVoice v; v.prepare (fs);
+            v.getParam (BassParamID::Length)->store (900.0f); v.getParam (BassParamID::Weight)->store (0.3f); v.getParam (BassParamID::Grit)->store (0.4f);
+            v.getParam (BassParamID::RegisterWeight)->store (regW); v.getParam (BassParamID::RegisterGrit)->store (regG);
+            std::vector<float> out ((size_t) (1.0 * fs), 0.0f);
+            v.trigger (semitones, 1.0f, {}, false);
+            for (int i = 0; i < (int) out.size(); i += 256) v.renderAdd (out.data() + i, std::min (256, (int) out.size() - i), 1.0);
+            return out;
+        };
+        {   // Tune is stored as a float (43.65f), the reference is 43.65: a few 1e-8 octave, far below anything audible
+            const auto withReg = render (0, 0.8f, -0.5f), without = render (0, 0.0f, 0.0f);
+            double d = 0, s = 1e-30;
+            for (size_t i = 0; i < without.size(); ++i) { d += (double) (withReg[i] - without[i]) * (withReg[i] - without[i]); s += (double) without[i] * without[i]; }
+            expect ("Register at the reference pitch (43.65 Hz) changes nothing (below -100 dB)", 10.0 * std::log10 (d / s + 1e-30) < -100.0);
+        }
+        expect ("Register 0 on a note an octave up is the plain note", render (12, 0.0f, 0.0f) == render (12, 0.0f, 0.0f) && render (12, 0.5f, 0.0f) != render (12, 0.0f, 0.0f));
+        expect ("Register Grit also moves the upper note", render (12, 0.0f, 0.4f) != render (12, 0.0f, 0.0f));
+        // one octave up with RegisterWeight 0.3 sounds as the plain voice with Weight 0.3 + 0.3 (to float precision)
+        BassVoice plain; plain.prepare (fs);
+        plain.getParam (BassParamID::Length)->store (900.0f); plain.getParam (BassParamID::Weight)->store (0.6f); plain.getParam (BassParamID::Grit)->store (0.4f);
+        std::vector<float> ref ((size_t) fs, 0.0f);
+        plain.trigger (12, 1.0f, {}, false);
+        for (int i = 0; i < (int) ref.size(); i += 256) plain.renderAdd (ref.data() + i, std::min (256, (int) ref.size() - i), 1.0);
+        const auto reg = render (12, 0.3f, 0.0f);
+        double d = 0, s = 1e-30;
+        for (size_t i = 0; i < ref.size(); ++i) { d += (double) (ref[i] - reg[i]) * (ref[i] - reg[i]); s += (double) ref[i] * ref[i]; }
+        expect ("Register Weight 0.3 an octave up equals Weight + 0.3 (difference below -60 dB)", 10.0 * std::log10 (d / s + 1e-30) < -60.0);
+        bool elastic = false;
+        for (const auto& pr : bassPresets())
+            if (juce::String (pr.name) == "Elastic")
+                for (const auto& pv : pr.values) elastic = elastic || (pv.paramId == (int) BassParamID::RegisterWeight && pv.value > 0.7f);
+        expect ("the Elastic preset carries the anchor's Register", elastic);
     }
     // engine F (additive)
     {

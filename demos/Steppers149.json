@@ -3561,7 +3561,9 @@
         "Tone": 1.0,
         "Engine": 0.0,
         "Decay": 0.0,
-        "Release": 100.0
+        "Release": 100.0,
+        "Register Weight": 0.0,
+        "Register Grit": 0.0
       },
       "settings": {
         "legato": false

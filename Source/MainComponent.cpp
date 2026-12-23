@@ -705,7 +705,7 @@ MainComponent::MainComponent()
         // (saturation) -> filter (Cutoff/Resonance) -> envelope (Length),
         // AM Depth, then the three Transient modules. currentInstrumentTab
         // 1 = Bass, see switchInstrumentTab.
-        // the twenty Bass parameters in BassParamID order; the six timbre ones store a normalised 0..1 value (tapers in BassV2Mapping.h)
+        // the Bass parameters in BassParamID order; the six timbre ones store a normalised 0..1 value (tapers in BassV2Mapping.h)
         struct RowSpec { const char* name; BassParamID id; double minV, maxV, step; };
         const RowSpec specs[] = {
             { "Tune",        BassParamID::Tune,            30.0, 120.0,  1.0 },
@@ -727,7 +727,9 @@ MainComponent::MainComponent()
             { "Tone",              BassParamID::Tone,            0.0,  1.0,    0.0 },
             { "Engine",            BassParamID::Engine,          0.0,  3.0,    1.0 },   // A, D (F and C later); shown once a second engine exists
             { "Decay",             BassParamID::Decay,           0.0,  60.0,   0.5 },
-            { "Release",           BassParamID::Release,         20.0, 400.0,  1.0 },   // interval 0 = continuous (no quantisation); text in Hz via ParamText.h
+            { "Release",           BassParamID::Release,         20.0, 400.0,  1.0 },
+            { "Register Weight",   BassParamID::RegisterWeight, -1.0,  1.0,    0.01 },   // engine A: per octave above 43.65 Hz
+            { "Register Grit",     BassParamID::RegisterGrit,   -1.0,  1.0,    0.01 },
         };
         static_assert (std::size (specs) == (size_t) BassParamID::Count);
         for (size_t i = 0; i < std::size (specs); ++i)
@@ -2476,7 +2478,7 @@ int MainComponent::layoutBassSection (juce::Rectangle<int> area)
     auto row = [&] (BassParamID id) { layoutCurveRow (bassCurveRows[(size_t) id]); };
     bassSoundHeading.setBounds (area.removeFromTop (22));
     area.removeFromTop (4);
-    for (auto id : { BassParamID::Engine, BassParamID::Weight, BassParamID::Grit, BassParamID::Focus, BassParamID::Fold, BassParamID::Metal, BassParamID::MetalRatio, BassParamID::Instability, BassParamID::Tone })
+    for (auto id : { BassParamID::Engine, BassParamID::Weight, BassParamID::Grit, BassParamID::Focus, BassParamID::Fold, BassParamID::Metal, BassParamID::MetalRatio, BassParamID::Instability, BassParamID::Tone, BassParamID::RegisterWeight, BassParamID::RegisterGrit })
         row (id);
 
     area.removeFromTop (6);
@@ -3574,7 +3576,9 @@ void MainComponent::refreshBassEngine()
         r.slider.updateText();
     }
     bassCurveRows[(size_t) BassParamID::MetalRatio].hidden = eng != RawDub::bassv2::kEngineA;   // A's metal ratio does nothing on D, F or C
-    bassCurveRows[(size_t) BassParamID::Instability].hidden = eng == RawDub::bassv2::kEngineC;   // there is no pulse width to sweep on C
+    bassCurveRows[(size_t) BassParamID::Instability].hidden = eng == RawDub::bassv2::kEngineC;
+    for (auto id : { BassParamID::RegisterWeight, BassParamID::RegisterGrit })
+        bassCurveRows[(size_t) id].hidden = eng != RawDub::bassv2::kEngineA;   // Register belongs to engine A for now (the plan keeps it from spreading before it is heard)   // there is no pulse width to sweep on C
     bool legato = engine.bass.legato.load();
     bassLegatoButton.setColour (juce::TextButton::buttonColourId, legato ? juce::Colours::black : juce::Colours::white);
     bassLegatoButton.setColour (juce::TextButton::textColourOffId, legato ? juce::Colours::white : juce::Colours::black);

@@ -72,7 +72,7 @@ static int renderDirect (const juce::var& spec, const juce::File& outDir, double
 static int renderVoice (const juce::var& spec, const juce::File& outDir, double sr, const juce::String& name)
 {
     static const char* const names[] = { "Tune", "Weight", "Grit", "Focus", "Fold", "Metal", "MetalRatio", "Instability", "Settle", "Speed",
-                                         "Length", "Glide", "Drift", "AccentMetalFold", "AccentFocus", "AccentDecay", "Tone", "Engine", "Decay", "Release" };
+                                         "Length", "Glide", "Drift", "AccentMetalFold", "AccentFocus", "AccentDecay", "Tone", "Engine", "Decay", "Release", "RegisterWeight", "RegisterGrit" };
     BassVoice v;
     v.prepare (sr);
     if (auto* obj = spec["params"].getDynamicObject())
@@ -148,7 +148,7 @@ int main (int argc, char* argv[])
     e.delay.bypass.store (true);
 
     static const char* const names[] = { "Tune", "Weight", "Grit", "Focus", "Fold", "Metal", "MetalRatio", "Instability", "Settle", "Speed",
-                                         "Length", "Glide", "Drift", "AccentMetalFold", "AccentFocus", "AccentDecay", "Tone", "Engine", "Decay", "Release" };
+                                         "Length", "Glide", "Drift", "AccentMetalFold", "AccentFocus", "AccentDecay", "Tone", "Engine", "Decay", "Release", "RegisterWeight", "RegisterGrit" };
     auto idOf = [] (const juce::String& n) -> int
     {
         for (int i = 0; i < (int) BassParamID::Count; ++i)
