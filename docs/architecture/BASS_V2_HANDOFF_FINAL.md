@@ -33,7 +33,7 @@ x86 untested; Linux golden stale (not re-recorded after the Bass change); real-t
 
 ## Resuming
 ```
-cd /Users/matthieulevet/PycharmProjects/RawDubPrototype
+cd <path to the RawDubPrototype checkout>
 git status && git log --oneline -12 && git branch -vv
 Tools/check.sh
 open -n "build/RawDubPrototype_artefacts/Release/Raw Dub Prototype.app"
