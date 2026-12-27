@@ -37,7 +37,23 @@ target_sources(RawDubPrototype PRIVATE
     Source/SkankSynth.h
     Source/SkankSynth.cpp
     Source/SnareSynth.h
+    Source/ClapSynth.h
+    Source/ClapCore.h
+    Source/ClapShapes.h
+    Source/BlockSynth.h
+    Source/BlockCore.h
+    Source/BlockShapes.h
+    Source/ShakerSynth.h
+    Source/ShakerCore.h
+    Source/ShakerShapes.h
+    Source/HatSynth.h
+    Source/HatCore.h
+    Source/HatShapes.h
     Source/SnareSynth.cpp
+    Source/ClapSynth.cpp
+    Source/BlockSynth.cpp
+    Source/ShakerSynth.cpp
+    Source/HatSynth.cpp
     Source/HiHatSynth.h
     Source/HiHatSynth.cpp
     Source/DubDelay.h
@@ -88,6 +104,10 @@ target_sources(RawDubRender PRIVATE
     Source/BassVoice.cpp
     Source/SkankSynth.cpp
     Source/SnareSynth.cpp
+    Source/ClapSynth.cpp
+    Source/BlockSynth.cpp
+    Source/ShakerSynth.cpp
+    Source/HatSynth.cpp
     Source/HiHatSynth.cpp
     Source/DubDelay.cpp
     Source/Sampler.cpp
@@ -121,6 +141,10 @@ target_sources(RawDubTests PRIVATE
     Source/BassVoice.cpp
     Source/SkankSynth.cpp
     Source/SnareSynth.cpp
+    Source/ClapSynth.cpp
+    Source/BlockSynth.cpp
+    Source/ShakerSynth.cpp
+    Source/HatSynth.cpp
     Source/HiHatSynth.cpp
     Source/DubDelay.cpp
     Source/Sampler.cpp
@@ -132,6 +156,13 @@ target_compile_definitions(RawDubTests PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
 )
+
+# One AudioEngine is about 1 MB and several tests keep half a dozen of them in a single frame: every new drum engine adds ~20 KB per engine instance across
+# the 16 slots and pushed the 8 MB default main-thread stack over the edge (segfault). The test binary asks for a 64 MB main-thread stack; the app keeps
+# its AudioEngine as a member of a heap-allocated component.
+if(APPLE)
+    target_link_options(RawDubTests PRIVATE -Wl,-stack_size,0x4000000)
+endif()
 
 target_link_libraries(RawDubTests PRIVATE
     juce::juce_audio_formats
@@ -155,6 +186,10 @@ target_sources(RawDubDemo PRIVATE
     Source/BassVoice.cpp
     Source/SkankSynth.cpp
     Source/SnareSynth.cpp
+    Source/ClapSynth.cpp
+    Source/BlockSynth.cpp
+    Source/ShakerSynth.cpp
+    Source/HatSynth.cpp
     Source/HiHatSynth.cpp
     Source/DubDelay.cpp
     Source/Sampler.cpp
@@ -185,6 +220,10 @@ target_sources(RawDubBassParity PRIVATE
     Source/BassVoice.cpp
     Source/SkankSynth.cpp
     Source/SnareSynth.cpp
+    Source/ClapSynth.cpp
+    Source/BlockSynth.cpp
+    Source/ShakerSynth.cpp
+    Source/HatSynth.cpp
     Source/HiHatSynth.cpp
     Source/DubDelay.cpp
     Source/Sampler.cpp
@@ -204,6 +243,10 @@ set(RAWDUB_ENGINE_SOURCES
     Source/BassVoice.cpp
     Source/SkankSynth.cpp
     Source/SnareSynth.cpp
+    Source/ClapSynth.cpp
+    Source/BlockSynth.cpp
+    Source/ShakerSynth.cpp
+    Source/HatSynth.cpp
     Source/HiHatSynth.cpp
     Source/DubDelay.cpp
     Source/Sampler.cpp

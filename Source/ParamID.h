@@ -131,6 +131,18 @@ enum class KickParamID
     KnockDecay,
     Click,
     Asym,
+    // Sweep engine (SweepCore.h) - appended. The shared rows keep their meaning in Sweep: Sweep = Drop (semitones),
+    // Punch = Drop Time, Decay = Body, Cutoff = Noise Color; Tune/Attack/Hold/Knock/Click/Asym/Resonance do nothing there.
+    SweepPitch,        // where the pitch lands, Hz (Tune stops at 120 Hz: toms need more)
+    SweepNoise,        // noise level relative to the body
+    SweepNoiseDecay,   // noise decay, ms
+    SweepTail,         // share of the pitch fall that is slow (0 = one exponential)
+    SweepOvertone,     // ratio of the second partial to the body (1.2-4)
+    SweepOvertoneLevel, // its level relative to the body
+    SweepBodyShape,     // 1 = exponential body, up to 3 = flatter then cut
+    SweepOvertoneDecay, // how long the second partial lasts, as a multiple of Body
+    SweepHarmonics,     // 2nd and 3rd harmonics of the body, gliding and decaying with it (a richer waveform)
+    SweepSub,           // a short very low thump (33 Hz) under the body: both HR-16 toms have one
     Count,
 };
 
@@ -158,6 +170,9 @@ enum class SnareParamID
     // Modal engine (SOUND_PLAN.txt Phase 6) - appended.
     Ring,
     Crack,
+    // Sweep engine (a falling-pitch body, SweepCore.h) - appended.
+    Drop,       // how far the body's pitch falls, in semitones (Tune is where it lands)
+    DropTime,   // how fast it falls: time constant, ms
     Count,
 };
 
@@ -236,7 +251,59 @@ enum class LeadParamID
     Count,
 };
 
+// The Clap engine (ClapCore.h): hands, a noise body and a tail that a gate can cut. Character picks the clap itself (0 Clap, 1 Gated: the spectra and the
+// burst pattern of the two HR-16 claps); it is a switch (ClapSynth::character), not a knob, so it is not in this list.
+enum class ClapParamID
+{
+    Color,      // shifts the spectrum up or down, octaves
+    Hands,      // how many hands (noise bursts), 1-6
+    Spread,     // time between hands, ms
+    Body,       // how long each burst lasts, ms
+    Tail,       // level of the tail
+    TailLen,    // how long the tail takes to die, ms
+    Gate,       // where the tail is cut, ms (the top of the range = no cut)
+    Drive,
+    Count,
+};
+
+// The Block engine (BlockCore.h): a few damped resonances, a click and a little noise. Character picks the block (0 Loblock, 1 Hiblock, 2 Jam Block,
+// 3 Synth Block: the four Alesis HR-16 blocks); it is a switch (BlockSynth::character), not a knob, so it is not in this list.
+enum class BlockParamID
+{
+    Pitch,      // semitones
+    Decay,      // length of the resonances and the noise, times the fitted one
+    Click,      // level of the click, times the fitted one
+    Noise,      // level of the body noise, times the fitted one
+    Drive,
+    Count,
+};
+
+// The Shaker engine (ShakerCore.h): a bright noise that swells and dies away. Character picks the shaker (0 Shaker: the Alesis HR-16 one); it is a switch
+// (ShakerSynth::character), not a knob, so it is not in this list.
+enum class ShakerParamID
+{
+    Color,      // shifts the spectrum up or down, octaves
+    Attack,     // length of the swell, times the fitted one
+    Decay,      // length of the fall, times the fitted one
+    Drive,
+    Count,
+};
+
+// The Hat engine (HatCore.h): one of the ten Alesis HR-16 hats rebuilt from noise, rings and a knock. Character picks the hat (HatSynth::character), a switch, not a knob.
+enum class HatParamID
+{
+    Color,      // shifts the spectrum and the rings up or down, octaves
+    Attack,     // length of the onset, times the fitted one
+    Decay,      // length of the fall, times the fitted one
+    Drive,
+    Count,
+};
+
 static_assert ((int) HiHatParamID::Count <= maxParamsPerInstrument, "HiHatParamID exceeds maxParamsPerInstrument - bump the cap in this file");
 static_assert ((int) PercParamID::Count  <= maxParamsPerInstrument, "PercParamID exceeds maxParamsPerInstrument - bump the cap in this file");
+static_assert ((int) ShakerParamID::Count <= maxParamsPerInstrument, "ShakerParamID exceeds maxParamsPerInstrument - bump the cap in this file");
+static_assert ((int) HatParamID::Count <= maxParamsPerInstrument, "HatParamID exceeds maxParamsPerInstrument - bump the cap in this file");
+static_assert ((int) BlockParamID::Count <= maxParamsPerInstrument, "BlockParamID exceeds maxParamsPerInstrument - bump the cap in this file");
+static_assert ((int) ClapParamID::Count  <= maxParamsPerInstrument, "ClapParamID exceeds maxParamsPerInstrument - bump the cap in this file");
 static_assert ((int) LeadParamID::Count  <= maxParamsPerInstrument, "LeadParamID exceeds maxParamsPerInstrument - bump the cap in this file");
 }

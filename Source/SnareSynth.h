@@ -5,6 +5,7 @@
 #include "ParamID.h"
 #include "Sampler.h"
 #include "Resonator.h"
+#include "SweepCore.h"
 
 namespace RawDub
 {
@@ -20,6 +21,8 @@ struct SnareVoicingOverrides
     float drive = -1.0f;
     float ringMs = -1.0f;
     float crack = -1.0f;
+    float dropSt = -1.0f;     // Sweep engine: semitones the body falls
+    float dropMs = -1.0f;     // Sweep engine: speed of the fall (time constant)
     float sampleLevel = -1.0f;
     float sampleTune = unsetParam;   // bipolar: -1 is a real value
     float synthLevel = -1.0f;
@@ -68,16 +71,24 @@ public:
     // Dub's) ringing for Ring ms, plus a hard Crack transient; Noise Mix
     // and Decay then only shape the noise (snare wires). Classic (0) is
     // the original sine + noise voice, untouched.
-    std::atomic<int> engine { 0 };        // 0 Classic, 1 Modal
+    std::atomic<int> engine { 0 };        // 0 Classic, 1 Modal, 2 Sweep
     std::atomic<int> modeSet { 0 };       // index into modeSets (Resonator.h)
     std::atomic<float> ringMs { 150.0f }; // mode ring time constant
     std::atomic<float> crack { 0.3f };    // 0-1
+    // Sweep engine (SweepCore.h): a body that falls in pitch plus filtered noise. Tune = where the pitch lands, Drop = how many semitones it fell from,
+    // Drop Time = how fast, Ring = how long the body lasts, Noise Mix = balance, Decay = how long the noise lasts, Cutoff = colour of the noise
+    // (8000 = open, no filter), Drive after. Resonance and Crack do nothing here. The Snar5 anchor: Tune 111.7, Drop 9.8, Drop Time 71.8, Ring 61.4, Noise Mix 0.3, Decay 47.
+    std::atomic<float> dropSt { 9.8f };
+    std::atomic<float> dropMs { 72.0f };
 
 private:
     void renderSynth (double* out, int numSamples); // the synthesized voice only, overwriting out
     ModalBank modal;
     CrackBurst crackBurst;
     bool modalSnapshot = false;
+    SweepCore sweep;
+    bool sweepSnapshot = false;
+    static constexpr double sweepGain = 1.0;   // level of the Sweep engine relative to the others (calibrated, see docs/architecture/DRUM_SWEEP_ENGINE.md)
     static constexpr double modalGain = 0.5; // a struck bank of 3-5 unit modes, brought near the Classic voice's level
     std::vector<double> synthBuffer;
     double sampleRate = 44100.0;

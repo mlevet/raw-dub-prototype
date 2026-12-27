@@ -40,6 +40,10 @@
 #include "../Source/SnareSynth.h"
 #include "../Source/HiHatSynth.h"
 #include "../Source/PercSynth.h"
+#include "../Source/ClapSynth.h"
+#include "../Source/BlockSynth.h"
+#include "../Source/ShakerSynth.h"
+#include "../Source/HatSynth.h"
 #include "../Source/LeadSynth.h"
 #include "../Source/InstrumentPreset.h"
 #include "../Source/DubDelay.h"
@@ -90,6 +94,10 @@ int main (int argc, char* argv[])
     SnareSynth snare;
     HiHatSynth hihat;
     PercSynth perc;
+    ClapSynth clap;
+    BlockSynth block;
+    ShakerSynth shaker;
+    HatSynth hat;
     LeadSynth lead;
 
     // The synths hold no mix state any more: each tool voice keeps its own
@@ -97,7 +105,7 @@ int main (int argc, char* argv[])
     // the gain to renderAdd. "volume=" sets it.
     std::atomic<float> kickVol { defaultMixLevel (VoiceId::Kick) }, bassVol { defaultMixLevel (VoiceId::Bass) },
                        skankVol { defaultMixLevel (VoiceId::Skank) }, snareVol { defaultMixLevel (VoiceId::Snare) },
-                       hihatVol { defaultMixLevel (VoiceId::HiHat) }, percVol { defaultMixLevel (VoiceId::Perc) },
+                       hihatVol { defaultMixLevel (VoiceId::HiHat) }, percVol { defaultMixLevel (VoiceId::Perc) }, clapVol { defaultMixLevel (VoiceId::Snare) }, blockVol { defaultMixLevel (VoiceId::Snare) }, shakerVol { defaultMixLevel (VoiceId::Snare) }, hatVol { defaultMixLevel (VoiceId::Snare) },
                        leadVol { defaultMixLevel (VoiceId::Lead) };
 
     std::map<juce::String, Instrument> instruments;
@@ -109,6 +117,14 @@ int main (int argc, char* argv[])
                               { "hold", setter (*kick.getParam (KickParamID::Hold)) }, { "knockLevel", setter (*kick.getParam (KickParamID::KnockLevel)) },
                               { "knockTune", setter (*kick.getParam (KickParamID::KnockTune)) }, { "knockDecay", setter (*kick.getParam (KickParamID::KnockDecay)) },
                               { "click", setter (*kick.getParam (KickParamID::Click)) }, { "asym", setter (*kick.getParam (KickParamID::Asym)) },
+                              { "engine", setter (kick.engine) }, { "sweepPitch", setter (*kick.getParam (KickParamID::SweepPitch)) },
+                              { "sweepNoise", setter (*kick.getParam (KickParamID::SweepNoise)) }, { "sweepNoiseDecay", setter (*kick.getParam (KickParamID::SweepNoiseDecay)) },
+                              { "sweepTail", setter (*kick.getParam (KickParamID::SweepTail)) }, { "sweepOvertone", setter (*kick.getParam (KickParamID::SweepOvertone)) },
+                              { "sweepOvertoneLevel", setter (*kick.getParam (KickParamID::SweepOvertoneLevel)) },
+                              { "sweepBodyShape", setter (*kick.getParam (KickParamID::SweepBodyShape)) },
+                              { "sweepOvertoneDecay", setter (*kick.getParam (KickParamID::SweepOvertoneDecay)) },
+                              { "sweepHarmonics", setter (*kick.getParam (KickParamID::SweepHarmonics)) },
+                              { "sweepSub", setter (*kick.getParam (KickParamID::SweepSub)) },
                               { "sampleLevel", setter (kick.layers.sampleLevel) }, { "sampleTune", setter (kick.layers.sampleTune) },
                               { "synthLevel", setter (kick.layers.synthLevel) }, { "bits", setter (kick.layers.bits) },
                               { "crush", setter (kick.layers.crushHz) },
@@ -145,7 +161,8 @@ int main (int argc, char* argv[])
                                { "synthLevel", setter (snare.layers.synthLevel) }, { "bits", setter (snare.layers.bits) },
                                { "crush", setter (snare.layers.crushHz) }, { "volume", setter (snareVol) },
                                { "engine", setter (snare.engine) }, { "modeSet", setter (snare.modeSet) },
-                               { "ring", setter (snare.ringMs) }, { "crack", setter (snare.crack) } },
+                               { "ring", setter (snare.ringMs) }, { "crack", setter (snare.crack) },
+                               { "drop", setter (snare.dropSt) }, { "dropTime", setter (snare.dropMs) } },
                              "....x.......x...",
                              [&] (int) { snare.trigger(); },
                              [&] (float* o, int n) { snare.renderAdd (o, n, (double) snareVol.load()); } };
@@ -168,6 +185,44 @@ int main (int argc, char* argv[])
                             "...x...x...x...x",
                             [&] (int) { perc.trigger(); },
                             [&] (float* o, int n) { perc.renderAdd (o, n, (double) percVol.load()); } };
+
+    instruments["clap"] = { { { "color", setter (clap.color) }, { "hands", setter (clap.hands) }, { "spread", setter (clap.spreadMs) }, { "body", setter (clap.bodyMs) },
+                              { "tail", setter (clap.tail) }, { "tailLen", setter (clap.tailLenMs) }, { "gate", setter (clap.gateMs) }, { "drive", setter (clap.drive) },
+                              { "character", setter (clap.character) }, { "seed", setter (clap.seedOverride) }, { "volume", setter (clapVol) },
+                              { "sampleLevel", setter (clap.layers.sampleLevel) }, { "sampleTune", setter (clap.layers.sampleTune) },
+                              { "synthLevel", setter (clap.layers.synthLevel) }, { "bits", setter (clap.layers.bits) },
+                              { "crush", setter (clap.layers.crushHz) } },
+                            "x...............",
+                            [&] (int) { clap.trigger(); },
+                            [&] (float* o, int n) { clap.renderAdd (o, n, (double) clapVol.load()); } };
+
+    instruments["block"] = { { { "pitch", setter (block.pitch) }, { "decay", setter (block.decay) }, { "click", setter (block.click) }, { "noise", setter (block.noise) },
+                               { "drive", setter (block.drive) }, { "character", setter (block.character) }, { "seed", setter (block.seedOverride) },
+                               { "volume", setter (blockVol) },
+                               { "sampleLevel", setter (block.layers.sampleLevel) }, { "sampleTune", setter (block.layers.sampleTune) },
+                               { "synthLevel", setter (block.layers.synthLevel) }, { "bits", setter (block.layers.bits) },
+                               { "crush", setter (block.layers.crushHz) } },
+                             "x...............",
+                             [&] (int) { block.trigger(); },
+                             [&] (float* o, int n) { block.renderAdd (o, n, (double) blockVol.load()); } };
+
+    instruments["hat"] = { { { "color", setter (hat.color) }, { "attack", setter (hat.attack) }, { "decay", setter (hat.decay) }, { "drive", setter (hat.drive) },
+                             { "character", setter (hat.character) }, { "seed", setter (hat.seedOverride) }, { "volume", setter (hatVol) },
+                             { "sampleLevel", setter (hat.layers.sampleLevel) }, { "sampleTune", setter (hat.layers.sampleTune) },
+                             { "synthLevel", setter (hat.layers.synthLevel) }, { "bits", setter (hat.layers.bits) },
+                             { "crush", setter (hat.layers.crushHz) } },
+                           "x...............",
+                           [&] (int) { hat.trigger(); },
+                           [&] (float* o, int n) { hat.renderAdd (o, n, (double) hatVol.load()); } };
+
+    instruments["shaker"] = { { { "color", setter (shaker.color) }, { "attack", setter (shaker.attack) }, { "decay", setter (shaker.decay) }, { "drive", setter (shaker.drive) },
+                                { "character", setter (shaker.character) }, { "seed", setter (shaker.seedOverride) }, { "volume", setter (shakerVol) },
+                                { "sampleLevel", setter (shaker.layers.sampleLevel) }, { "sampleTune", setter (shaker.layers.sampleTune) },
+                                { "synthLevel", setter (shaker.layers.synthLevel) }, { "bits", setter (shaker.layers.bits) },
+                                { "crush", setter (shaker.layers.crushHz) } },
+                              "x...............",
+                              [&] (int) { shaker.trigger(); },
+                              [&] (float* o, int n) { shaker.renderAdd (o, n, (double) shakerVol.load()); } };
 
     {
         ParamMap leadParams { { "engine", setter (lead.engine) }, { "legato", setter (lead.legato) }, { "volume", setter (leadVol) } };
@@ -196,7 +251,7 @@ int main (int argc, char* argv[])
     double bpm = 149.0, tailSeconds = 1.0, sampleRate = 44100.0, delaySend = 0.0;
     SampleStore samples;
     std::map<juce::String, DrumLayers*> drumLayers { { "kick", &kick.layers }, { "snare", &snare.layers }, { "hihat", &hihat.layers },
-                                                     { "perc", &perc.layers } };
+                                                     { "perc", &perc.layers }, { "clap", &clap.layers }, { "block", &block.layers }, { "shaker", &shaker.layers }, { "hat", &hat.layers } };
     DubDelay delay;
     std::map<juce::String, std::function<void (float)>> delayParams {
         { "delay.sync", [&] (float v) { delay.syncDivision.store ((int) v); } }, { "delay.time", setter (delay.timeMs) },
@@ -318,6 +373,10 @@ int main (int argc, char* argv[])
     snare.prepare (sampleRate);
     hihat.prepare (sampleRate);
     perc.prepare (sampleRate);
+    clap.prepare (sampleRate);
+    block.prepare (sampleRate);
+    shaker.prepare (sampleRate);
+    hat.prepare (sampleRate);
     lead.prepare (sampleRate);
 
     // same step length as AudioEngine::samplesPerStep (16th notes),

@@ -81,7 +81,7 @@ inline constexpr std::array<ParamInfo, (size_t) BassParamID::Count> kBassParams 
     row ("AccentFocus",     0.0f,   1.0f),
     row ("AccentDecay",     20.0f,  1000.0f),
     detail::contRow ("Tone",        0.0f, 1.0f),        // Bass V3: post low-pass, 1.0 = Open
-    row ("Engine",          0.0f,   3.0f),      // Bass V3: generator index per note: 0 A, 1 D, 2 F, 3 C (F and C not built yet); values past the engines that exist play A
+    row ("Engine",          0.0f,   4.0f),      // Bass V3: generator index per note: 0 A, 1 D, 2 F, 3 C, 4 E (FM); values past the engines that exist play A
     row ("Decay",           0.0f,   60.0f),     // dB/s, frame envelope
     row ("Release",         20.0f,  400.0f),    // ms, frame envelope
     row ("Register Weight", -1.0f,  1.0f),      // engine A, per octave above 43.65 Hz (lab pdW)
@@ -103,6 +103,16 @@ inline constexpr std::array<ParamInfo, (size_t) KickParamID::Count> kKickParams 
     row ("KnockDecay",  5.0f,    100.0f),
     row ("Click",       0.0f,    1.0f),
     row ("Asym",        0.0f,    1.0f),
+    row ("SweepPitch",      20.0f,   250.0f),
+    row ("SweepNoise",      0.0f,    1.0f),
+    row ("SweepNoiseDecay", 5.0f,    300.0f),
+    row ("SweepTail",       0.0f,    1.0f),
+    row ("SweepOvertone",   1.2f,    4.0f),
+    row ("SweepOvertoneLevel", 0.0f, 0.5f),
+    row ("SweepBodyShape",  1.0f,    3.0f),
+    row ("SweepOvertoneDecay", 0.3f, 3.0f),
+    row ("SweepHarmonics",  0.0f,    0.3f),
+    row ("SweepSub",        0.0f,    0.5f),
 }};
 
 inline constexpr std::array<ParamInfo, (size_t) SkankParamID::Count> kSkankParams {{
@@ -124,6 +134,8 @@ inline constexpr std::array<ParamInfo, (size_t) SnareParamID::Count> kSnareParam
     row ("Drive",       0.0f,    1.0f),
     row ("Ring",        5.0f,    1500.0f),
     row ("Crack",       0.0f,    1.0f),
+    row ("Drop",        0.0f,    24.0f),
+    row ("DropTime",    5.0f,    400.0f),
 }};
 
 inline constexpr std::array<ParamInfo, (size_t) HiHatParamID::Count> kHiHatParams {{
@@ -141,6 +153,39 @@ inline constexpr std::array<ParamInfo, (size_t) PercParamID::Count> kPercParams 
     row ("Decay",       5.0f,    500.0f),
     row ("Drive",       0.0f,    1.0f),
     row ("Cutoff",      200.0f,  20000.0f),
+}};
+
+inline constexpr std::array<ParamInfo, (size_t) ClapParamID::Count> kClapParams {{
+    row ("Color",       -1.0f,   1.0f),
+    row ("Hands",       1.0f,    6.0f),
+    row ("Spread",      3.0f,    25.0f),
+    row ("Body",        1.0f,    20.0f),
+    row ("Tail",        0.0f,    1.0f),
+    row ("TailLen",     10.0f,   400.0f),
+    row ("Gate",        40.0f,   500.0f),
+    row ("Drive",       0.0f,    1.0f),
+}};
+
+inline constexpr std::array<ParamInfo, (size_t) BlockParamID::Count> kBlockParams {{
+    row ("Pitch",       -12.0f,  12.0f),
+    row ("Decay",       0.25f,   4.0f),
+    row ("Click",       0.0f,    2.0f),
+    row ("Noise",       0.0f,    2.0f),
+    row ("Drive",       0.0f,    1.0f),
+}};
+
+inline constexpr std::array<ParamInfo, (size_t) ShakerParamID::Count> kShakerParams {{
+    row ("Color",       -1.0f,   1.0f),
+    row ("Attack",      0.25f,   4.0f),
+    row ("Decay",       0.25f,   4.0f),
+    row ("Drive",       0.0f,    1.0f),
+}};
+
+inline constexpr std::array<ParamInfo, (size_t) HatParamID::Count> kHatParams {{
+    row ("Color",       -1.0f,   1.0f),
+    row ("Attack",      0.25f,   4.0f),
+    row ("Decay",       0.25f,   4.0f),
+    row ("Drive",       0.0f,    1.0f),
 }};
 
 inline constexpr std::array<ParamInfo, (size_t) LeadParamID::Count> kLeadParams {{
@@ -184,6 +229,10 @@ inline ParamTable drumEngineTable (DrumEngine e)
         case DrumEngine::Snare: return tableOf (kSnareParams);
         case DrumEngine::HiHat: return tableOf (kHiHatParams);
         case DrumEngine::Perc:  return tableOf (kPercParams);
+        case DrumEngine::Clap:  return tableOf (kClapParams);
+        case DrumEngine::Block: return tableOf (kBlockParams);
+        case DrumEngine::Shaker: return tableOf (kShakerParams);
+        case DrumEngine::Hat: return tableOf (kHatParams);
         case DrumEngine::Count: break;
     }
     return { nullptr, 0 };
@@ -210,6 +259,10 @@ constexpr const ParamInfo& info (SkankParamID id) { return kSkankParams[(size_t)
 constexpr const ParamInfo& info (SnareParamID id) { return kSnareParams[(size_t) id]; }
 constexpr const ParamInfo& info (HiHatParamID id) { return kHiHatParams[(size_t) id]; }
 constexpr const ParamInfo& info (PercParamID id)  { return kPercParams[(size_t) id]; }
+constexpr const ParamInfo& info (ShakerParamID id) { return kShakerParams[(size_t) id]; }
+constexpr const ParamInfo& info (HatParamID id) { return kHatParams[(size_t) id]; }
+constexpr const ParamInfo& info (BlockParamID id) { return kBlockParams[(size_t) id]; }
+constexpr const ParamInfo& info (ClapParamID id)  { return kClapParams[(size_t) id]; }
 constexpr const ParamInfo& info (LeadParamID id)  { return kLeadParams[(size_t) id]; }
 constexpr const ParamInfo& info (VoiceParamID id) { return kVoiceParams[(size_t) id]; }
 }

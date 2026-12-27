@@ -3,6 +3,10 @@
 #include "SnareSynth.h"
 #include "HiHatSynth.h"
 #include "PercSynth.h"
+#include "ClapSynth.h"
+#include "BlockSynth.h"
+#include "ShakerSynth.h"
+#include "HatSynth.h"
 #include "Sampler.h"
 #include <atomic>
 
@@ -21,6 +25,10 @@ struct DrumVoice
     SnareSynth snare { layers };
     HiHatSynth hihat { layers };
     PercSynth perc { layers };
+    ClapSynth clap { layers };
+    BlockSynth block { layers };
+    ShakerSynth shaker { layers };
+    HatSynth hat { layers };
 
     std::atomic<int> engine { 0 };    // DrumEngine; message thread writes
 
@@ -46,6 +54,10 @@ struct DrumVoice
         snare.prepare (sampleRate);
         hihat.prepare (sampleRate);
         perc.prepare (sampleRate);
+        clap.prepare (sampleRate);
+        block.prepare (sampleRate);
+        shaker.prepare (sampleRate);
+        hat.prepare (sampleRate);
     }
     void silenceAll()
     {
@@ -53,6 +65,10 @@ struct DrumVoice
         snare.silence();
         hihat.silence();
         perc.silence();
+        clap.silence();
+        block.silence();
+        shaker.silence();
+        hat.silence();
     }
     void resetAllToDefaults()
     {
@@ -60,6 +76,10 @@ struct DrumVoice
         snare.resetToDefaults();
         hihat.resetToDefaults();
         perc.resetToDefaults();
+        clap.resetEngineToDefaults();
+        block.resetEngineToDefaults();
+        shaker.resetEngineToDefaults();
+        hat.resetEngineToDefaults();
     }
 };
 }

@@ -5,6 +5,9 @@
 #include "SkankSynth.h"
 #include "SnareSynth.h"
 #include "PercSynth.h"
+#include "BlockSynth.h"
+#include "ShakerSynth.h"
+#include "HatSynth.h"
 #include "LeadSynth.h"
 #include "ParamID.h"
 
@@ -66,6 +69,30 @@ inline const std::vector<InstrumentPreset>& kickPresets()
         { "TNT",     { v (K::Tune, 41.0f), v (K::Sweep, 12.5f), v (K::Punch, 47.0f), v (K::Attack, 5.0f), v (K::Hold, 54.0f),
                        v (K::Decay, 15.0f), v (K::KnockLevel, 0.12f), v (K::KnockTune, 284.0f), v (K::KnockDecay, 98.0f),
                        v (K::Click, 0.08f), v (K::Drive, 0.08f), v (K::Asym, 0.48f), v (K::Cutoff, 8000.0f), v (K::Resonance, 0.1f) } },
+        // Sweep engine (SweepCore.h): anchors fitted on Alesis HR-16 samples (kicks and toms; the samples themselves are never copied).
+        // Landing pitch, drop (st), drop time (ms), tail share, body (ms), overtone ratio, click, noise, noise decay (ms), noise colour (Hz).
+        // Pitch curve, overtone and click are MEASURED on the sample (pitch track, spectral peaks, first 4 ms); body and noise by band-spectrogram fit.
+        { "Bd9", { v (K::SweepPitch, 38.9f), v (K::Sweep, 18.7f), v (K::Punch, 15.9f), v (K::SweepTail, 0.83f), v (K::Decay, 48.2f), v (K::SweepBodyShape, 1.36f), v (K::SweepOvertone, 2.00f),
+                       v (K::SweepOvertoneLevel, 0.00f), v (K::SweepOvertoneDecay, 1.18f), v (K::SweepHarmonics, 0.059f), v (K::SweepSub, 0.00f), v (K::Click, 0.15f), v (K::SweepNoise, 0.46f),
+                       v (K::SweepNoiseDecay, 5.0f), v (K::Cutoff, 2650.0f), v (K::Drive, 0.0f) }, 1 },
+        { "Rap Kick", { v (K::SweepPitch, 51.2f), v (K::Sweep, 23.9f), v (K::Punch, 9.0f), v (K::SweepTail, 0.08f), v (K::Decay, 51.4f), v (K::SweepBodyShape, 1.00f), v (K::SweepOvertone, 2.89f),
+                       v (K::SweepOvertoneLevel, 0.30f), v (K::SweepOvertoneDecay, 0.30f), v (K::SweepHarmonics, 0.189f), v (K::SweepSub, 0.00f), v (K::Click, 0.28f), v (K::SweepNoise, 0.30f),
+                       v (K::SweepNoiseDecay, 13.5f), v (K::Cutoff, 4020.0f), v (K::Drive, 0.0f) }, 1 },
+        { "Bd1", { v (K::SweepPitch, 60.2f), v (K::Sweep, 10.2f), v (K::Punch, 133.9f), v (K::SweepTail, 0.16f), v (K::Decay, 51.6f), v (K::SweepBodyShape, 1.00f), v (K::SweepOvertone, 1.63f),
+                       v (K::SweepOvertoneLevel, 0.30f), v (K::SweepOvertoneDecay, 0.67f), v (K::SweepHarmonics, 0.067f), v (K::SweepSub, 0.00f), v (K::Click, 0.12f), v (K::SweepNoise, 0.12f),
+                       v (K::SweepNoiseDecay, 28.1f), v (K::Cutoff, 3010.0f), v (K::Drive, 0.0f) }, 1 },
+        { "Tom5", { v (K::SweepPitch, 48.3f), v (K::Sweep, 30.0f), v (K::Punch, 7.9f), v (K::SweepTail, 0.40f), v (K::Decay, 125.0f), v (K::SweepBodyShape, 1.18f), v (K::SweepOvertone, 2.00f),
+                       v (K::SweepOvertoneLevel, 0.00f), v (K::SweepOvertoneDecay, 0.74f), v (K::SweepHarmonics, 0.051f), v (K::SweepSub, 0.11f), v (K::Click, 0.06f), v (K::SweepNoise, 0.24f),
+                       v (K::SweepNoiseDecay, 32.0f), v (K::Cutoff, 8000.0f), v (K::Drive, 0.0f) }, 1 },
+        { "Tom1", { v (K::SweepPitch, 128.0f), v (K::Sweep, 8.7f), v (K::Punch, 14.8f), v (K::SweepTail, 0.25f), v (K::Decay, 176.7f), v (K::SweepBodyShape, 1.00f), v (K::SweepOvertone, 1.95f),
+                       v (K::SweepOvertoneLevel, 0.20f), v (K::SweepOvertoneDecay, 0.30f), v (K::SweepHarmonics, 0.000f), v (K::SweepSub, 0.06f), v (K::Click, 0.30f), v (K::SweepNoise, 1.20f),
+                       v (K::SweepNoiseDecay, 28.0f), v (K::Cutoff, 2370.0f), v (K::Drive, 0.0f) }, 1 },
+        { "Tight", { v (K::SweepPitch, 99.8f), v (K::Sweep, 14.8f), v (K::Punch, 4.2f), v (K::SweepTail, 0.01f), v (K::Decay, 22.3f), v (K::SweepBodyShape, 1.00f), v (K::SweepOvertone, 2.93f),
+                       v (K::SweepOvertoneLevel, 0.05f), v (K::SweepOvertoneDecay, 1.20f), v (K::SweepHarmonics, 0.271f), v (K::SweepSub, 0.00f), v (K::Click, 0.30f), v (K::SweepNoise, 0.43f),
+                       v (K::SweepNoiseDecay, 15.3f), v (K::Cutoff, 2750.0f), v (K::Drive, 0.0f) }, 1 },
+        { "Bd10", { v (K::SweepPitch, 40.6f), v (K::Sweep, 24.3f), v (K::Punch, 4.0f), v (K::SweepTail, 0.36f), v (K::Decay, 79.9f), v (K::SweepBodyShape, 1.26f), v (K::SweepOvertone, 2.00f),
+                       v (K::SweepOvertoneLevel, 0.00f), v (K::SweepOvertoneDecay, 0.89f), v (K::SweepHarmonics, 0.066f), v (K::SweepSub, 0.00f), v (K::Click, 0.00f), v (K::SweepNoise, 0.44f),
+                       v (K::SweepNoiseDecay, 34.2f), v (K::Cutoff, 6580.0f), v (K::Drive, 0.0f) }, 1 },
     };
     return presets;
 }
@@ -117,6 +144,13 @@ inline const std::vector<InstrumentPreset>& bassPresets()
                                       v (B::Decay, 0.0f), v (B::Release, 200.0f) }), -1, 0 },   // Prowling Lion, reduced refit
         { "F TNT", with (base(), { v (B::Engine, 2.0f), v (B::Weight, 0.3945f), v (B::Grit, 0.5429f), v (B::Focus, 0.1009f), v (B::Fold, 0.5608f), v (B::Metal, 0.2250f), v (B::Instability, 0.3000f),
                                       v (B::Decay, 0.0f), v (B::Release, 103.0f) }), -1, 0 },   // TNT, reduced refit (the dark one)
+        // Engine E (FM). Rows read as Index, Sustain, Ratio, Index decay, Key track (BassV2Mapping.h): the lab fits (phrases 3, 1 and the "warming" fit), ratio 1.414 or 1
+        { "E Snap", with (base(), { v (B::Engine, 4.0f), v (B::Weight, 1.0000f), v (B::Grit, 0.0783f), v (B::Focus, 0.5000f), v (B::Fold, 0.0000f), v (B::Metal, 0.1933f),
+                                      v (B::Decay, 0.0f), v (B::Release, 160.0f) }), -1, 0 },   // phrase 3 fit: a hard first 10 ms, then nearly a sine
+        { "E Pluck", with (base(), { v (B::Engine, 4.0f), v (B::Weight, 0.9020f), v (B::Grit, 0.0110f), v (B::Focus, 0.5000f), v (B::Fold, 0.1311f), v (B::Metal, 0.2358f),
+                                      v (B::Decay, 0.0f), v (B::Release, 160.0f) }), -1, 0 },   // phrase 1 fit: a little longer, 17 ms
+        { "E Sub", with (base(), { v (B::Engine, 4.0f), v (B::Weight, 0.0000f), v (B::Grit, 0.0508f), v (B::Focus, 0.3333f), v (B::Fold, 0.5505f), v (B::Metal, 0.8475f),
+                                      v (B::Decay, 1.2f), v (B::Release, 60.0f) }), -1, 0 },   // "warming" fit: ratio 1, a whisper of index that follows pitch
         // Engine C (triangle / square). Rows read as Cutoff, Sweep, Square, Resonance, Key track (+ Speed = sweep time): the lab settings of the two illbient anchors and the Babylon fit
         { "C Illbient", with (base(), { v (B::Engine, 3.0f), v (B::Weight, 0.1541f), v (B::Grit, 0.4880f), v (B::Focus, 1.0000f), v (B::Fold, 1.0000f), v (B::Metal, 0.6833f),
                                       v (B::Speed, 89.0f), v (B::Decay, 0.0f), v (B::Release, 60.0f) }), -1, 0 },   // mechanical digital roots, the illbient anchor
@@ -194,6 +228,10 @@ inline const std::vector<InstrumentPreset>& snarePresets()
                        v (S::Cutoff, 1780.0f), v (S::Resonance, 0.59f), v (S::Drive, 0.13f) }, 1, -1, -1, 0 },
         { "Ring",    { v (S::Tune, 406.0f), v (S::Ring, 127.0f), v (S::Crack, 0.34f), v (S::NoiseMix, 0.48f), v (S::Decay, 241.0f),
                        v (S::Cutoff, 1780.0f), v (S::Resonance, 0.57f), v (S::Drive, 0.06f) }, 1, -1, -1, 1 },
+        // Sweep engine (SweepCore.h): the Snar5 anchor, the Alesis HR-16A snare heard in the Aswad "Wrapped Up" stems - the body lands at 111.7 Hz after falling 9.8 semitones in 72 ms,
+        // lasts 61 ms, with a little bright noise (Noise Mix 0.3, Decay 47 ms, colour open = 8000)
+        { "Snar5",   { v (S::Tune, 111.7f), v (S::Drop, 9.79f), v (S::DropTime, 71.8f), v (S::Ring, 61.4f), v (S::NoiseMix, 0.3f), v (S::Decay, 47.0f),
+                       v (S::Cutoff, 8000.0f), v (S::Resonance, 0.15f), v (S::Drive, 0.0f) }, 2 },
     };
     return presets;
 }
@@ -232,6 +270,93 @@ inline const std::vector<InstrumentPreset>& percPresets()
         { "Cowbell", shape (560.0f, 120.0f, 0.05f, 0.0f, 20.0f, 0.3f, 6000.0f),  -1, -1, -1, 4 },
     };
     return presets;
+}
+
+// Clap presets: the two Alesis HR-16 claps, fitted (ClapShapes.h): Clap (HR16A) and Gated (HR16B "Gated Claps"). `engine` here is the Character.
+inline const std::vector<InstrumentPreset>& clapPresets()
+{
+    using C = ClapParamID;
+    auto v = [] (C id, float value) { return PresetValue { (int) id, value }; };
+    static const std::vector<InstrumentPreset> presets {
+        { "Clap",  { v (C::Color, 0.0f), v (C::Hands, 6.0f), v (C::Spread, 10.45f), v (C::Body, 3.63f), v (C::Tail, 0.276f), v (C::TailLen, 51.0f), v (C::Gate, 196.0f), v (C::Drive, 0.0f) }, 0 },
+        { "Gated", { v (C::Color, 0.0f), v (C::Hands, 6.0f), v (C::Spread, 5.66f), v (C::Body, 8.08f), v (C::Tail, 0.343f), v (C::TailLen, 49.4f), v (C::Gate, 236.0f), v (C::Drive, 0.0f) }, 1 },
+    };
+    return presets;
+}
+
+template <typename Set = DirectSet>
+inline void applyPreset (ClapSynth& clap, const InstrumentPreset& preset, Set set = {})
+{
+    for (const auto& pv : preset.values)
+        if (auto* param = clap.getParam ((ClapParamID) pv.paramId))
+            set (*param, pv.value);
+    if (preset.engine >= 0)
+        set (clap.character, preset.engine);
+}
+
+// Block presets: the four Alesis HR-16 blocks and the four rims, fitted (BlockShapes.h). `engine` here is the Character. Every knob at its fitted value (Pitch 0, Decay 1,
+// Click 1, Noise 1): the preset is the block.
+inline const std::vector<InstrumentPreset>& blockPresets()
+{
+    using B = BlockParamID;
+    auto v = [] (B id, float value) { return PresetValue { (int) id, value }; };
+    auto fitted = [&] (const char* name, int character) { return InstrumentPreset { name, { v (B::Pitch, 0.0f), v (B::Decay, 1.0f), v (B::Click, 1.0f), v (B::Noise, 1.0f), v (B::Drive, 0.0f) }, character }; };
+    static const std::vector<InstrumentPreset> presets { fitted ("Loblock", 0), fitted ("Hiblock", 1), fitted ("Jam Block", 2), fitted ("Synth Block", 3),
+                                                           fitted ("Rim", 4), fitted ("Sidestick", 5), fitted ("Gated Sidestick", 6), fitted ("Hi Picolo Rim", 7), fitted ("Hicow", 8), fitted ("Locow", 9), fitted ("Clave", 10),
+                                                           fitted ("Hicon", 11), fitted ("Locon", 12), fitted ("Open Conga", 13), fitted ("Conga Slap", 14),
+                                                           fitted ("Ambient Bongo", 15) };
+    return presets;
+}
+
+// Shaker presets: the Alesis HR-16 shakers, fitted (ShakerShapes.h). `engine` here is the Character.
+inline const std::vector<InstrumentPreset>& shakerPresets()
+{
+    using S = ShakerParamID;
+    auto v = [] (S id, float value) { return PresetValue { (int) id, value }; };
+    auto fitted = [&] (const char* name, int character) { return InstrumentPreset { name, { v (S::Color, 0.0f), v (S::Attack, 1.0f), v (S::Decay, 1.0f), v (S::Drive, 0.0f) }, character }; };
+    static const std::vector<InstrumentPreset> presets { fitted ("Shaker", 0), fitted ("Mara1", 1), fitted ("Mara2", 2), fitted ("Cabasa A", 3), fitted ("Cabasa B", 4), fitted ("Fast Cabasa", 5), fitted ("Tamb", 6), fitted ("Tambourine", 7) };
+    return presets;
+}
+
+template <typename Set = DirectSet>
+inline void applyPreset (ShakerSynth& shaker, const InstrumentPreset& preset, Set set = {})
+{
+    for (const auto& pv : preset.values)
+        if (auto* param = shaker.getParam ((ShakerParamID) pv.paramId))
+            set (*param, pv.value);
+    if (preset.engine >= 0)
+        set (shaker.character, preset.engine);
+}
+
+// Hat presets: the ten Alesis HR-16 hats, fitted (HatShapes.h). `engine` here is the Character.
+inline const std::vector<InstrumentPreset>& hatPresets()
+{
+    using S = HatParamID;
+    auto v = [] (S id, float value) { return PresetValue { (int) id, value }; };
+    auto fitted = [&] (const char* name, int character) { return InstrumentPreset { name, { v (S::Color, 0.0f), v (S::Attack, 1.0f), v (S::Decay, 1.0f), v (S::Drive, 0.0f) }, character }; };
+    static const std::vector<InstrumentPreset> presets { fitted ("Chh1", 0), fitted ("Chh2", 1), fitted ("Halfhat", 2), fitted ("Ohh1", 3), fitted ("Ohh2", 4), fitted ("Closed Hihat", 5),
+                                                         fitted ("R&B Closed Hat", 6), fitted ("Mid Hihat", 7), fitted ("Rock Hihat", 8), fitted ("Open Hihat", 9) };
+    return presets;
+}
+
+template <typename Set = DirectSet>
+inline void applyPreset (HatSynth& hat, const InstrumentPreset& preset, Set set = {})
+{
+    for (const auto& pv : preset.values)
+        if (auto* param = hat.getParam ((HatParamID) pv.paramId))
+            set (*param, pv.value);
+    if (preset.engine >= 0)
+        set (hat.character, preset.engine);
+}
+
+template <typename Set = DirectSet>
+inline void applyPreset (BlockSynth& block, const InstrumentPreset& preset, Set set = {})
+{
+    for (const auto& pv : preset.values)
+        if (auto* param = block.getParam ((BlockParamID) pv.paramId))
+            set (*param, pv.value);
+    if (preset.engine >= 0)
+        set (block.character, preset.engine);
 }
 
 template <typename Set = DirectSet>
@@ -293,5 +418,6 @@ inline void applyPreset (KickSynth& kick, const InstrumentPreset& preset, Set se
     for (const auto& pv : preset.values)
         if (auto* param = kick.getParam ((KickParamID) pv.paramId))
             set (*param, pv.value);
+    set (kick.engine, juce::jmax (0, preset.engine));   // a preset without an engine is a Classic one
 }
 }

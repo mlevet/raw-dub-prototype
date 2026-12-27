@@ -3,6 +3,27 @@
 
 namespace RawDub
 {
+namespace
+{
+// The Sweep engine's mapping from the snare's musical controls to a SweepSpec. The constants are the Snar5 fit (Alesis HR-16A Snar5 = the Aswad "Wrapped Up" snare):
+// body 196.5 -> 111.7 Hz (pitch tau 71.8 ms, amplitude tau 61.4 ms, phase -1.126), a second mode at 2.21x (start) / 2.36x (end) of the first, tau 0.477x of the pitch
+// tau, 0.0627x of its amplitude, 1.135x of its decay, phase -8.309; noise: highpass 714 Hz, two decays (tau1, 2.63 x tau1) with weight 0.0566 on the second.
+// The balance: Noise Mix 0.3 gives the fitted levels (body 0.619, noise 0.130 on unit-variance white noise).
+SweepSpec snareSweepSpec (double tuneHz, double dropSemitones, double dropMs, double ringMs, double noiseMix, double decayMs, double cutoffHz)
+{
+    constexpr double kBodyPerBalance = 0.619 / 0.7, kNoisePerBalance = 0.1303 / 0.3;
+    const double nm = juce::jlimit (0.0, 1.0, noiseMix), bodyAmp = (1.0 - nm) * kBodyPerBalance;
+    const double fEnd = tuneHz, fStart = tuneHz * std::pow (2.0, dropSemitones / 12.0), tp = std::max (0.001, dropMs * 0.001), ring = std::max (0.005, ringMs * 0.001);
+    SweepSpec s;
+    s.numModes = 2;
+    s.modes[0] = { fStart, fEnd, tp, bodyAmp, ring, -1.12594 };
+    s.modes[1] = { fStart * 2.2117, fEnd * 2.3621, tp * 0.47683, bodyAmp * 0.062684, ring * 1.13486, -8.30899 };
+    const double tau1 = std::max (0.005, decayMs * 0.001);
+    s.noise = { nm * kNoisePerBalance, tau1, tau1 * 2.6314, 0.056566, 713.97, cutoffHz >= 7990.0 ? 0.0 : cutoffHz };
+    return s;
+}
+}
+
 void SnareSynth::prepare (double newSampleRate)
 {
     sampleRate = newSampleRate;
@@ -10,6 +31,7 @@ void SnareSynth::prepare (double newSampleRate)
     synthBuffer.assign (1024, 0.0);
     modal.prepare (sampleRate);
     crackBurst.prepare (sampleRate);
+    sweep.prepare (sampleRate);
 }
 
 void SnareSynth::resetEngineToDefaults()
@@ -24,6 +46,8 @@ void SnareSynth::resetEngineToDefaults()
     modeSet.store (0);
     ringMs.store (150.0f);
     crack.store (0.3f);
+    dropSt.store (9.8f);
+    dropMs.store (72.0f);
 }
 
 void SnareSynth::resetToDefaults()
@@ -35,6 +59,7 @@ void SnareSynth::resetToDefaults()
 void SnareSynth::silence()
 {
     active = false;
+    sweep.silence();
     declickActive = false;
     lastOutputSample = 0.0;
     layers.silence();
@@ -52,6 +77,8 @@ std::atomic<float>* SnareSynth::getParam (SnareParamID id)
         case SnareParamID::Drive: return &drive;
         case SnareParamID::Ring: return &ringMs;
         case SnareParamID::Crack: return &crack;
+        case SnareParamID::Drop: return &dropSt;
+        case SnareParamID::DropTime: return &dropMs;
         case SnareParamID::Count:       break;
     }
     return nullptr;
@@ -106,6 +133,10 @@ void SnareSynth::trigger (float levelGain, const SnareVoicingOverrides& override
     auto pick = [] (float overrideValue, const std::atomic<float>& knob) { return overrideValue >= 0.0f ? overrideValue : knob.load(); };
 
     modalSnapshot = engine.load() == 1;
+    sweepSnapshot = engine.load() == 2;
+    if (sweepSnapshot)
+        sweep.strike (snareSweepSpec ((double) tuneKnob, (double) pick (overrides.dropSt, dropSt), (double) pick (overrides.dropMs, dropMs), (double) pick (overrides.ringMs, ringMs),
+                                      (double) noiseMixKnob, (double) decayKnob, (double) cutoffKnob));
     if (modalSnapshot)
     {
         modal.strike (modeSet.load(), bodyFreq, juce::jmax (0.005, (double) pick (overrides.ringMs, ringMs) / 1000.0), modalGain);
@@ -142,6 +173,34 @@ void SnareSynth::renderSynth (double* out, int numSamples)
 
     for (int i = 0; i < numSamples; ++i)
     {
+        if (sweepSnapshot)
+        {
+            double sample = sweep.process() * triggerGain * sweepGain;
+            if (driveAmt > 0.0001)
+            {
+                double k = 1.0 + driveAmt * 6.0;
+                sample = std::tanh (sample * k) / std::tanh (k);
+            }
+            if (declickActive)
+            {
+                if (t < declickTau)
+                {
+                    double blend = t / declickTau;
+                    sample = declickFromLevel * (1.0 - blend) + sample * blend;
+                }
+                else
+                    declickActive = false;
+            }
+            out[i] = sample;
+            lastOutputSample = sample;
+            t += dt;
+            if (! sweep.isRinging())
+            {
+                active = false;
+                break;
+            }
+            continue;
+        }
         double raw;
         double noiseEnv = 1.0;
         if (modalSnapshot)

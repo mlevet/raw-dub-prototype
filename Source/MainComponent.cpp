@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+using RawDub::DrumEngine;
 #include <limits>
 #include "ParamText.h"
 #include "CurveShapes.h"
@@ -429,6 +430,16 @@ MainComponent::MainComponent()
             { "Asym",       KickParamID::Asym,       0.0,   1.0,     0.01 },
             { "Cutoff",     KickParamID::Cutoff,     40.0,  10000.0, 10.0 },
             { "Resonance",  KickParamID::Resonance,  0.0,   0.95,    0.01 },
+            { "Pitch",      KickParamID::SweepPitch, 20.0,  250.0,   0.5 },  // Sweep engine only
+            { "Noise",      KickParamID::SweepNoise, 0.0,   1.0,     0.01 },
+            { "Noise Decay", KickParamID::SweepNoiseDecay, 5.0, 300.0, 1.0 },
+            { "Tail",       KickParamID::SweepTail, 0.0, 1.0, 0.01 },
+            { "Overtone",   KickParamID::SweepOvertone, 1.2, 4.0, 0.01 },
+            { "Overtone Lvl", KickParamID::SweepOvertoneLevel, 0.0, 0.5, 0.01 },
+            { "Body Shape", KickParamID::SweepBodyShape, 1.0, 3.0, 0.01 },
+            { "Overtone Len", KickParamID::SweepOvertoneDecay, 0.3, 3.0, 0.01 },
+            { "Harmonics",  KickParamID::SweepHarmonics, 0.0, 0.3, 0.005 },
+            { "Sub",        KickParamID::SweepSub, 0.0, 0.5, 0.005 },
         };
         // the last row (Delay Send) is voice-scope, set up below; specs holds the engine-scope rows
         static_assert (std::size (specs) + 1 == std::tuple_size<decltype (kickCurveRows)>::value);
@@ -446,6 +457,7 @@ MainComponent::MainComponent()
             kickSectionLabels[i].setFont (juce::Font (14.0f, juce::Font::bold));
         }
 
+        setupChoiceRow (kickEngineRow, "Engine", { "Classic", "Sweep" }, [this] (int i) { edit.setValue (fdv().kick.engine, i); refreshKickEngine(); });
         pageContent.addAndMakeVisible (kickPresetLabel);
         for (const auto& preset : RawDub::kickPresets())
         {
@@ -456,6 +468,7 @@ MainComponent::MainComponent()
                 edit.applyPreset (fdv().kick, preset);
                 for (auto& row : kickCurveRows)
                     refreshOverrideControls (row); // resyncs each slider to its (new) base value, or its override if one is active
+                refreshKickEngine();
             };
             kickPresetButtons.push_back (std::move (button));
         }
@@ -725,7 +738,7 @@ MainComponent::MainComponent()
             { "Accent Focus",      BassParamID::AccentFocus,     0.0, 1.0, 0.01 },
             { "Accent Decay",      BassParamID::AccentDecay,     20.0, 1000.0, 1.0 },
             { "Tone",              BassParamID::Tone,            0.0,  1.0,    0.0 },
-            { "Engine",            BassParamID::Engine,          0.0,  3.0,    1.0 },   // A, D (F and C later); shown once a second engine exists
+            { "Engine",            BassParamID::Engine,          0.0,  4.0,    1.0 },   // A, D, F, C, E
             { "Decay",             BassParamID::Decay,           0.0,  60.0,   0.5 },
             { "Release",           BassParamID::Release,         20.0, 400.0,  1.0 },
             { "Register Weight",   BassParamID::RegisterWeight, -1.0,  1.0,    0.01 },   // engine A: per octave above 43.65 Hz
@@ -1235,7 +1248,9 @@ MainComponent::MainComponent()
         // ranges must match resolveSnareVoicingOverrides
         setupCurveableParam (snareModalRows[0], "Ring",  engine.snare.ringMs, 5.0, 1500.0, 1.0,  (int) SnareParamID::Ring,  3, snarePattern, snareOverrides);
         setupCurveableParam (snareModalRows[1], "Crack", engine.snare.crack,  0.0, 1.0,    0.01, (int) SnareParamID::Crack, 3, snarePattern, snareOverrides);
-        setupChoiceRow (snareEngineRow, "Engine", { "Classic", "Modal" }, [this] (int i) { edit.setValue (fdv().snare.engine, i); refreshSnareEngine(); });
+        setupCurveableParam (snareSweepRows[0], "Drop",      engine.snare.dropSt, 0.0, 24.0,  0.1, (int) SnareParamID::Drop,     3, snarePattern, snareOverrides);
+        setupCurveableParam (snareSweepRows[1], "Drop Time", engine.snare.dropMs, 5.0, 400.0, 1.0, (int) SnareParamID::DropTime, 3, snarePattern, snareOverrides);
+        setupChoiceRow (snareEngineRow, "Engine", { "Classic", "Modal", "Sweep" }, [this] (int i) { edit.setValue (fdv().snare.engine, i); refreshSnareEngine(); });
         juce::StringArray modeNames;
         for (const auto& set : RawDub::modeSets)
             modeNames.add (set.name);
@@ -1249,6 +1264,8 @@ MainComponent::MainComponent()
             for (auto& row : snareCurveRows)
                 refreshOverrideControls (row);
             for (auto& row : snareModalRows)
+                refreshOverrideControls (row);
+            for (auto& row : snareSweepRows)
                 refreshOverrideControls (row);
             refreshSnareEngine();
         });
@@ -1423,6 +1440,127 @@ MainComponent::MainComponent()
                 refreshOverrideControls (row);
             refreshPercModes();
         });
+
+        {
+            using RawDub::ClapParamID;
+            struct ClapRowSpec { const char* name; ClapParamID id; double minV, maxV, step; };
+            const ClapRowSpec clapSpecs[] = {
+                { "Color",       ClapParamID::Color,   -1.0, 1.0,   0.01 },
+                { "Hands",       ClapParamID::Hands,   1.0,  6.0,   1.0 },
+                { "Spread",      ClapParamID::Spread,  3.0,  25.0,  0.1 },
+                { "Body",        ClapParamID::Body,    1.0,  20.0,  0.1 },
+                { "Tail",        ClapParamID::Tail,    0.0,  1.0,   0.01 },
+                { "Tail Length", ClapParamID::TailLen, 10.0, 400.0, 1.0 },
+                { "Gate",        ClapParamID::Gate,    40.0, 500.0, 1.0 },
+                { "Drive",       ClapParamID::Drive,   0.0,  1.0,   0.01 },
+            };
+            static_assert (std::size (clapSpecs) == std::tuple_size<decltype (clapCurveRows)>::value);
+            for (size_t i = 0; i < std::size (clapSpecs); ++i)
+            {
+                setupCurveableParam (clapCurveRows[i], clapSpecs[i].name, *engine.drumSlot (RawDub::VoiceId::Perc).clap.getParam (clapSpecs[i].id),
+                                     clapSpecs[i].minV, clapSpecs[i].maxV, clapSpecs[i].step, (int) clapSpecs[i].id, 7, percPattern, percOverrides);
+                clapCurveRows[i].hidden = true;   // until the focused voice runs the Clap engine
+            }
+            setupChoiceRow (clapCharacterRow, "Character", { "Clap", "Gated" }, [this] (int i) { edit.setValue (fdv().clap.character, i); refreshClapEngine(); });
+            juce::StringArray clapPresetNames;
+            for (const auto& preset : RawDub::clapPresets())
+                clapPresetNames.add (preset.name);
+            setupChoiceRow (clapPresetRow, "Preset", clapPresetNames, [this] (int i)
+            {
+                edit.applyPreset (fdv().clap, RawDub::clapPresets()[(size_t) i]);
+                for (auto& row : clapCurveRows)
+                    refreshOverrideControls (row);
+                refreshClapEngine();
+            });
+        }
+
+        {
+            using RawDub::BlockParamID;
+            struct BlockRowSpec { const char* name; BlockParamID id; double minV, maxV, step; };
+            const BlockRowSpec blockSpecs[] = {
+                { "Pitch", BlockParamID::Pitch, -12.0, 12.0, 0.1 },
+                { "Decay", BlockParamID::Decay, 0.25,  4.0,  0.01 },
+                { "Click", BlockParamID::Click, 0.0,   2.0,  0.01 },
+                { "Noise", BlockParamID::Noise, 0.0,   2.0,  0.01 },
+                { "Drive", BlockParamID::Drive, 0.0,   1.0,  0.01 },
+            };
+            static_assert (std::size (blockSpecs) == std::tuple_size<decltype (blockCurveRows)>::value);
+            for (size_t i = 0; i < std::size (blockSpecs); ++i)
+            {
+                setupCurveableParam (blockCurveRows[i], blockSpecs[i].name, *engine.drumSlot (RawDub::VoiceId::Perc).block.getParam (blockSpecs[i].id),
+                                     blockSpecs[i].minV, blockSpecs[i].maxV, blockSpecs[i].step, (int) blockSpecs[i].id, 7, percPattern, percOverrides);
+                blockCurveRows[i].hidden = true;   // until the focused voice runs the Block engine
+            }
+            setupChoiceRow (blockCharacterRow, "Character", { "Loblock", "Hiblock", "Jam Block", "Synth Block", "Rim", "Sidestick", "Gated Side", "Hi Picolo Rim", "Hicow", "Locow", "Clave", "Hicon", "Locon", "Open Conga", "Conga Slap", "Ambient Bongo" }, [this] (int i) { edit.setValue (fdv().block.character, i); refreshClapEngine(); });
+            juce::StringArray blockPresetNames;
+            for (const auto& preset : RawDub::blockPresets())
+                blockPresetNames.add (preset.name);
+            setupChoiceRow (blockPresetRow, "Preset", blockPresetNames, [this] (int i)
+            {
+                edit.applyPreset (fdv().block, RawDub::blockPresets()[(size_t) i]);
+                for (auto& row : blockCurveRows)
+                    refreshOverrideControls (row);
+                refreshClapEngine();
+            });
+        }
+
+        {
+            using RawDub::ShakerParamID;
+            struct ShakerRowSpec { const char* name; ShakerParamID id; double minV, maxV, step; };
+            const ShakerRowSpec shakerSpecs[] = {
+                { "Color",  ShakerParamID::Color,  -1.0, 1.0, 0.01 },
+                { "Attack", ShakerParamID::Attack, 0.25, 4.0, 0.01 },
+                { "Decay",  ShakerParamID::Decay,  0.25, 4.0, 0.01 },
+                { "Drive",  ShakerParamID::Drive,  0.0,  1.0, 0.01 },
+            };
+            static_assert (std::size (shakerSpecs) == std::tuple_size<decltype (shakerCurveRows)>::value);
+            for (size_t i = 0; i < std::size (shakerSpecs); ++i)
+            {
+                setupCurveableParam (shakerCurveRows[i], shakerSpecs[i].name, *engine.drumSlot (RawDub::VoiceId::Perc).shaker.getParam (shakerSpecs[i].id),
+                                     shakerSpecs[i].minV, shakerSpecs[i].maxV, shakerSpecs[i].step, (int) shakerSpecs[i].id, 7, percPattern, percOverrides);
+                shakerCurveRows[i].hidden = true;   // until the focused voice runs the Shaker engine
+            }
+            setupChoiceRow (shakerCharacterRow, "Character", { "Shaker", "Mara1", "Mara2", "Cabasa A", "Cabasa B", "Fast Cabasa", "Tamb", "Tambourine" }, [this] (int i) { edit.setValue (fdv().shaker.character, i); refreshClapEngine(); });
+            juce::StringArray shakerPresetNames;
+            for (const auto& preset : RawDub::shakerPresets())
+                shakerPresetNames.add (preset.name);
+            setupChoiceRow (shakerPresetRow, "Preset", shakerPresetNames, [this] (int i)
+            {
+                edit.applyPreset (fdv().shaker, RawDub::shakerPresets()[(size_t) i]);
+                for (auto& row : shakerCurveRows)
+                    refreshOverrideControls (row);
+                refreshClapEngine();
+            });
+        }
+
+        {
+            using RawDub::HatParamID;
+            struct HatRowSpec { const char* name; HatParamID id; double minV, maxV, step; };
+            const HatRowSpec hatSpecs[] = {
+                { "Color",  HatParamID::Color,  -1.0, 1.0, 0.01 },
+                { "Attack", HatParamID::Attack, 0.25, 4.0, 0.01 },
+                { "Decay",  HatParamID::Decay,  0.25, 4.0, 0.01 },
+                { "Drive",  HatParamID::Drive,  0.0,  1.0, 0.01 },
+            };
+            static_assert (std::size (hatSpecs) == std::tuple_size<decltype (hatCurveRows)>::value);
+            for (size_t i = 0; i < std::size (hatSpecs); ++i)
+            {
+                setupCurveableParam (hatCurveRows[i], hatSpecs[i].name, *engine.drumSlot (RawDub::VoiceId::Perc).hat.getParam (hatSpecs[i].id),
+                                     hatSpecs[i].minV, hatSpecs[i].maxV, hatSpecs[i].step, (int) hatSpecs[i].id, 7, percPattern, percOverrides);
+                hatCurveRows[i].hidden = true;   // until the focused voice runs the Hat engine
+            }
+            setupChoiceRow (hatCharacterRow, "Character", { "Hat", "Mara1", "Mara2", "Cabasa A", "Cabasa B", "Fast Cabasa", "Tamb", "Tambourine" }, [this] (int i) { edit.setValue (fdv().hat.character, i); refreshClapEngine(); });
+            juce::StringArray hatPresetNames;
+            for (const auto& preset : RawDub::hatPresets())
+                hatPresetNames.add (preset.name);
+            setupChoiceRow (hatPresetRow, "Preset", hatPresetNames, [this] (int i)
+            {
+                edit.applyPreset (fdv().hat, RawDub::hatPresets()[(size_t) i]);
+                for (auto& row : hatCurveRows)
+                    refreshOverrideControls (row);
+                refreshClapEngine();
+            });
+        }
 
         setupLayerPanel (percLayerPanel, engine.perc.layers,
                          { RawDub::voiceParamId (RawDub::VoiceParamID::SampleLevel), RawDub::voiceParamId (RawDub::VoiceParamID::SampleTune), RawDub::voiceParamId (RawDub::VoiceParamID::SynthLevel),
@@ -1918,6 +2056,7 @@ MainComponent::MainComponent()
                         &kickSharedLabel, &kickMakeUniqueButton, &kickCopyButton, &kickPasteButton, &kickPresetLabel };
     for (auto& label : kickSectionLabels) kickComponents.push_back (&label);
     for (auto& button : kickPresetButtons) kickComponents.push_back (button.get());
+    addChoiceRowComponents (kickEngineRow, kickComponents);
     kickComponents.push_back (&drumEngineBoxes[0]);
     addLayerPanelComponents (kickLayerPanel, kickComponents);
     for (auto& btn : kickStepButtons) kickComponents.push_back (&btn);
@@ -1995,6 +2134,12 @@ MainComponent::MainComponent()
         snareComponents.push_back (&row.slider);
         snareComponents.push_back (&row.curveEditor);
     }
+    for (auto& row : snareSweepRows)
+    {
+        snareComponents.push_back (&row.label);
+        snareComponents.push_back (&row.slider);
+        snareComponents.push_back (&row.curveEditor);
+    }
     for (auto& btn : snareLengthButtons) snareComponents.push_back (&btn);
     for (auto& btn : snarePageButtons) snareComponents.push_back (&btn);
     for (auto& btn : snarePatternBankButtons) snareComponents.push_back (&btn);
@@ -2013,6 +2158,38 @@ MainComponent::MainComponent()
     addLayerPanelComponents (percLayerPanel, percComponents);
     addChoiceRowComponents (percModeRow, percComponents);
     addChoiceRowComponents (percPresetRow, percComponents);
+    addChoiceRowComponents (clapCharacterRow, percComponents);
+    addChoiceRowComponents (clapPresetRow, percComponents);
+    addChoiceRowComponents (blockCharacterRow, percComponents);
+    addChoiceRowComponents (blockPresetRow, percComponents);
+    addChoiceRowComponents (shakerCharacterRow, percComponents);
+    addChoiceRowComponents (shakerPresetRow, percComponents);
+    addChoiceRowComponents (hatCharacterRow, percComponents);
+    addChoiceRowComponents (hatPresetRow, percComponents);
+    for (auto& row : shakerCurveRows)
+    {
+        percComponents.push_back (&row.label);
+        percComponents.push_back (&row.slider);
+        percComponents.push_back (&row.curveEditor);
+    }
+    for (auto& row : hatCurveRows)
+    {
+        percComponents.push_back (&row.label);
+        percComponents.push_back (&row.slider);
+        percComponents.push_back (&row.curveEditor);
+    }
+    for (auto& row : blockCurveRows)
+    {
+        percComponents.push_back (&row.label);
+        percComponents.push_back (&row.slider);
+        percComponents.push_back (&row.curveEditor);
+    }
+    for (auto& row : clapCurveRows)
+    {
+        percComponents.push_back (&row.label);
+        percComponents.push_back (&row.slider);
+        percComponents.push_back (&row.curveEditor);
+    }
     for (auto& btn : percLengthButtons) percComponents.push_back (&btn);
     for (auto& btn : percPageButtons) percComponents.push_back (&btn);
     for (auto& btn : percPatternBankButtons) percComponents.push_back (&btn);
@@ -2328,12 +2505,22 @@ int MainComponent::layoutKickSection (juce::Rectangle<int> area)
     layoutDrumsHead (area, kickPlainRows[0], kickCurveRows.back());
     area.removeFromTop (10);
 
+    const bool kickSweep = fdv().kick.engine.load() == 1;
+    layoutChoiceRow (kickEngineRow, area.removeFromTop (28));
+    area.removeFromTop (8);
     auto kickPresetRow = area.removeFromTop (28);
     kickPresetLabel.setBounds (kickPresetRow.removeFromLeft (60));
-    for (auto& button : kickPresetButtons)
     {
-        button->setBounds (kickPresetRow.removeFromLeft (80));
-        kickPresetRow.removeFromLeft (6);
+        const auto& presets = RawDub::kickPresets();
+        for (size_t i = 0; i < kickPresetButtons.size(); ++i)
+        {
+            const bool shown = (presets[i].engine == 1) == kickSweep;
+            kickPresetButtons[i]->setVisible (shown && currentInstrumentTab == 0);
+            if (! shown)
+                continue;
+            kickPresetButtons[i]->setBounds (kickPresetRow.removeFromLeft (80));
+            kickPresetRow.removeFromLeft (6);
+        }
     }
 
     area.removeFromTop (10);
@@ -2352,19 +2539,35 @@ int MainComponent::layoutKickSection (juce::Rectangle<int> area)
         }
     };
     // a section heading before rows 0 (Body), 4 (Sweep), 6 (Knock), 9 (Click), 10 (Character) - see kickCurveRows' comment
-    const size_t sectionStarts[] = { 0, 4, 6, 9, 10 };
-    size_t nextSection = 0;
-    for (size_t i = 0; i < kickCurveRows.size(); ++i)
+    for (auto& label : kickSectionLabels)
+        label.setVisible (! kickSweep && currentInstrumentTab == 0);
+    for (auto& row : kickCurveRows)   // rows the engine does not use are neither shown nor laid out
     {
-        if (nextSection < std::size (sectionStarts) && sectionStarts[nextSection] == i)
-        {
-            if (i > 0)
-                area.removeFromTop (6);
-            kickSectionLabels[nextSection++].setBounds (area.removeFromTop (22));
-            area.removeFromTop (4);
-        }
-        if (i + 1 < kickCurveRows.size())      // the last row (Delay Send) is laid out at the top of the page
+        row.label.setVisible (! row.hidden && currentInstrumentTab == 0);
+        row.slider.setVisible (! row.hidden && currentInstrumentTab == 0);
+    }
+    if (kickSweep)
+    {
+        // Pitch, Drop, Drop Time, Tail, Body, Body Shape, Overtone, Overtone Lvl, Click, Noise, Noise Decay, Noise Color, Drive
+        for (size_t i : { (size_t) 14, (size_t) 4, (size_t) 5, (size_t) 17, (size_t) 3, (size_t) 20, (size_t) 18, (size_t) 19, (size_t) 21, (size_t) 22, (size_t) 23, (size_t) 9, (size_t) 15, (size_t) 16, (size_t) 12, (size_t) 10 })
             layoutCurveRow (kickCurveRows[i]);
+    }
+    else
+    {
+        const size_t sectionStarts[] = { 0, 4, 6, 9, 10 };
+        size_t nextSection = 0;
+        for (size_t i = 0; i < kickCurveRows.size(); ++i)
+        {
+            if (nextSection < std::size (sectionStarts) && sectionStarts[nextSection] == i)
+            {
+                if (i > 0)
+                    area.removeFromTop (6);
+                kickSectionLabels[nextSection++].setBounds (area.removeFromTop (22));
+                area.removeFromTop (4);
+            }
+            if (i + 1 < kickCurveRows.size() && ! kickCurveRows[i].hidden)      // the last row (Delay Send) is laid out at the top of the page
+                layoutCurveRow (kickCurveRows[i]);
+        }
     }
 
     layoutLayerPanel (kickLayerPanel, area);
@@ -2726,13 +2929,97 @@ int MainComponent::layoutPercSection (juce::Rectangle<int> area)
 {
     layoutDrumsHead (area, percPlainRows[0], percCurveRows.back());
     area.removeFromTop (10);
-    layoutChoiceRow (percPresetRow, area.removeFromTop (28), 80);
-    area.removeFromTop (8);
-    layoutChoiceRow (percModeRow, area.removeFromTop (28));
-    area.removeFromTop (10);
-
+    const bool clap = engine.getDrumEngine (focusedDrum) == DrumEngine::Clap;
+    const bool blk = engine.getDrumEngine (focusedDrum) == DrumEngine::Block;
+    const bool shk = engine.getDrumEngine (focusedDrum) == DrumEngine::Shaker;
+    const bool hts = engine.getDrumEngine (focusedDrum) == DrumEngine::Hat;
+    auto showChoice = [this] (ChoiceRow& row, bool on)
+    {
+        row.label.setVisible (on && currentInstrumentTab == 7);
+        for (auto& b : row.buttons)
+            b->setVisible (on && currentInstrumentTab == 7);
+    };
+    showChoice (percPresetRow, ! clap && ! blk && ! shk && ! hts);
+    showChoice (percModeRow, ! clap && ! blk && ! shk && ! hts);
+    showChoice (clapCharacterRow, clap);
+    showChoice (clapPresetRow, clap);
+    showChoice (blockCharacterRow, blk);
+    showChoice (blockPresetRow, blk);
+    showChoice (shakerCharacterRow, shk);
+    showChoice (shakerPresetRow, shk);
+    showChoice (hatCharacterRow, hts);
+    showChoice (hatPresetRow, hts);
     for (size_t i = 0; i + 1 < percCurveRows.size(); ++i)
-        layoutCurveRowInto (percCurveRows[i], area);
+    {
+        percCurveRows[i].label.setVisible (! clap && ! blk && ! shk && ! hts && currentInstrumentTab == 7);
+        percCurveRows[i].slider.setVisible (! clap && ! blk && ! shk && ! hts && currentInstrumentTab == 7);
+    }
+    for (auto& row : shakerCurveRows)
+    {
+        row.label.setVisible (shk && currentInstrumentTab == 7);
+        row.slider.setVisible (shk && currentInstrumentTab == 7);
+    }
+    for (auto& row : hatCurveRows)
+    {
+        row.label.setVisible (hts && currentInstrumentTab == 7);
+        row.slider.setVisible (hts && currentInstrumentTab == 7);
+    }
+    for (auto& row : blockCurveRows)
+    {
+        row.label.setVisible (blk && currentInstrumentTab == 7);
+        row.slider.setVisible (blk && currentInstrumentTab == 7);
+    }
+    for (auto& row : clapCurveRows)
+    {
+        row.label.setVisible (clap && currentInstrumentTab == 7);
+        row.slider.setVisible (clap && currentInstrumentTab == 7);
+    }
+    if (clap)
+    {
+        layoutChoiceRow (clapPresetRow, area.removeFromTop (28), 80);
+        area.removeFromTop (8);
+        layoutChoiceRow (clapCharacterRow, area.removeFromTop (28), 80);
+        area.removeFromTop (10);
+        for (auto& row : clapCurveRows)
+            layoutCurveRowInto (row, area);
+    }
+    else if (shk)
+    {
+        layoutChoiceRow (shakerPresetRow, area.removeFromTop (28), 80);
+        area.removeFromTop (8);
+        layoutChoiceRow (shakerCharacterRow, area.removeFromTop (28), 80);
+        area.removeFromTop (10);
+        for (auto& row : shakerCurveRows)
+            layoutCurveRowInto (row, area);
+    }
+    else if (hts)
+    {
+        layoutChoiceRow (hatPresetRow, area.removeFromTop (28), 80);
+        area.removeFromTop (8);
+        layoutChoiceRow (hatCharacterRow, area.removeFromTop (28), 80);
+        area.removeFromTop (10);
+        for (auto& row : hatCurveRows)
+            layoutCurveRowInto (row, area);
+    }
+    else if (blk)
+    {
+        layoutChoiceRow (blockPresetRow, area.removeFromTop (28), 80);
+        area.removeFromTop (8);
+        layoutChoiceRow (blockCharacterRow, area.removeFromTop (28), 80);
+        area.removeFromTop (10);
+        for (auto& row : blockCurveRows)
+            layoutCurveRowInto (row, area);
+    }
+    else
+    {
+        layoutChoiceRow (percPresetRow, area.removeFromTop (28), 80);
+        area.removeFromTop (8);
+        layoutChoiceRow (percModeRow, area.removeFromTop (28));
+        area.removeFromTop (10);
+
+        for (size_t i = 0; i + 1 < percCurveRows.size(); ++i)
+            layoutCurveRowInto (percCurveRows[i], area);
+    }
 
     layoutLayerPanel (percLayerPanel, area);
 
@@ -2770,14 +3057,25 @@ int MainComponent::layoutSnareSection (juce::Rectangle<int> area)
         }
     };
     for (size_t i = 0; i + 1 < snareCurveRows.size(); ++i)
-        layoutCurveRow (snareCurveRows[i]);
-    for (auto& row : snareModalRows)
     {
-        row.label.setVisible (! row.hidden && currentInstrumentTab == 3);
-        row.slider.setVisible (! row.hidden && currentInstrumentTab == 3);
-        if (! row.hidden)
-            layoutCurveRow (row);
+        auto& row = snareCurveRows[i];
+        if (i == 3)   // Resonance: the Sweep engine has none
+        {
+            row.label.setVisible (! row.hidden && currentInstrumentTab == 3);
+            row.slider.setVisible (! row.hidden && currentInstrumentTab == 3);
+            if (row.hidden)
+                continue;
+        }
+        layoutCurveRow (row);
     }
+    for (auto* rows : { &snareModalRows, &snareSweepRows })
+        for (auto& row : *rows)
+        {
+            row.label.setVisible (! row.hidden && currentInstrumentTab == 3);
+            row.slider.setVisible (! row.hidden && currentInstrumentTab == 3);
+            if (! row.hidden)
+                layoutCurveRow (row);
+        }
 
     layoutLayerPanel (snareLayerPanel, area);
 
@@ -3102,6 +3400,14 @@ void MainComponent::refreshStepColours()
     }
     for (auto& row : percCurveRows)
         row.curveEditor.setPlayheadStep (percPlayheadStep);
+    for (auto& row : clapCurveRows)
+        row.curveEditor.setPlayheadStep (percPlayheadStep);
+    for (auto& row : blockCurveRows)
+        row.curveEditor.setPlayheadStep (percPlayheadStep);
+    for (auto& row : shakerCurveRows)
+        row.curveEditor.setPlayheadStep (percPlayheadStep);
+    for (auto& row : hatCurveRows)
+        row.curveEditor.setPlayheadStep (percPlayheadStep);
 
     int leadLength = engine.leadPattern().getActiveLength();
     for (int s = 0; s < RawDub::numSteps; ++s)
@@ -3260,7 +3566,7 @@ void MainComponent::wireRollGestures()
 
 void MainComponent::setupDrumEngineBoxes()
 {
-    static const char* const names[RawDub::numDrumEngines] = { "Kick engine", "Snare engine", "Hi-Hat engine", "Perc engine" };
+    static const char* const names[RawDub::numDrumEngines] = { "Kick engine", "Snare engine", "Hi-Hat engine", "Perc engine", "Clap engine", "Block engine", "Shaker engine", "Hat engine" };
     // the UI still has the four drum tabs; slots 4-15 have no controls until the DRUMS page
     for (int slot = 0; slot < (int) drumEngineBoxes.size(); ++slot)
     {
@@ -3296,6 +3602,8 @@ void MainComponent::refreshParamSlidersFromEngine()
     refreshSkankEngine();
     refreshSampleRow (skankSampleRow);
     refreshSnareEngine();
+    refreshKickEngine();
+    refreshClapEngine();
 
     auto refreshMuteButton = [] (juce::TextButton& btn, bool muted)
     {
@@ -3541,7 +3849,7 @@ void MainComponent::changeBassEngineRows()
             incoming.values.push_back ({ (int) ids[i], slot.values[i] });
     else
     {
-        static const char* const first[] = { nullptr, "D Sub", "F Truth", "C Illbient" };
+        static const char* const first[] = { nullptr, "D Sub", "F Truth", "C Illbient", "E Sub" };
         const RawDub::InstrumentPreset* source = nullptr;
         for (const auto& p : RawDub::bassPresets())
             if (first[to] != nullptr && juce::String (p.name) == first[to])
@@ -3576,9 +3884,11 @@ void MainComponent::refreshBassEngine()
         r.slider.updateText();
     }
     bassCurveRows[(size_t) BassParamID::MetalRatio].hidden = eng != RawDub::bassv2::kEngineA;   // A's metal ratio does nothing on D, F or C
-    bassCurveRows[(size_t) BassParamID::Instability].hidden = eng == RawDub::bassv2::kEngineC;
+    bassCurveRows[(size_t) BassParamID::Instability].hidden = eng == RawDub::bassv2::kEngineC || eng == RawDub::bassv2::kEngineE;   // no pulse width to sweep on C, no instability on E
+    bassCurveRows[(size_t) BassParamID::Speed].hidden = eng == RawDub::bassv2::kEngineE;                                            // E has no sweep time
+    bassCurveRows[(size_t) BassParamID::AccentFocus].hidden = eng == RawDub::bassv2::kEngineE;                                      // E's accent is Accent Index only
     for (auto id : { BassParamID::RegisterWeight, BassParamID::RegisterGrit })
-        bassCurveRows[(size_t) id].hidden = eng != RawDub::bassv2::kEngineA;   // Register belongs to engine A for now (the plan keeps it from spreading before it is heard)   // there is no pulse width to sweep on C
+        bassCurveRows[(size_t) id].hidden = eng != RawDub::bassv2::kEngineA;   // Register belongs to engine A for now (the plan keeps it from spreading before it is heard)
     bool legato = engine.bass.legato.load();
     bassLegatoButton.setColour (juce::TextButton::buttonColourId, legato ? juce::Colours::black : juce::Colours::white);
     bassLegatoButton.setColour (juce::TextButton::textColourOffId, legato ? juce::Colours::white : juce::Colours::black);
@@ -3652,22 +3962,91 @@ void MainComponent::refreshLeadEngine()
     refreshSampleRow (leadSampleRow);
 }
 
+void MainComponent::refreshClapEngine()
+{
+    // the Clap and the Block engines share the Perc tab: this shows the rows of whichever the focused voice runs
+    const bool clap = engine.getDrumEngine (focusedDrum) == DrumEngine::Clap;
+    const bool blk = engine.getDrumEngine (focusedDrum) == DrumEngine::Block;
+    const bool shk = engine.getDrumEngine (focusedDrum) == DrumEngine::Shaker;
+    const bool hts = engine.getDrumEngine (focusedDrum) == DrumEngine::Hat;
+    refreshChoiceRow (clapCharacterRow, fdv().clap.character.load());
+    refreshChoiceRow (clapPresetRow, -1);
+    refreshChoiceRow (blockCharacterRow, fdv().block.character.load());
+    refreshChoiceRow (blockPresetRow, -1);
+    refreshChoiceRow (shakerCharacterRow, fdv().shaker.character.load());
+    refreshChoiceRow (shakerPresetRow, -1);
+    refreshChoiceRow (hatCharacterRow, fdv().hat.character.load());
+    refreshChoiceRow (hatPresetRow, -1);
+    for (size_t i = 0; i + 1 < percCurveRows.size(); ++i)
+        percCurveRows[i].hidden = clap || blk || shk || hts;
+    for (auto& row : clapCurveRows)
+        row.hidden = ! clap;
+    for (auto& row : blockCurveRows)
+        row.hidden = ! blk;
+    for (auto& row : shakerCurveRows)
+        row.hidden = ! shk;
+    for (auto& row : hatCurveRows)
+        row.hidden = ! hts;
+    resized();
+    for (size_t i = 0; i + 1 < percCurveRows.size(); ++i)
+        refreshCurveRow (percCurveRows[i]);
+    for (auto& row : clapCurveRows)
+        refreshCurveRow (row);
+    for (auto& row : blockCurveRows)
+        refreshCurveRow (row);
+    for (auto& row : shakerCurveRows)
+        refreshCurveRow (row);
+    for (auto& row : hatCurveRows)
+        refreshCurveRow (row);
+}
+
 void MainComponent::refreshPercModes()
 {
     refreshChoiceRow (percModeRow, fdv().perc.modeSet.load());
     refreshChoiceRow (percPresetRow, -1);
 }
 
+void MainComponent::refreshKickEngine()
+{
+    const bool sweep = fdv().kick.engine.load() == 1;
+    refreshChoiceRow (kickEngineRow, fdv().kick.engine.load());
+    // shared rows keep their knob but take the Sweep engine's names
+    const size_t sweepOnly[] = { 14, 15, 16, 17, 18, 19, 20, 21, 22, 23 }, classicOnly[] = { 0, 1, 2, 6, 7, 8, 11, 13 };   // Click (9) is in both
+    for (size_t i : sweepOnly)  kickCurveRows[i].hidden = ! sweep;
+    for (size_t i : classicOnly) kickCurveRows[i].hidden = sweep;
+    kickCurveRows[3].baseName = sweep ? "Body" : "Decay";
+    kickCurveRows[4].baseName = sweep ? "Drop" : "Sweep";
+    kickCurveRows[5].baseName = sweep ? "Drop Time" : "Sweep Time";
+    kickCurveRows[12].baseName = sweep ? "Noise Color" : "Cutoff";
+    resized();
+    for (size_t i = 0; i + 1 < kickCurveRows.size(); ++i)
+        refreshCurveRow (kickCurveRows[i]);
+}
+
 void MainComponent::refreshSnareEngine()
 {
-    bool modal = fdv().snare.engine.load() == 1;
-    refreshChoiceRow (snareEngineRow, fdv().snare.engine.load());
+    const int snareEngineNow = fdv().snare.engine.load();
+    const bool modal = snareEngineNow == 1, sweep = snareEngineNow == 2;
+    refreshChoiceRow (snareEngineRow, snareEngineNow);
     refreshChoiceRow (snareModeRow, fdv().snare.modeSet.load());
     refreshChoiceRow (snarePresetRow, -1);
-    for (auto& row : snareModalRows)
-        row.hidden = ! modal;
+    // Ring is the body's length on Sweep (and the modes' ring on Modal); Crack is Modal only; Resonance is not on Sweep; Drop and Drop Time are Sweep only
+    snareModalRows[0].hidden = ! (modal || sweep);
+    snareModalRows[1].hidden = ! modal;
+    snareCurveRows[3].hidden = sweep;
+    for (auto& row : snareSweepRows)
+        row.hidden = ! sweep;
+    snareCurveRows[0].baseName = sweep ? "Pitch" : "Tune";
+    snareCurveRows[1].baseName = sweep ? "Noise" : "Noise Mix";
+    snareCurveRows[2].baseName = sweep ? "Noise Color" : "Cutoff";
+    snareCurveRows[4].baseName = sweep ? "Noise Decay" : "Decay";
+    snareModalRows[0].baseName = sweep ? "Body" : "Ring";
     resized();
+    for (auto& row : snareCurveRows)
+        refreshCurveRow (row);
     for (auto& row : snareModalRows)
+        refreshCurveRow (row);
+    for (auto& row : snareSweepRows)
         refreshCurveRow (row);
 }
 

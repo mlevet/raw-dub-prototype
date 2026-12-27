@@ -4,6 +4,7 @@
 #include <atomic>
 #include "ParamID.h"
 #include "Sampler.h"
+#include "SweepCore.h"
 
 namespace RawDub
 {
@@ -26,6 +27,16 @@ struct KickVoicingOverrides
     float knockDecayMs = -1.0f;
     float clickLevel = -1.0f;
     float asym = -1.0f;
+    float sweepPitchHz = -1.0f;
+    float sweepNoise = -1.0f;
+    float sweepNoiseDecayMs = -1.0f;
+    float sweepTail = -1.0f;
+    float sweepOvertone = -1.0f;
+    float sweepOvertoneLevel = -1.0f;
+    float sweepBodyShape = -1.0f;
+    float sweepOvertoneDecay = -1.0f;
+    float sweepHarmonics = -1.0f;
+    float sweepSub = -1.0f;
     float sampleLevel = -1.0f;
     float sampleTune = unsetParam;   // bipolar: -1 is a real value
     float synthLevel = -1.0f;
@@ -107,6 +118,19 @@ public:
     std::atomic<float> knockDecayMs { 25.0f };
     std::atomic<float> clickLevel   { 0.07f };   // 0-1
     std::atomic<float> asym { 0.12f };
+    // Engine 1 = Sweep (SweepCore.h, the HR-16 study): a body that falls in pitch + a low band of noise. Pitch = where it lands (20-250 Hz, wider than Tune,
+    // so toms fit), Sweep = Drop in semitones, Sweep Time = fall speed, Decay = body length, Noise / Noise Decay, Cutoff = noise colour (8000 = open).
+    std::atomic<int> engine { 0 };
+    std::atomic<float> sweepPitch { 60.0f };
+    std::atomic<float> sweepNoise { 0.15f };
+    std::atomic<float> sweepNoiseDecay { 40.0f };
+    std::atomic<float> sweepTail { 0.0f };       // share of the drop that falls slowly (time constant 6x Drop Time)
+    std::atomic<float> sweepSub { 0.0f };
+    std::atomic<float> sweepHarmonics { 0.0f };
+    std::atomic<float> sweepOvertoneDecay { 0.5f };
+    std::atomic<float> sweepBodyShape { 1.0f };
+    std::atomic<float> sweepOvertoneLevel { 0.15f };
+    std::atomic<float> sweepOvertone { 2.0f };   // second partial / body; Click (existing knob) = the attack tick in Sweep
     // Sample layer + Machine stage (Sampler.h) - a user-loaded one-shot
     // blended with the synthesis, and the PCM drum-machine character
     // over both. Its knobs are layers.sampleLevel / sampleTune /
@@ -119,6 +143,8 @@ public:
 private:
     void renderSynth (double* out, int numSamples); // the synthesized kick only, overwriting out
     std::vector<double> synthBuffer;
+    SweepCore sweepCore;
+    bool sweepSnapshot = false;
 
     double sampleRate = 44100.0;
     bool active = false;

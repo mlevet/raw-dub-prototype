@@ -110,7 +110,7 @@ private:
     } pageMenuListener { *this };
     // per-engine memory of the rows engines read differently (see MainComponent.cpp, changeBassEngineRows)
     struct EngineRowMemory { std::array<float, 10> values {}; bool valid = false; };
-    std::array<EngineRowMemory, 4> bassEngineMemory;
+    std::array<EngineRowMemory, 5> bassEngineMemory;
     int bassShownEngine = 0;                       // the engine the rows are currently labelled and valued for
     static const std::array<RawDub::BassParamID, 10>& bassEngineRowIds();
     void rememberBassEngineRows();
@@ -472,7 +472,7 @@ private:
     // Body: Tune, Attack, Hold, Decay | Sweep: Sweep, Sweep Time |
     // Knock: Level, Tune, Decay | Click: Level |
     // Character: Drive, Asym, Cutoff, Resonance | Delay Send
-    std::array<CurveableParamRow, 15> kickCurveRows;
+    std::array<CurveableParamRow, 25> kickCurveRows;   // ... Resonance | Sweep engine: Pitch, Noise, Noise Decay, Tail, Overtone | Delay Send
     std::array<juce::Label, 5> kickSectionLabels; // Body / Sweep / Knock / Click / Character
     // Factory presets (RawDub::kickPresets) - one button each, applied to
     // the base knobs only, see InstrumentPreset.h.
@@ -653,7 +653,10 @@ private:
     // Modal engine (Resonator.h) - SOUND_PLAN.txt Phase 6
     ChoiceRow snareEngineRow, snareModeRow, snarePresetRow;
     std::array<CurveableParamRow, 2> snareModalRows; // Ring, Crack
+    std::array<CurveableParamRow, 2> snareSweepRows; // Drop, Drop Time (Sweep engine)
     void refreshSnareEngine();
+    ChoiceRow kickEngineRow;   // Classic | Sweep
+    void refreshKickEngine();
     std::array<ParamRow, 1> snarePlainRows; // Volume
     juce::Label snareLengthLabel { {}, "Length" };
     std::array<juce::TextButton, 4> snareLengthButtons;
@@ -680,6 +683,15 @@ private:
     juce::Label percTitleLabel { {}, "Perc" };
     std::array<CurveableParamRow, 8> percCurveRows; // Tune, Ring, Crack, Noise Mix, Decay, Drive, Cutoff, Delay Send
     ChoiceRow percModeRow, percPresetRow;
+    // The Clap engine's rows share the Perc tab (the tab shows whichever the focused voice runs)
+    std::array<CurveableParamRow, 8> clapCurveRows;   // Color, Hands, Spread, Body, Tail, Tail Length, Gate, Drive
+    ChoiceRow clapCharacterRow, clapPresetRow;
+    std::array<CurveableParamRow, 5> blockCurveRows;   // Pitch, Decay, Click, Noise, Drive (the Block engine shares the Perc tab too)
+    ChoiceRow blockCharacterRow, blockPresetRow;
+    std::array<CurveableParamRow, 4> shakerCurveRows;   // Color, Attack, Decay, Drive (the Shaker engine shares the Perc tab too)
+    ChoiceRow shakerCharacterRow, shakerPresetRow;
+    std::array<CurveableParamRow, 4> hatCurveRows;   // Color, Attack, Decay, Drive (the Hat engine shares the Perc tab too)
+    ChoiceRow hatCharacterRow, hatPresetRow;
     std::array<ParamRow, 1> percPlainRows; // Volume
     juce::Label percLengthLabel { {}, "Length" };
     std::array<juce::TextButton, 4> percLengthButtons;
@@ -694,6 +706,7 @@ private:
     juce::TextButton percPasteButton { "Paste" };
     int layoutPercSection (juce::Rectangle<int> area);
     void refreshPercModes();
+    void refreshClapEngine();
 
     // Lead - the melody voice (LeadSynth.h), SOUND_PLAN.txt Phase 7. Tab
     // index 8 (shown after Skank). Pitch per step like Bass, on a fixed

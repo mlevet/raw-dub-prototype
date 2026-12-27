@@ -14,8 +14,10 @@ constexpr int numLegacyVoices = 7;
 // The four drum voices are drum SLOTS (D2): each owns one instance of every
 // drum engine and plays the one its engine index selects. Today's slots run
 // the engine of the same name.
-enum class DrumEngine { Kick, Snare, HiHat, Perc, Count };
+enum class DrumEngine { Kick, Snare, HiHat, Perc, Clap, Block, Shaker, Hat, Count };
 constexpr int numDrumEngines = (int) DrumEngine::Count;
+// the engines the extra slots (4..15) cycle through when a project starts: Clap, Block, Shaker and Hat are never among them, so projects written before them start as they always did
+constexpr int numOriginalDrumEngines = 4;
 constexpr int numDrumSlots = 16;
 constexpr int drumSlotIndex (VoiceId v)
 {
@@ -39,5 +41,5 @@ constexpr VoiceId drumSlotVoice (int slot)
 }
 // the engine a slot runs when a project starts
 // (slots 4..15 cycle Kick, Snare, HiHat, Perc)
-constexpr DrumEngine originalDrumEngine (VoiceId v) { return (DrumEngine) (drumSlotIndex (v) % numDrumEngines); }
+constexpr DrumEngine originalDrumEngine (VoiceId v) { return (DrumEngine) (drumSlotIndex (v) % numOriginalDrumEngines); }
 }

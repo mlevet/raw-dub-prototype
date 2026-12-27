@@ -49,10 +49,10 @@ inline double toneU (double hz)  { return (double) kToneOpen * std::log (std::ma
 inline bool toneIsOpen (float u) { return u >= kToneOpen; }
 
 // Engines (Bass V3): the stored Engine value is rounded to an index; an index past the engines that exist plays engine 0 (A).
-inline constexpr int kEngineA = 0, kEngineD = 1, kEngineF = 2, kEngineC = 3;
-inline constexpr int kEngineCount = 4;
+inline constexpr int kEngineA = 0, kEngineD = 1, kEngineF = 2, kEngineC = 3, kEngineE = 4;
+inline constexpr int kEngineCount = 5;
 inline int engineIndex (float v) { const int i = (int) std::lround (v); return i >= 0 && i < kEngineCount ? i : 0; }
-inline int engineIndexOfSlider (double v) { return (int) std::lround (std::min (3.0, std::max (0.0, v))); }   // the raw slot, for display (names exist for the engines not built yet)
+inline int engineIndexOfSlider (double v) { return (int) std::lround (std::min (4.0, std::max (0.0, v))); }   // the raw slot, for display (names exist for the engines not built yet)
 
 // Engine D (saw / pulse subtractive, lab arch 4): the six continuous rows are re-read as its controls, so lanes, curves and presets work on every engine.
 //   Weight -> Cutoff (log 50 Hz..3 kHz)   Grit -> Sweep (filter envelope, 0..3 octaves)   Focus -> Pulse (0 = pure saw .. 1 = pure pulse)
@@ -83,6 +83,16 @@ inline double fHiDelayMs (double u)     { return 200.0 * std::min (1.0, std::max
 inline double fRolloffTrack (double u)  { return std::min (1.0, std::max (0.0, u)); }
 inline double fRolloffU (double hz)     { return std::log (std::max (1.0, hz) / 100.0) / std::log (30.0); }
 inline double fEvenU (double db)        { return (db + 30.0) / 36.0; }
+
+// Engine E (FM, lab arch 5): Weight -> Index (start of the note, 0..8), Grit -> Sustain (the index it falls to, 0..4), Focus -> Ratio (modulator / carrier, 0.5..4, log: 0.5 = 1.414),
+// Fold -> Index decay (10..600 ms, log), Metal -> Key track (0..1.2: how much higher notes lose index). Instability and Speed do nothing (hidden). Ranges are those of the lab fits.
+inline double eIndex (double u)        { return 8.0 * std::min (1.0, std::max (0.0, u)); }
+inline double eSustain (double u)      { return 4.0 * std::min (1.0, std::max (0.0, u)); }
+inline double eRatio (double u)        { return 0.5 * std::pow (8.0, std::min (1.0, std::max (0.0, u))); }
+inline double eDecayMs (double u)      { return 10.0 * std::pow (60.0, std::min (1.0, std::max (0.0, u))); }
+inline double eKeyTrack (double u)     { return 1.2 * std::min (1.0, std::max (0.0, u)); }
+inline double eRatioU (double r)       { return std::log (std::max (0.01, r) / 0.5) / std::log (8.0); }
+inline double eDecayU (double ms)      { return std::log (std::max (1.0, ms) / 10.0) / std::log (60.0); }
 
 // Metal index 0..3 and Instability 0..1 from their tapers.
 inline float metalIndex (float u)  { return taper (kMetalTaper, u); }

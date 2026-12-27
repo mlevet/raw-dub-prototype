@@ -3,6 +3,7 @@
 #include "BassV2Dsp.h"
 #include "BassDDsp.h"
 #include "BassFDsp.h"
+#include "BassEDsp.h"
 #include "BassV2Mapping.h"
 #include "TptLowpass4.h"
 #include "ParamID.h"
@@ -70,6 +71,7 @@ public:
     // level of engine D relative to A at the same slider travel (measured, Tools/analysis; see docs/architecture/BASS_V3_ENGINE_D.md)
     static constexpr float kEngineCGain = 0.8f;   // measured on an 8-note phrase: C Illbient peak -3.9 dB / RMS -11 dB (A: -4.7 / -9.9); resonance 0.8 is loud, see BASS_V3_ENGINE_C.md
     static constexpr float kEngineFGain = 1.0f;   // level of engine F relative to A, measured: see docs/architecture/BASS_V3_ENGINE_F.md
+    static constexpr float kEngineEGain = 1.14f;   // level of engine E relative to A, measured: see docs/architecture/BASS_V3_ENGINE_E.md
     static constexpr float kEngineDGain = 3.5f;   // D peaks about 2 dB under A on the same notes (D crest 8.4 dB, A 4.2); equal RMS would push D to -2 dBFS
 
 private:
@@ -115,6 +117,7 @@ private:
     bassv2::SawPulseVoice dVoice;              // engine D
     bassv2::SawPulseVoice cVoice;              // engine C: the same filter and tail as D with a triangle/square oscillator
     bassv2::AdditiveVoice fVoice;              // engine F
+    bassv2::FmVoice eVoice;                    // engine E
     TptLowpass4 toneFilter;      // Tone: after the Sub Lock, before the envelope and gains
     double toneMix = 0.0;        // 0 = Open (untouched), 1 = filtered; 5 ms crossfade between the two
     std::array<std::atomic<float>, (size_t) BassParamID::Count> knobs;
@@ -135,6 +138,7 @@ private:
     // Fold depth +0.12/0.9 (G3 at amount 0.9 = +0.12), Focus depth +0.25 (G4). Grit +0.25 (every E7 accent): driven by the same two amounts, full as soon as either
     // reaches 1/16 (so a Grit-only accent, the E7 G1, is a small amount, and Metal/Fold/Focus join as the amounts rise). All share the one AccentDecay.
     static constexpr float kAccentOpenOct = 2.0f, kAccentPulse = 0.6f;   // engines D and F: cutoff / rolloff octaves at full accent amount; D: Pulse-row push
+    static constexpr float kAccentIndex = 3.0f;                          // engine E: index added at full "Accent Index"
     static constexpr float kAccentBrightDb = 8.0f;                       // engine F: tilt lowered by this many dB at full "Accent Bright"
     static constexpr float kAccentMetal = 0.50f, kAccentFold = 0.12f / 0.9f, kAccentFocus = 0.25f, kAccentGrit = 0.25f, kAccentGritRamp = 16.0f;
     float accentG = 0;

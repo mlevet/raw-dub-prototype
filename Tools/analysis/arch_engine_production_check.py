@@ -1,5 +1,5 @@
 """Bass V3 engine bank: a production engine against the lab engine with the same (reduced-refit) parameters, on the notes of a reference phrase.
-usage: arch_engine_production_check.py <F|D|C> <truthg|prowling|tnt|babylon2|nomadix2> [gain]
+usage: arch_engine_production_check.py <F|D|C|E> <truthg|prowling|tnt|babylon2|nomadix2|anchor2|anchor5|anchor1..5 for E> [gain]
 Renders the lab engine (arch_fit.render, os 16) and the production BassVoice (RawDubBassParity mode 'voice') on the same notes, then prints the level ratio, the waveform
 correlation and the anchor-style signature differences (harmonic ladder, long-term spectrum, click, crest)."""
 import os, sys, json, importlib, subprocess, numpy as np, soundfile as sf
@@ -13,13 +13,19 @@ TOOL = ROOT + '/build/RawDubBassParity_artefacts/Release/RawDubBassParity'; SP =
 def rows_F(p): return dict(Engine=2, Weight=p['tilt'] / 40, Grit=(p['evenG'] + 30) / 36, Focus=p['hiDecay'] / 40, Fold=np.log(p['ro_hz'] / 100) / np.log(30), Metal=p['hiDelay'] / 200, Instability=p['ro_k'], Decay=p['dec_db_s'], Release=p['rel_ms'])
 def rows_D(p): return dict(Engine=1, Weight=np.log(p['cut'] / 50) / np.log(60), Grit=p['famt'] / 3, Focus=1 - p['sawMix'], Fold=p['res'] / .8, Metal=(p['pw'] - .05) / .45, Instability=p['pwAmt'] / .3, Speed=p['fdec'], Decay=p['dec_db_s'], Release=p['rel_ms'])
 def rows_C(p): return dict(Engine=3, Weight=np.log(p['cut'] / 50) / np.log(60), Grit=p['famt'] / 3, Focus=p['mixC'], Fold=p['res'] / .8, Metal=p['ktrack'] / 1.2, Speed=p['fdec'], Decay=p['dec_db_s'], Release=p['rel_ms'])
-if eng == 'C':   # the two illbient anchors (refs 'anchor2' / 'anchor5'): the frozen lab settings, no refit needed
+def rows_E(p): return dict(Engine=4, Weight=p['idx0'] / 8, Grit=p['idxS'] / 4, Focus=np.log(p['ratio'] / .5) / np.log(8), Fold=np.log(p['idxDec'] / 10) / np.log(60), Metal=p['idxKT'] / 1.2, Decay=p['dec_db_s'], Release=p['rel_ms'])
+if eng == 'E':   # the lab's FM fits of the five phrases (fits/phraseN.json, key E), no refit
+    pid = int(ref.replace('anchor', '')); red = json.load(open(f'{BASE}/measurements/fits/phrase{pid}.json'))['E']['params']; red = {k: v for k, v in red.items() if isinstance(v, (int, float))}
+    T = PhraseTarget(pid); n = int(T.dur * SR); notes = T.notes
+elif eng == 'C':   # the two illbient anchors (refs 'anchor2' / 'anchor5'): the frozen lab settings, no refit needed
     pid = int(ref.replace('anchor', '')); anc = json.load(open(ROOT + '/docs/architecture/anchors/anchors_settings.json'))['C_illbient_mech_roots' if pid == 2 else 'C_illbient_primitive']
     red = anc['params']; T = PhraseTarget(pid); n = int(T.dur * SR); notes = T.notes
 else:
     red = json.load(open(f'{BASE}/measurements/fits/reduced_{ref}.json'))[eng]['params']; T = Target(ref); n = len(T.ref); notes = T.notes
+if os.environ.get('NOGLIDE'): red['glide'] = 0; red['Glide'] = 0
 lab = render(eng, T, build_params(eng, dict(red)), 'chk_' + eng, os_=16)[:n]
-rows = dict(F=rows_F, D=rows_D, C=rows_C)[eng](red); rows.update(Glide=0, Settle=0, Drift=0)   # the lab has none of the frame's pitch behaviours
+rows = dict(F=rows_F, D=rows_D, C=rows_C, E=rows_E)[eng](red); rows.update(Glide=0, Settle=0, Drift=0)
+if eng == 'E': rows['Glide'] = red.get('Glide', 0)   # phrase 3's fit carries the 70 ms glide   # the lab has none of the frame's pitch behaviours
 GATE_TRIM = float(os.environ.get('GATE_TRIM', '0.003'))   # production Length = gate - trim; a legato note starting exactly at the hold end is a retrigger there, not a legato
 spec = dict(mode='voice', name='prod', seconds=PRE + T.dur + .15, params={k: float(v) for k, v in rows.items()}, notes=[dict(t=q['t'], gate=q['gate'] - GATE_TRIM, freq=q['freq'], level=.85, legato=q.get('legato', 0)) for q in notes])
 json.dump(spec, open(f'{SP}/prod.json', 'w')); subprocess.run([TOOL, f'{SP}/prod.json', SP, '44100'], check=True, capture_output=True)

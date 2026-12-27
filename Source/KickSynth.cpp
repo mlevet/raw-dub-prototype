@@ -22,6 +22,7 @@ void KickSynth::prepare (double newSampleRate)
     sampleRate = newSampleRate;
     layers.prepare (sampleRate);
     synthBuffer.assign (1024, 0.0);
+    sweepCore.prepare (sampleRate);
     // ~5 Hz DC blocker pole
     dcR = 1.0 - (2.0 * juce::MathConstants<double>::pi * 5.0 / sampleRate);
 }
@@ -42,6 +43,17 @@ void KickSynth::resetEngineToDefaults()
     knockDecayMs.store (25.0f);
     clickLevel.store (0.07f);
     asym.store (0.12f);
+    engine.store (0);
+    sweepPitch.store (60.0f);
+    sweepNoise.store (0.15f);
+    sweepNoiseDecay.store (40.0f);
+    sweepTail.store (0.0f);
+    sweepOvertone.store (2.0f);
+    sweepOvertoneLevel.store (0.15f);
+    sweepBodyShape.store (1.0f);
+    sweepOvertoneDecay.store (0.5f);
+    sweepHarmonics.store (0.0f);
+    sweepSub.store (0.0f);
 }
 
 void KickSynth::resetToDefaults()
@@ -53,6 +65,7 @@ void KickSynth::resetToDefaults()
 void KickSynth::silence()
 {
     active = false;
+    sweepCore.silence();
     declickActive = false;
     lastOutputSample = 0.0;
     layers.silence();
@@ -76,6 +89,16 @@ std::atomic<float>* KickSynth::getParam (KickParamID id)
         case KickParamID::KnockDecay: return &knockDecayMs;
         case KickParamID::Click:      return &clickLevel;
         case KickParamID::Asym:       return &asym;
+        case KickParamID::SweepPitch: return &sweepPitch;
+        case KickParamID::SweepNoise: return &sweepNoise;
+        case KickParamID::SweepNoiseDecay: return &sweepNoiseDecay;
+        case KickParamID::SweepTail: return &sweepTail;
+        case KickParamID::SweepOvertone: return &sweepOvertone;
+        case KickParamID::SweepOvertoneLevel: return &sweepOvertoneLevel;
+        case KickParamID::SweepBodyShape: return &sweepBodyShape;
+        case KickParamID::SweepOvertoneDecay: return &sweepOvertoneDecay;
+        case KickParamID::SweepHarmonics: return &sweepHarmonics;
+        case KickParamID::SweepSub: return &sweepSub;
         case KickParamID::Count:      break;
     }
     return nullptr;
@@ -127,7 +150,8 @@ void KickSynth::trigger (int semitoneOffset, float levelGain, const KickVoicingO
     // engage the DC blocker only when asymmetry is actually in use - see
     // dcBlockActive's comment. State carries over between hits while it
     // stays engaged (a blocker reset mid-tail would itself step).
-    bool wantDcBlock = asymBias > 0.0;
+    sweepSnapshot = engine.load() == 1;
+    bool wantDcBlock = asymBias > 0.0 && ! sweepSnapshot;
     if (wantDcBlock && ! dcBlockActive)
         dcX = dcY = 0.0;
     dcBlockActive = wantDcBlock;
@@ -143,6 +167,39 @@ void KickSynth::trigger (int semitoneOffset, float levelGain, const KickVoicingO
     // restarts cleanly per hit, unlike Snare/HiHat's carry-over filter).
     svfLow = 0.0;
     svfBand = 0.0;
+
+    if (sweepSnapshot)
+    {
+        // Sweep engine: landing pitch, drop, drop time, body length, then the noise. The fixed parts come from the HR-16 kick/tom study
+        // (high-pass 250 Hz, a faint second mode at 2.5x, two noise decays 1:3 with weight 0.1); see docs/architecture/DRUM_SWEEP_ENGINE.md.
+        const double fEnd = juce::jlimit (20.0, 250.0, pick (overrides.sweepPitchHz, sweepPitch)) * std::pow (2.0, semitoneOffset / 12.0);
+        const double fStart = fEnd * std::pow (2.0, juce::jlimit (0.0, 36.0, pick (overrides.sweepSemitones, sweepSemitones)) / 12.0);
+        const double body = juce::jmax (0.005, pick (overrides.decayMs, decayMs) / 1000.0);
+        SweepSpec s;
+        s.numModes = 2;
+        const double tailRatio = juce::jmax (1.0, 1.5 * body / punchTau);   // the slow part of the fall lasts 1.5x the Body
+        const double tail = juce::jlimit (0.0, 1.0, pick (overrides.sweepTail, sweepTail)), ratio = juce::jlimit (1.2, 4.0, pick (overrides.sweepOvertone, sweepOvertone));
+        const double shape = juce::jlimit (1.0, 3.0, pick (overrides.sweepBodyShape, sweepBodyShape));
+        s.modes[0] = { fStart, fEnd, punchTau, 1.0, body, 0.0, tail, tailRatio, shape };
+        s.modes[1] = { fStart * ratio, fEnd * ratio, punchTau, juce::jlimit (0.0, 0.5, pick (overrides.sweepOvertoneLevel, sweepOvertoneLevel)), body * juce::jlimit (0.3, 3.0, pick (overrides.sweepOvertoneDecay, sweepOvertoneDecay)), 0.0, tail, tailRatio, shape };
+        const double harmonics = juce::jlimit (0.0, 0.3, pick (overrides.sweepHarmonics, sweepHarmonics));
+        if (harmonics > 0.0)   // 2f and 3f follow the body exactly (same fall, same envelope): a richer waveform, not a separate partial
+        {
+            s.numModes = 4;
+            s.modes[2] = { fStart * 2.0, fEnd * 2.0, punchTau, harmonics, body, 0.0, tail, tailRatio, shape };
+            s.modes[3] = { fStart * 3.0, fEnd * 3.0, punchTau, harmonics * 1.2, body, 0.0, tail, tailRatio, shape };
+        }
+        const double subLevel = juce::jlimit (0.0, 0.5, pick (overrides.sweepSub, sweepSub));
+        if (subLevel > 0.0)   // fixed 33 Hz, no fall, ~30 ms: measured on Tom5 (35.7 Hz) and Tom1 (30.3 Hz), -19 / -18 dB under the body
+        {
+            s.modes[s.numModes] = { 33.0, 33.0, 0.01, subLevel, 0.03, 0.0 };
+            ++s.numModes;
+        }
+        s.click = { juce::jlimit (0.0, 1.0, pick (overrides.clickLevel, clickLevel)) * 3.0, 0.002, 600.0 };
+        const double tau1 = juce::jmax (0.005, pick (overrides.sweepNoiseDecayMs, sweepNoiseDecay) / 1000.0);
+        s.noise = { juce::jlimit (0.0, 1.0, pick (overrides.sweepNoise, sweepNoise)), tau1, tau1 * 3.0, 0.1, juce::jlimit (60.0, 250.0, 1.2 * fEnd), cutoff >= 7990.0 ? 0.0 : cutoff };
+        sweepCore.strike (s);
+    }
 }
 
 void KickSynth::renderAdd (float* out, int numSamples, double vol)
@@ -175,6 +232,34 @@ void KickSynth::renderSynth (double* out, int numSamples)
 
     for (int i = 0; i < numSamples; ++i)
     {
+        if (sweepSnapshot)
+        {
+            double sample = sweepCore.process() * triggerGain;
+            if (driveAmt > 0.0001)
+            {
+                double k = 1.0 + driveAmt * 6.0;
+                sample = std::tanh (sample * k) / std::tanh (k);
+            }
+            if (declickActive)
+            {
+                if (t < declickTau)
+                {
+                    double blend = t / declickTau;
+                    sample = declickFromLevel * (1.0 - blend) + sample * blend;
+                }
+                else
+                    declickActive = false;
+            }
+            out[i] = sample;
+            lastOutputSample = sample;
+            t += dt;
+            if (! sweepCore.isRinging())
+            {
+                active = false;
+                break;
+            }
+            continue;
+        }
         // Body. Exponential sweep in Hz from startFreq down to bodyFreq -
         // the pre-layers formula exactly, which had startFreq = 2 * end.
         double pitchEnv = std::exp (-t / punchTau);

@@ -281,6 +281,401 @@ void testModalSnare (const juce::File& file)
     expectNear ("Ring snare still rings at 812 Hz 100 ms in (vs 650 Hz)", atMode > 10.0 * offMode ? 1.0 : 0.0, 1.0);
 }
 
+void testSweepSnare (const juce::File& file)
+{
+    std::cout << "sweep snare (third engine)\n";
+    auto render = [] (SnareSynth& snare, int n)
+    {
+        snare.trigger();
+        std::vector<float> out ((size_t) n, 0.0f);
+        snare.renderAdd (out.data(), n, 1.0);
+        return out;
+    };
+    // the Snar5 preset: engine 2, and the pitch really falls (zero-crossing rate of the first 20 ms vs 60-100 ms, noise off)
+    SnareSynth snare;
+    snare.prepare (44100.0);
+    expectNear ("the Snar5 preset exists, as the 4th", std::string (snarePresets()[3].name) == "Snar5" ? 1.0 : 0.0, 1.0);
+    applyPreset (snare, snarePresets()[3]);
+    expectNear ("it selects engine 2", snare.engine.load(), 2);
+    snare.noiseMix.store (0.0f);
+    auto body = render (snare, 44100);
+    auto crossingsHz = [&] (int from, int len)
+    {
+        int c = 0;
+        for (int i = from + 1; i < from + len; ++i)
+            c += (body[(size_t) i - 1] < 0.0f) != (body[(size_t) i] < 0.0f);
+        return 0.5 * c * 44100.0 / len;
+    };
+    expectNear ("the pitch falls: early > late", crossingsHz (88, 880) > 1.1 * crossingsHz (2646, 1764) ? 1.0 : 0.0, 1.0);
+    snare.dropSt.store (0.0f);
+    auto flat = render (snare, 44100);
+    body = flat;
+    expectNear ("Drop 0 = no fall", std::abs (crossingsHz (88, 880) - crossingsHz (2646, 1764)) < 0.15 * crossingsHz (88, 880) ? 1.0 : 0.0, 1.0);
+    // finite, ends, deterministic per voice
+    bool finite = true; float tail = 0.0f;
+    for (size_t i = 0; i < flat.size(); ++i) { finite = finite && std::isfinite (flat[i]); if (i > 40000) tail = std::max (tail, std::abs (flat[i])); }
+    expectNear ("finite", finite ? 1.0 : 0.0, 1.0);
+    expectNear ("silent after the hit", tail < 1.0e-4f ? 1.0 : 0.0, 1.0);
+    // the existing engines ignore the new knobs: Classic and Modal render identically for any Drop / Drop Time
+    for (int engineId : { 0, 1 })
+    {
+        SnareSynth a, b;
+        a.prepare (44100.0); b.prepare (44100.0);
+        a.engine.store (engineId); b.engine.store (engineId);
+        b.dropSt.store (20.0f); b.dropMs.store (300.0f);
+        auto ra = render (a, 8192), rb = render (b, 8192);
+        expectNear (engineId == 0 ? "Classic ignores Drop" : "Modal ignores Drop", ra == rb ? 1.0 : 0.0, 1.0);
+    }
+    // the project keeps the engine and the two knobs
+    AudioEngine engine;
+    engine.snare.engine.store (2);
+    engine.snare.dropSt.store (13.0f);
+    engine.snare.dropMs.store (123.0f);
+    ProjectIO::save (engine, file);
+    AudioEngine loaded;
+    ProjectIO::load (loaded, file);
+    expectNear ("engine 2 round-trips", loaded.snare.engine.load(), 2);
+    expectNear ("Drop round-trips", loaded.snare.dropSt.load(), 13.0, 1e-3);
+    expectNear ("Drop Time round-trips", loaded.snare.dropMs.load(), 123.0, 1e-3);
+}
+
+void testSweepKick (const juce::File& file)
+{
+    std::cout << "sweep kick (second voice on the Sweep core)\n";
+    auto render = [] (KickSynth& kick, int n)
+    {
+        kick.trigger();
+        std::vector<float> out ((size_t) n, 0.0f);
+        kick.renderAdd (out.data(), n, 1.0);
+        return out;
+    };
+    int firstSweep = -1;
+    for (size_t i = 0; i < kickPresets().size(); ++i)
+        if (kickPresets()[i].engine == 1) { firstSweep = (int) i; break; }
+    expectNear ("Sweep presets exist", firstSweep >= 0 ? 1.0 : 0.0, 1.0);
+    KickSynth kick;
+    kick.prepare (44100.0);
+    applyPreset (kick, kickPresets()[(size_t) firstSweep]);
+    expectNear ("the preset selects engine 1", kick.engine.load(), 1);
+    kick.sweepNoise.store (0.0f);
+    auto out = render (kick, 44100);
+    bool finite = true; float peak = 0.0f, tail = 0.0f;
+    for (size_t i = 0; i < out.size(); ++i) { finite = finite && std::isfinite (out[i]); peak = std::max (peak, std::abs (out[i])); if (i > 30000) tail = std::max (tail, std::abs (out[i])); }
+    expectNear ("finite and audible", finite && peak > 0.2f && peak < 2.0f ? 1.0 : 0.0, 1.0);
+    expectNear ("silent after the hit", tail < 1.0e-4f ? 1.0 : 0.0, 1.0);
+    // a tom: the landing pitch goes well above Tune's 120 Hz
+    kick.sweepPitch.store (200.0f); kick.sweepSemitones.store (0.0f); kick.decayMs.store (300.0f); kick.sweepNoise.store (0.0f);
+    auto tom = render (kick, 22050);
+    int crossings = 0;
+    for (size_t i = 4410 + 1; i < 8820; ++i)
+        crossings += (tom[i - 1] < 0.0f) != (tom[i] < 0.0f);
+    expectNear ("Pitch 200 Hz really lands at 200 Hz", 0.5 * crossings / 0.1, 200.0, 8.0);
+    // Classic ignores the new knobs
+    KickSynth a, b;
+    a.prepare (44100.0); b.prepare (44100.0);
+    b.sweepPitch.store (200.0f); b.sweepNoise.store (1.0f); b.sweepNoiseDecay.store (250.0f);
+    expectNear ("Classic kick ignores the Sweep knobs", render (a, 8192) == render (b, 8192) ? 1.0 : 0.0, 1.0);
+    // project round trip
+    AudioEngine engine;
+    engine.kick.engine.store (1);
+    engine.kick.sweepPitch.store (143.0f);
+    ProjectIO::save (engine, file);
+    AudioEngine loaded;
+    ProjectIO::load (loaded, file);
+    expectNear ("kick engine round-trips", loaded.kick.engine.load(), 1);
+    expectNear ("Pitch round-trips", loaded.kick.sweepPitch.load(), 143.0, 1e-3);
+}
+
+void testClap (const juce::File& file)
+{
+    std::cout << "clap (fifth drum engine, ClapCore)\n";
+    auto render = [] (ClapSynth& clap, int n)
+    {
+        clap.trigger();
+        std::vector<float> out ((size_t) n, 0.0f);
+        clap.renderAdd (out.data(), n, 1.0);
+        return out;
+    };
+    auto rms = [] (const std::vector<float>& x, int a, int b)
+    {
+        double sum = 0.0;
+        for (int i = a; i < b && i < (int) x.size(); ++i) sum += (double) x[(size_t) i] * x[(size_t) i];
+        return std::sqrt (sum / std::max (1, b - a));
+    };
+    expectNear ("two Clap presets", (double) clapPresets().size(), 2.0);
+    expectNear ("Clap is never a starting engine", originalDrumEngine (drumSlotVoice (5)) == DrumEngine::Clap ? 1.0 : 0.0, 0.0);
+    ClapSynth clap;
+    clap.prepare (44100.0);
+    applyPreset (clap, clapPresets()[0]);
+    auto out = render (clap, 44100);
+    bool finite = true; float peak = 0.0f;
+    for (auto x : out) { finite = finite && std::isfinite (x); peak = std::max (peak, std::abs (x)); }
+    expectNear ("finite, audible, below clipping", finite && peak > 0.2f && peak < 1.5f ? 1.0 : 0.0, 1.0);
+    // the gate (196 ms for the Clap preset) cuts the tail: silent from 10 ms after it
+    expectNear ("the gate cuts the tail", rms (out, (int) (0.206 * 44100), 44100) < 1.0e-5 ? 1.0 : 0.0, 1.0);
+    expectNear ("it sounds before the gate", rms (out, (int) (0.150 * 44100), (int) (0.190 * 44100)) > 1.0e-3 ? 1.0 : 0.0, 1.0);
+    // Gate at the top of its range: no cut, the tail dies on its own and lasts beyond 196 ms
+    clap.gateMs.store (500.0f);
+    auto open = render (clap, 44100);
+    expectNear ("no gate: the tail goes on past 196 ms", rms (open, (int) (0.206 * 44100), (int) (0.250 * 44100)) > 1.0e-4 ? 1.0 : 0.0, 1.0);
+    clap.gateMs.store (196.0f);
+    // every hit is the same noise: two hits of one Character are identical
+    clap.silence();
+    auto firstHit = render (clap, 8192);
+    clap.silence();
+    expectNear ("two hits are identical", firstHit == render (clap, 8192) ? 1.0 : 0.0, 1.0);
+    // the other Character is another sound
+    ClapSynth gated;
+    gated.prepare (44100.0);
+    applyPreset (gated, clapPresets()[1]);
+    expectNear ("the Gated preset selects Character 1", gated.character.load(), 1);
+    clap.silence();
+    expectNear ("Gated differs from Clap", render (gated, 8192) != render (clap, 8192) ? 1.0 : 0.0, 1.0);
+    expectNear ("Gated is cut at 236 ms", rms (render (gated, 44100), (int) (0.246 * 44100), 44100) < 1.0e-5 ? 1.0 : 0.0, 1.0);
+    // one hand is quieter than six in the body (30-100 ms)
+    ClapSynth one = ClapSynth();
+    one.prepare (44100.0);
+    applyPreset (one, clapPresets()[0]);
+    one.hands.store (1.0f);
+    expectNear ("fewer hands, less body", rms (render (one, 8820), 1323, 4410) < rms (out, 1323, 4410) ? 1.0 : 0.0, 1.0);
+    // Color moves energy up: more of it in the first 20 ms above 3 kHz relative to total, estimated by first differences
+    auto brightness = [&] (ClapSynth& c)
+    {
+        auto x = render (c, 4410);
+        double d = 0.0, e = 1.0e-12;
+        for (size_t i = 1; i < x.size(); ++i) { d += std::pow (x[i] - x[i - 1], 2.0); e += (double) x[i] * x[i]; }
+        return d / e;
+    };
+    ClapSynth bright, dark;
+    bright.prepare (44100.0); dark.prepare (44100.0);
+    bright.color.store (1.0f); dark.color.store (-1.0f);
+    expectNear ("Color +1 is brighter than Color -1", brightness (bright) > brightness (dark) ? 1.0 : 0.0, 1.0);
+    // silence() stops it at once
+    clap.trigger();
+    clap.silence();
+    std::vector<float> after (512, 0.0f);
+    clap.renderAdd (after.data(), 512, 1.0);
+    expectNear ("silence() stops the clap", rms (after, 0, 512) < 1.0e-9 ? 1.0 : 0.0, 1.0);
+    // the engine inside a project: slot runs Clap, Character and a knob round-trip, an older project is untouched
+    AudioEngine engine;
+    engine.setDrumEngine (VoiceId::Snare, DrumEngine::Clap);
+    engine.drumSlot (VoiceId::Snare).clap.character.store (1);
+    engine.drumSlot (VoiceId::Snare).clap.spreadMs.store (7.5f);
+    ProjectIO::save (engine, file);
+    AudioEngine loaded;
+    ProjectIO::load (loaded, file);
+    expectNear ("the slot's engine is Clap after loading", loaded.getDrumEngine (VoiceId::Snare) == DrumEngine::Clap ? 1.0 : 0.0, 1.0);
+    expectNear ("Character round-trips", loaded.drumSlot (VoiceId::Snare).clap.character.load(), 1);
+    expectNear ("Spread round-trips", loaded.drumSlot (VoiceId::Snare).clap.spreadMs.load(), 7.5, 1.0e-3);
+    // it plays through the engine
+    loaded.drumSlot (VoiceId::Snare).clap.gateMs.store (196.0f);
+}
+
+void testShaker (const juce::File& file)
+{
+    std::cout << "shaker (seventh drum engine, ShakerCore)\n";
+    auto render = [] (ShakerSynth& s, int n)
+    {
+        s.trigger();
+        std::vector<float> out ((size_t) n, 0.0f);
+        s.renderAdd (out.data(), n, (double) defaultMixLevel (VoiceId::Snare));
+        return out;
+    };
+    auto rms = [] (const std::vector<float>& x, int a, int b)
+    {
+        double sum = 0.0;
+        for (int i = a; i < b && i < (int) x.size(); ++i) sum += (double) x[(size_t) i] * x[(size_t) i];
+        return std::sqrt (sum / std::max (1, b - a));
+    };
+    expectNear ("eight Shaker presets", (double) shakerPresets().size(), 8.0);
+    expectNear ("Shaker is never a starting engine", originalDrumEngine (drumSlotVoice (5)) == DrumEngine::Shaker ? 1.0 : 0.0, 0.0);
+    ShakerSynth s;
+    s.prepare (44100.0);
+    applyPreset (s, shakerPresets()[0]);
+    auto out = render (s, 44100);
+    bool finite = true; float peak = 0.0f;
+    for (auto x : out) { finite = finite && std::isfinite (x); peak = std::max (peak, std::abs (x)); }
+    expect ("Shaker output is finite", finite);
+    expect ("Shaker is audible and does not clip at the default fader", peak > 0.1f && peak < 1.5f);
+    expect ("Shaker is silent after 0.3 s", rms (out, 13230, 15435) < 1.0e-6);
+    // the envelope swells: the level around 80 ms is well above the level around 15 ms
+    expect ("the level swells: 80 ms louder than 15 ms", rms (out, 3087, 3969) > 2.0 * rms (out, 441, 882));
+    s.silence();
+    auto first = render (s, 4096);
+    s.silence();
+    expect ("two hits are identical", first == render (s, 4096));
+    ShakerSynth slow, fast, bright, dark;
+    for (auto* x : { &slow, &fast, &bright, &dark }) { x->prepare (44100.0); applyPreset (*x, shakerPresets()[0]); }
+    slow.attack.store (3.0f);
+    expect ("Attack 3 delays the peak: 40 ms is quieter than at Attack 1", rms (render (slow, 4410), 1543, 2205) < rms (render (s, 4410), 1543, 2205));
+    fast.decay.store (0.5f);
+    expect ("Decay 0.5 ends earlier", rms (render (fast, 13230), 8820, 10000) < rms (out, 8820, 10000));
+    bright.color.store (1.0f); dark.color.store (-1.0f);
+    auto diffRatio = [&] (ShakerSynth& x)
+    {
+        auto v = render (x, 8820);
+        double d = 0.0, e = 1.0e-12;
+        for (size_t i = 1; i < v.size(); ++i) { d += std::pow (v[i] - v[i - 1], 2.0); e += (double) v[i] * v[i]; }
+        return d / e;
+    };
+    expect ("Color +1 is brighter than Color -1", diffRatio (bright) > diffRatio (dark));
+    s.trigger();
+    s.silence();
+    std::vector<float> after (512, 0.0f);
+    s.renderAdd (after.data(), 512, 1.0);
+    expectNear ("silence() stops the shaker", rms (after, 0, 512) < 1.0e-9 ? 1.0 : 0.0, 1.0);
+    AudioEngine engine;
+    engine.setDrumEngine (VoiceId::Snare, DrumEngine::Shaker);
+    engine.drumSlot (VoiceId::Snare).shaker.attack.store (2.5f);
+    ProjectIO::save (engine, file);
+    AudioEngine loaded;
+    ProjectIO::load (loaded, file);
+    expectNear ("the slot's engine is Shaker after loading", loaded.getDrumEngine (VoiceId::Snare) == DrumEngine::Shaker ? 1.0 : 0.0, 1.0);
+    expectNear ("Attack round-trips", loaded.drumSlot (VoiceId::Snare).shaker.attack.load(), 2.5, 1.0e-3);
+}
+
+void testHat (const juce::File& file)
+{
+    std::cout << "hat (eighth drum engine, HatCore)\n";
+    auto render = [] (HatSynth& s, int n)
+    {
+        s.trigger();
+        std::vector<float> out ((size_t) n, 0.0f);
+        s.renderAdd (out.data(), n, (double) defaultMixLevel (VoiceId::Snare));
+        return out;
+    };
+    auto rms = [] (const std::vector<float>& x, int a, int b)
+    {
+        double sum = 0.0;
+        for (int i = a; i < b && i < (int) x.size(); ++i) sum += (double) x[(size_t) i] * x[(size_t) i];
+        return std::sqrt (sum / std::max (1, b - a));
+    };
+    expectNear ("ten Hat presets", (double) hatPresets().size(), 10.0);
+    expectNear ("Hat is never a starting engine", originalDrumEngine (drumSlotVoice (5)) == DrumEngine::Hat ? 1.0 : 0.0, 0.0);
+    HatSynth s;
+    s.prepare (44100.0);
+    for (int c = 0; c < HatSynth::numCharacters; ++c)
+    {
+        applyPreset (s, hatPresets()[(size_t) c]);
+        auto out = render (s, 3 * 44100);
+        bool finite = true; float peak = 0.0f;
+        for (auto x : out) { finite = finite && std::isfinite (x); peak = std::max (peak, std::abs (x)); }
+        const juce::String name = hatPresets()[(size_t) c].name;
+        expect ("Hat " + name + " output is finite", finite);
+        expect ("Hat " + name + " is audible and does not clip at the default fader", peak > 0.02f && peak < 1.5f);
+        expect ("Hat " + name + " is silent after 2 s", rms (out, 2 * 44100, 3 * 44100) < 1.0e-6);
+        s.silence();
+        auto a = render (s, 4096);
+        s.silence();
+        expect ("Hat " + name + ": two hits are identical", a == render (s, 4096));
+        s.silence();
+    }
+    applyPreset (s, hatPresets()[1]);
+    auto base = render (s, 8820);
+    HatSynth slow, fast, bright, dark;
+    for (auto* x : { &slow, &fast, &bright, &dark }) { x->prepare (44100.0); applyPreset (*x, hatPresets()[1]); }
+    fast.decay.store (0.5f);
+    expect ("Decay 0.5 ends earlier", rms (render (fast, 8820), 2200, 4400) < rms (base, 2200, 4400));
+    bright.color.store (1.0f); dark.color.store (-1.0f);
+    auto diffRatio = [&] (HatSynth& x)
+    {
+        auto v = render (x, 4410);
+        double d = 0.0, e = 1.0e-12;
+        for (size_t i = 1; i < v.size(); ++i) { d += std::pow (v[i] - v[i - 1], 2.0); e += (double) v[i] * v[i]; }
+        return d / e;
+    };
+    expect ("Color +1 is brighter than Color -1", diffRatio (bright) > diffRatio (dark));
+    s.trigger();
+    s.silence();
+    std::vector<float> after (512, 0.0f);
+    s.renderAdd (after.data(), 512, 1.0);
+    expectNear ("silence() stops the hat", rms (after, 0, 512) < 1.0e-9 ? 1.0 : 0.0, 1.0);
+    AudioEngine engine;
+    engine.setDrumEngine (VoiceId::Snare, DrumEngine::Hat);
+    engine.drumSlot (VoiceId::Snare).hat.character.store (9);
+    engine.drumSlot (VoiceId::Snare).hat.attack.store (2.5f);
+    ProjectIO::save (engine, file);
+    AudioEngine loaded;
+    ProjectIO::load (loaded, file);
+    expectNear ("the slot's engine is Hat after loading", loaded.getDrumEngine (VoiceId::Snare) == DrumEngine::Hat ? 1.0 : 0.0, 1.0);
+    expectNear ("Attack round-trips", loaded.drumSlot (VoiceId::Snare).hat.attack.load(), 2.5, 1.0e-3);
+    expectNear ("Character round-trips", loaded.drumSlot (VoiceId::Snare).hat.character.load(), 9.0, 1.0e-3);
+}
+
+void testBlock (const juce::File& file)
+{
+    std::cout << "block (sixth drum engine, BlockCore)\n";
+    auto render = [] (BlockSynth& b, int n)
+    {
+        b.trigger();
+        std::vector<float> out ((size_t) n, 0.0f);
+        b.renderAdd (out.data(), n, (double) defaultMixLevel (VoiceId::Snare));
+        return out;
+    };
+    auto rms = [] (const std::vector<float>& x, int a, int b)
+    {
+        double sum = 0.0;
+        for (int i = a; i < b && i < (int) x.size(); ++i) sum += (double) x[(size_t) i] * x[(size_t) i];
+        return std::sqrt (sum / std::max (1, b - a));
+    };
+    expectNear ("sixteen Block presets", (double) blockPresets().size(), 16.0);
+    expectNear ("Block is never a starting engine", originalDrumEngine (drumSlotVoice (5)) == DrumEngine::Block ? 1.0 : 0.0, 0.0);
+    for (int c = 0; c < BlockSynth::numCharacters; ++c)
+    {
+        BlockSynth b;
+        b.prepare (44100.0);
+        applyPreset (b, blockPresets()[(size_t) c]);
+        auto out = render (b, 88200);
+        bool finite = true; float peak = 0.0f;
+        for (auto x : out) { finite = finite && std::isfinite (x); peak = std::max (peak, std::abs (x)); }
+        const juce::String name = juce::String (" (") + blockPresets()[(size_t) c].name + ")";
+        expect ("Block output is finite" + name, finite);
+        expect ("Block is audible and does not clip at unit fader" + name, peak > 0.2f && peak < 1.5f);
+        expect ("Block rings out within two seconds" + name, rms (out, 88200 - 2205, 88200) < 1.0e-4);
+        b.silence();
+        auto first = render (b, 4096);
+        b.silence();
+        expect ("two hits are identical" + name, first == render (b, 4096));
+    }
+    BlockSynth lo, hi, plain, shorter, noClick, noNoise;
+    for (auto* b : { &lo, &hi, &plain, &shorter, &noClick, &noNoise }) { b->prepare (44100.0); applyPreset (*b, blockPresets()[0]); }
+    auto zeroCrossings = [&] (BlockSynth& b)
+    {
+        auto x = render (b, 4410);
+        int n = 0;
+        for (size_t i = 441; i + 1 < x.size(); ++i) n += (x[i] < 0.0f) != (x[i + 1] < 0.0f);
+        return n;
+    };
+    lo.pitch.store (-12.0f); hi.pitch.store (12.0f);
+    expect ("Pitch +12 rings higher than Pitch -12", zeroCrossings (hi) > zeroCrossings (lo));
+    shorter.decay.store (0.5f);
+    expect ("Decay 0.5 is shorter than Decay 1", rms (render (shorter, 8820), 1764, 4410) < rms (render (plain, 8820), 1764, 4410));
+    noClick.click.store (0.0f);
+    expect ("Click 0 changes the attack", render (noClick, 441) != render (plain, 441));
+    noNoise.noise.store (0.0f);
+    expect ("Noise 0 changes the body", render (noNoise, 4410) != render (plain, 4410));
+    BlockSynth other;
+    other.prepare (44100.0);
+    applyPreset (other, blockPresets()[1]);
+    expect ("characters differ", render (other, 4096) != render (plain, 4096));
+    plain.trigger();
+    plain.silence();
+    std::vector<float> after (512, 0.0f);
+    plain.renderAdd (after.data(), 512, 1.0);
+    expectNear ("silence() stops the block", rms (after, 0, 512) < 1.0e-9 ? 1.0 : 0.0, 1.0);
+    // the engine inside a project: the slot runs Block, Character and a knob round-trip
+    AudioEngine engine;
+    engine.setDrumEngine (VoiceId::Snare, DrumEngine::Block);
+    engine.drumSlot (VoiceId::Snare).block.character.store (6);
+    engine.drumSlot (VoiceId::Snare).block.pitch.store (-3.5f);
+    ProjectIO::save (engine, file);
+    AudioEngine loaded;
+    ProjectIO::load (loaded, file);
+    expectNear ("the slot's engine is Block after loading", loaded.getDrumEngine (VoiceId::Snare) == DrumEngine::Block ? 1.0 : 0.0, 1.0);
+    expectNear ("Character round-trips", loaded.drumSlot (VoiceId::Snare).block.character.load(), 6);
+    expectNear ("Pitch round-trips", loaded.drumSlot (VoiceId::Snare).block.pitch.load(), -3.5, 1.0e-3);
+}
+
 void testPerc (const juce::File& file)
 {
     std::cout << "perc voice\n";
@@ -418,6 +813,16 @@ void testParamInfo()
     });
     checkParamTable ("kKickParams", kKickParams, (int) KickParamID::Count, {
     { (int) KickParamID::Asym, 0.0f, 1.0f },
+    { (int) KickParamID::SweepPitch, 20.0f, 250.0f },
+    { (int) KickParamID::SweepNoise, 0.0f, 1.0f },
+    { (int) KickParamID::SweepNoiseDecay, 5.0f, 300.0f },
+    { (int) KickParamID::SweepTail, 0.0f, 1.0f },
+    { (int) KickParamID::SweepOvertone, 1.2f, 4.0f },
+    { (int) KickParamID::SweepOvertoneLevel, 0.0f, 0.5f },
+    { (int) KickParamID::SweepBodyShape, 1.0f, 3.0f },
+    { (int) KickParamID::SweepOvertoneDecay, 0.3f, 3.0f },
+    { (int) KickParamID::SweepHarmonics, 0.0f, 0.3f },
+    { (int) KickParamID::SweepSub, 0.0f, 0.5f },
     { (int) KickParamID::Attack, 0.0f, 50.0f },
     { (int) KickParamID::Click, 0.0f, 1.0f },
     { (int) KickParamID::Cutoff, 40.0f, 10000.0f },
@@ -443,6 +848,8 @@ void testParamInfo()
     });
     checkParamTable ("kSnareParams", kSnareParams, (int) SnareParamID::Count, {
     { (int) SnareParamID::Crack, 0.0f, 1.0f },
+    { (int) SnareParamID::Drop, 0.0f, 24.0f },
+    { (int) SnareParamID::DropTime, 5.0f, 400.0f },
     { (int) SnareParamID::Cutoff, 200.0f, 8000.0f },
     { (int) SnareParamID::Decay, 30.0f, 500.0f },
     { (int) SnareParamID::Drive, 0.0f, 1.0f },
@@ -456,6 +863,29 @@ void testParamInfo()
     { (int) HiHatParamID::Decay, 20.0f, 400.0f },
     { (int) HiHatParamID::Drive, 0.0f, 1.0f },
     { (int) HiHatParamID::Resonance, 0.0f, 0.95f },
+    });
+    checkParamTable ("kShakerParams", kShakerParams, (int) ShakerParamID::Count, {
+    { (int) ShakerParamID::Color, -1.0f, 1.0f },
+    { (int) ShakerParamID::Attack, 0.25f, 4.0f },
+    { (int) ShakerParamID::Decay, 0.25f, 4.0f },
+    { (int) ShakerParamID::Drive, 0.0f, 1.0f },
+    });
+    checkParamTable ("kBlockParams", kBlockParams, (int) BlockParamID::Count, {
+    { (int) BlockParamID::Pitch, -12.0f, 12.0f },
+    { (int) BlockParamID::Decay, 0.25f, 4.0f },
+    { (int) BlockParamID::Click, 0.0f, 2.0f },
+    { (int) BlockParamID::Noise, 0.0f, 2.0f },
+    { (int) BlockParamID::Drive, 0.0f, 1.0f },
+    });
+    checkParamTable ("kClapParams", kClapParams, (int) ClapParamID::Count, {
+    { (int) ClapParamID::Color, -1.0f, 1.0f },
+    { (int) ClapParamID::Hands, 1.0f, 6.0f },
+    { (int) ClapParamID::Spread, 3.0f, 25.0f },
+    { (int) ClapParamID::Body, 1.0f, 20.0f },
+    { (int) ClapParamID::Tail, 0.0f, 1.0f },
+    { (int) ClapParamID::TailLen, 10.0f, 400.0f },
+    { (int) ClapParamID::Gate, 40.0f, 500.0f },
+    { (int) ClapParamID::Drive, 0.0f, 1.0f },
     });
     checkParamTable ("kPercParams", kPercParams, (int) PercParamID::Count, {
     { (int) PercParamID::Crack, 0.0f, 1.0f },
@@ -2869,15 +3299,15 @@ static void testBassTone (const juce::File& file)
     expect ("opening Tone during a held note: no jump larger than the open signal's own", maxJump (opening, 44100 - 64, 44100 + 4096) <= 1.05 * maxJump (open1, 44100 - 64, 44100 + 4096));
     // Engine selector (Bass V3 step 2): engine A is index 0; an index past the engines that exist plays A; a project without the key is engine A
     {
-        expect ("Engine row: default 0, trigger rate, 0..3", BassVoice::defaultOf (BassParamID::Engine) == 0.0f && kBassParams[(size_t) BassParamID::Engine].rate == ParamRate::trigger
-                && kBassParams[(size_t) BassParamID::Engine].min == 0.0f && kBassParams[(size_t) BassParamID::Engine].max == 3.0f);
+        expect ("Engine row: default 0, trigger rate, 0..4", BassVoice::defaultOf (BassParamID::Engine) == 0.0f && kBassParams[(size_t) BassParamID::Engine].rate == ParamRate::trigger
+                && kBassParams[(size_t) BassParamID::Engine].min == 0.0f && kBassParams[(size_t) BassParamID::Engine].max == 4.0f);
         expect ("Engine, Decay and Release are appended after Tone (older projects keep their numbering)", (int) BassParamID::Engine == (int) BassParamID::Tone + 1 && (int) BassParamID::Release == (int) BassParamID::Tone + 3);
-        expect ("engineIndex: rounds, and anything past the engines that exist is A", engineIndex (0.0f) == 0 && engineIndex (0.4f) == 0 && engineIndex (-1.0f) == 0 && engineIndex (1.0f) == kEngineD && engineIndex (2.0f) == kEngineF && engineIndex (3.0f) == kEngineC && engineIndex (4.0f) == 0 && engineIndex (99.0f) == 0);
+        expect ("engineIndex: rounds, and anything past the engines that exist is A", engineIndex (0.0f) == 0 && engineIndex (0.4f) == 0 && engineIndex (-1.0f) == 0 && engineIndex (1.0f) == kEngineD && engineIndex (2.0f) == kEngineF && engineIndex (3.0f) == kEngineC && engineIndex (4.0f) == kEngineE && engineIndex (5.0f) == 0 && engineIndex (99.0f) == 0);
         expect ("Engine 0 and an engine that does not exist render the same bits", render (1.0f) == [&]
         {
             BassVoice v; v.prepare (fs);
             v.getParam (BassParamID::Length)->store (3000.0f); v.getParam (BassParamID::Grit)->store (0.8f); v.getParam (BassParamID::Fold)->store (0.3f);
-            v.getParam (BassParamID::Engine)->store (4.0f);   // beyond the last engine: plays A
+            v.getParam (BassParamID::Engine)->store (5.0f);   // beyond the last engine: plays A
             std::vector<float> out ((size_t) total, 0.0f);
             v.trigger (0, 1.0f, {}, false);
             for (int i = 0; i < total; i += 512) v.renderAdd (out.data() + i, std::min (512, total - i), 1.0);
@@ -3015,6 +3445,37 @@ static void testBassTone (const juce::File& file)
             if (juce::String (pr.name) == "Elastic")
                 for (const auto& pv : pr.values) elastic = elastic || (pv.paramId == (int) BassParamID::RegisterWeight && pv.value > 0.7f);
         expect ("the Elastic preset carries the anchor's Register", elastic);
+    }
+    // engine E (FM): index 0 is a sine, index adds sidebands, the first note is as quiet at its onset as the second, a preset exists
+    {
+        const double fs = 44100.0;
+        auto render = [&] (float index, float sustain, float ratioU)
+        {
+            BassVoice v; v.prepare (fs);
+            v.getParam (BassParamID::Engine)->store (4.0f); v.getParam (BassParamID::Length)->store (900.0f);
+            v.getParam (BassParamID::Weight)->store (index); v.getParam (BassParamID::Grit)->store (sustain); v.getParam (BassParamID::Focus)->store (ratioU);
+            v.getParam (BassParamID::Fold)->store (0.0f); v.getParam (BassParamID::Metal)->store (0.0f);
+            std::vector<float> out ((size_t) fs, 0.0f);
+            v.trigger (12, 1.0f, {}, false);
+            for (int i = 0; i < (int) out.size(); i += 256) v.renderAdd (out.data() + i, std::min (256, (int) out.size() - i), 1.0);
+            return out;
+        };
+        auto bin = [&] (const std::vector<float>& y, double hz)
+        {
+            double re = 0, im = 0; const int a0 = 8000, n = 16000;
+            for (int i = 0; i < n; ++i) { const double w = 0.5 - 0.5 * std::cos (2 * 3.14159265358979 * i / n), ph = 2 * 3.14159265358979 * hz * (a0 + i) / fs; re += w * y[(size_t) (a0 + i)] * std::cos (ph); im += w * y[(size_t) (a0 + i)] * std::sin (ph); }
+            return std::sqrt (re * re + im * im) + 1e-12;
+        };
+        const double f0 = 43.65 * 2.0;
+        const auto sine = render (0.0f, 0.0f, 0.3333f), fm = render (0.0f, 0.25f, 0.3333f);
+        expect ("E with index 0 is a sine (second harmonic > 50 dB below the first)", 20.0 * std::log10 (bin (sine, 2 * f0) / bin (sine, f0)) < -50.0);
+        expect ("E with a sustained index adds harmonics (second harmonic above -40 dB, ratio 1)", 20.0 * std::log10 (bin (fm, 2 * f0) / bin (fm, f0)) > -40.0);
+        expect ("E renders finite, bounded samples", std::all_of (fm.begin(), fm.end(), [] (float x) { return std::isfinite (x) && std::abs (x) < 2.0f; }));
+        bool snap = false;
+        for (const auto& pr : bassPresets())
+            if (juce::String (pr.name) == "E Snap")
+                for (const auto& pv : pr.values) snap = snap || (pv.paramId == (int) BassParamID::Engine && pv.value == 4.0f);
+        expect ("the E presets exist", snap);
     }
     // engine F (additive)
     {
@@ -3260,7 +3721,7 @@ static void testDrumEngineChange (const juce::File& file)
     {
         AudioEngine e;
         for (int i = 0; i < numDrumSlots; ++i)
-            expect ("slot " + juce::String (i) + " starts on its own engine", (int) e.getDrumEngine (drumSlotVoice (i)) == i % numDrumEngines);
+            expect ("slot " + juce::String (i) + " starts on its own engine", (int) e.getDrumEngine (drumSlotVoice (i)) == i % numOriginalDrumEngines);
         expect ("kick/snare/hihat/perc are the original engines of their slots",
                 &e.kick == &e.drumSlot (VoiceId::Kick).kick && &e.snare == &e.drumSlot (VoiceId::Snare).snare
                 && &e.hihat == &e.drumSlot (VoiceId::HiHat).hihat && &e.perc == &e.drumSlot (VoiceId::Perc).perc);
@@ -4222,6 +4683,12 @@ int main()
     testBassEngines (temp.getFile());
     testSkankEngines (temp.getFile());
     testModalSnare (temp.getFile());
+    testSweepSnare (temp.getFile());
+    testSweepKick (temp.getFile());
+    testClap (temp.getFile());
+    testBlock (temp.getFile());
+    testShaker (temp.getFile());
+    testHat (temp.getFile());
     testPerc (temp.getFile());
     testLead (temp.getFile());
     testSampler();

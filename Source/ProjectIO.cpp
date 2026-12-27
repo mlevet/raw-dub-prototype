@@ -47,10 +47,35 @@ std::atomic<int>* engineSelector (AudioEngine& e, VoiceId v, int& maxValue)
         case VoiceId::Lead:  maxValue = (int) LeadEngine::Count - 1;  return &e.lead.engine;
         default: break;
     }
+    if (isDrumVoice (v) && e.getDrumEngine (v) == DrumEngine::Kick)
+    {
+        maxValue = 1;   // 0 Classic, 1 Sweep
+        return &e.drumSlot (v).kick.engine;
+    }
     if (isDrumVoice (v) && e.getDrumEngine (v) == DrumEngine::Snare)
     {
-        maxValue = 1;
+        maxValue = 2;   // 0 Classic, 1 Modal, 2 Sweep
         return &e.drumSlot (v).snare.engine;
+    }
+    if (isDrumVoice (v) && e.getDrumEngine (v) == DrumEngine::Clap)
+    {
+        maxValue = ClapSynth::numCharacters - 1;   // 0 Clap, 1 Gated
+        return &e.drumSlot (v).clap.character;
+    }
+    if (isDrumVoice (v) && e.getDrumEngine (v) == DrumEngine::Block)
+    {
+        maxValue = BlockSynth::numCharacters - 1;   // 0-3 the blocks, 4-7 the rims, 8-9 the cowbells, 10 the clave, 11-14 the congas, 15 the bongo
+        return &e.drumSlot (v).block.character;
+    }
+    if (isDrumVoice (v) && e.getDrumEngine (v) == DrumEngine::Shaker)
+    {
+        maxValue = ShakerSynth::numCharacters - 1;   // 0 Shaker, 1-2 the maracas, 3-5 the cabasas, 6-7 the tambourines
+        return &e.drumSlot (v).shaker.character;
+    }
+    if (isDrumVoice (v) && e.getDrumEngine (v) == DrumEngine::Hat)
+    {
+        maxValue = HatSynth::numCharacters - 1;   // the ten HR-16 hats: Chh1, Chh2, Halfhat, Ohh1, Ohh2, Closed, R&B Closed, Mid, Rock, Open
+        return &e.drumSlot (v).hat.character;
     }
     return nullptr;
 }

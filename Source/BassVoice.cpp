@@ -24,6 +24,7 @@ void BassVoice::prepare (double sr)
     dVoice.prepare (sr);
     cVoice.prepare (sr);
     fVoice.prepare (sr);
+    eVoice.prepare (sr);
     active = choking = false;
     tickPos = bassv2::kTick;
 }
@@ -82,6 +83,7 @@ void BassVoice::applyTrigger (int semitoneOffset, float levelGain, const BassVoi
     dVoice.restartNote();
     cVoice.restartNote();
     fVoice.restartNote();
+    eVoice.restartNote();
     toneFilter.reset();       // the filter state belongs to the signal of the note; its Open/closed position is re-read at the first tick
     toneMix = -1.0;           // sentinel: snapped to the target at the first tick (a new note has no earlier filtered signal to crossfade from)
     smoothPrimed.fill (false);   // knob smoothing starts on the knob's value
@@ -204,6 +206,22 @@ void BassVoice::runTick()
             c.roK = bassv2::fRolloffTrack (contKnob (BassParamID::Instability));
             fVoice.tick (c, tickBuf);
             for (int i = 0; i < bassv2::kTick; ++i) tickBuf[i] *= kEngineFGain;
+            break;
+        }
+        case bassv2::kEngineE:
+        {
+            // the rows are E's controls (BassV2Mapping.h); the accent adds index (Accent Index), fading with Accent Decay
+            bassv2::FmControls c;
+            c.f0 = f0;
+            c.tn = noteAge - dt;
+            c.idx0 = bassv2::eIndex (contKnob (BassParamID::Weight));
+            c.idxS = bassv2::eSustain (contKnob (BassParamID::Grit));
+            c.ratio = bassv2::eRatio (contKnob (BassParamID::Focus));
+            c.idxDecS = bassv2::eDecayMs (contKnob (BassParamID::Fold)) * 0.001;
+            c.idxKey = bassv2::eKeyTrack (contKnob (BassParamID::Metal));
+            c.idxAdd = (double) (kAccentIndex * accentMF * accentNow);
+            eVoice.tick (c, tickBuf);
+            for (int i = 0; i < bassv2::kTick; ++i) tickBuf[i] *= kEngineEGain;
             break;
         }
         case bassv2::kEngineA:

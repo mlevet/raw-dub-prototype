@@ -311,8 +311,13 @@ public:
         {
             DrumVoice fresh;
             auto& slot = engine.drumSlot (v);
+            if (to == DrumEngine::Kick)  setValue (slot.kick.engine, fresh.kick.engine.load());
             if (to == DrumEngine::Snare) { setValue (slot.snare.engine, fresh.snare.engine.load()); setValue (slot.snare.modeSet, fresh.snare.modeSet.load()); }
             if (to == DrumEngine::Perc)  setValue (slot.perc.modeSet, fresh.perc.modeSet.load());
+            if (to == DrumEngine::Clap)  setValue (slot.clap.character, fresh.clap.character.load());
+            if (to == DrumEngine::Block) setValue (slot.block.character, fresh.block.character.load());
+            if (to == DrumEngine::Shaker) setValue (slot.shaker.character, fresh.shaker.character.load());
+            if (to == DrumEngine::Hat) setValue (slot.hat.character, fresh.hat.character.load());
         }
 
         // the old engine's curves and overrides

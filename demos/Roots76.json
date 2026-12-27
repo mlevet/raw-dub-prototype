@@ -231,7 +231,17 @@
         "KnockTune": 284.0,
         "KnockDecay": 98.0,
         "Click": 0.079999998211861,
-        "Asym": 0.479999989271164
+        "Asym": 0.479999989271164,
+        "SweepPitch": 60.0,
+        "SweepNoise": 0.150000005960464,
+        "SweepNoiseDecay": 40.0,
+        "SweepTail": 0.0,
+        "SweepOvertone": 2.0,
+        "SweepOvertoneLevel": 0.150000005960464,
+        "SweepBodyShape": 1.0,
+        "SweepOvertoneDecay": 0.5,
+        "SweepHarmonics": 0.0,
+        "SweepSub": 0.0
       },
       "drumEngine": 0,
       "used": true,
@@ -11283,7 +11293,9 @@
         "Decay": 295.0,
         "Drive": 0.129999995231628,
         "Ring": 46.0,
-        "Crack": 0.259999990463257
+        "Crack": 0.259999990463257,
+        "Drop": 9.800000190734863,
+        "DropTime": 72.0
       },
       "drumEngine": 1,
       "used": true,
