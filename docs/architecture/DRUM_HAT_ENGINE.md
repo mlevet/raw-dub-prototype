@@ -11,9 +11,9 @@ One Character per HR-16 hat; no sample is read at runtime.
 | 3 | Ohh1 (HR16A) | noise split in third-octave bands + 196 tracked rings, pitch dip 0.5 st, line fluctuation |
 | 4 | Ohh2 (HR16A) | noise + 75 rings (+12 dB, rise 8 ms) + fill |
 | 5 | Closed Hihat (HR16B) | noise (bass bands -3 dB) |
-| 6 | R&B Closed Hat (HR16B) | noise |
+| 6 | R&B Closed Hat (HR16B) | noise + knock 300 -> 539 Hz (tau 13 ms) |
 | 7 | Mid Hihat (HR16B) | noise + 58 rings, tuned -2 semitones |
-| 8 | Rock Hihat (HR16B) | noise + 76 rings (rise 15 ms) + fill + knock |
+| 8 | Rock Hihat (HR16B) | noise + 76 rings (rise 15 ms, line fluctuation, tau x0.7 at 5.5-9.5 kHz) + fill (late tail x0.5 / x0.1) + knock; 0.2 s cosine end fade |
 | 9 | Open Hihat (HR16B) | noise split in bands + 170 tracked rings, line fluctuation |
 
 Knobs: Color (-1..+1 octave: peaking filters, rings and knock), Attack and Decay (0.25..4x, time warp of the envelope around its peak; ring decay times follow Decay), Drive.
@@ -40,3 +40,7 @@ The Sheet has no hi-hat recipe; the closest entry is PROC-PHISEM-001 (random-eve
 - The noise generator differs from the offline one, so a render matches the approved model statistically, not sample for sample.
 - Ohh1 was accepted as "good enough" by ear (provisional); re-check in the app.
 - Cymbals (Ride, Crash) are a separate chantier.
+
+## Revision after the first listening (2026-12-27)
+
+By ear, blind ok/pas-ok: R&B Closed Hat gained a knock (the sample has a 516 Hz body lasting ~40 ms); Rock Hihat got line fluctuation (2.6 dB, 12 Hz), a quieter late fill (it made the tail wider than the sample), shorter rings at 5.5-9.5 kHz, and `endFadeS` = 0.2 s (the model tail was 11-18 dB above the sample at 0.45-0.48 s and was cut after 4 ms). A +2/+4 dB treble boost on Chh1 was rejected ("trop aigu"); Chh1 is unchanged. *derived, tested*.

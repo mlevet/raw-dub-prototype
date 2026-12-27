@@ -62,6 +62,7 @@ struct HatShape
     int numFillWin;
     const float* fillCen;              // seconds
     const float* fillPower;            // [band][window]: mean square the band lacks
+    float endFadeS = 0.0f;             // the last endFadeS seconds fade out smoothly (0: only the final 4 ms)
 };
 
 struct HatSpec
@@ -306,6 +307,8 @@ public:
                 }
             }
         }
+        if (shape->endFadeS > 0.0f && t > noiseEnd - shape->endFadeS)
+            y *= 0.5 * (1.0 + std::cos (pi * std::min (1.0, (t - (noiseEnd - shape->endFadeS)) / shape->endFadeS)));
         // the last 4 ms fade out
         if (t > noiseEnd)
             y *= std::max (0.0, 1.0 - (t - noiseEnd) / 0.004);
