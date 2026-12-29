@@ -77,6 +77,11 @@ std::atomic<int>* engineSelector (AudioEngine& e, VoiceId v, int& maxValue)
         maxValue = HatSynth::numCharacters - 1;   // the ten HR-16 hats: Chh1, Chh2, Halfhat, Ohh1, Ohh2, Closed, R&B Closed, Mid, Rock, Open
         return &e.drumSlot (v).hat.character;
     }
+    if (isDrumVoice (v) && e.getDrumEngine (v) == DrumEngine::Cymbal)
+    {
+        maxValue = CymbalSynth::numCharacters - 1;   // the five HR-16 cymbals: Ride Cymbal, Ride1, Ride2, Crash, Crash Cymbal
+        return &e.drumSlot (v).cymbal.character;
+    }
     return nullptr;
 }
 

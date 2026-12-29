@@ -692,6 +692,8 @@ private:
     ChoiceRow shakerCharacterRow, shakerPresetRow;
     std::array<CurveableParamRow, 4> hatCurveRows;   // Color, Attack, Decay, Drive (the Hat engine shares the Perc tab too)
     ChoiceRow hatCharacterRow, hatPresetRow;
+    std::array<CurveableParamRow, 4> cymbalCurveRows;   // Color, Attack, Decay, Drive (the Cymbal engine shares the Perc tab too)
+    ChoiceRow cymbalCharacterRow, cymbalPresetRow;
     std::array<ParamRow, 1> percPlainRows; // Volume
     juce::Label percLengthLabel { {}, "Length" };
     std::array<juce::TextButton, 4> percLengthButtons;

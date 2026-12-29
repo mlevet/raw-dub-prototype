@@ -54,6 +54,7 @@ float resolve (const StepPattern& p, HiHatParamID id, float f, const AudioEngine
 float resolve (const StepPattern& p, PercParamID id, float f, const AudioEngine::ParamOverride* ov)   { return resolveParam (p, (int) id, f, info (id).min, info (id).max, ov); }
 float resolve (const StepPattern& p, ShakerParamID id, float f, const AudioEngine::ParamOverride* ov)  { return resolveParam (p, (int) id, f, info (id).min, info (id).max, ov); }
 float resolve (const StepPattern& p, HatParamID id, float f, const AudioEngine::ParamOverride* ov)  { return resolveParam (p, (int) id, f, info (id).min, info (id).max, ov); }
+float resolve (const StepPattern& p, CymbalParamID id, float f, const AudioEngine::ParamOverride* ov)  { return resolveParam (p, (int) id, f, info (id).min, info (id).max, ov); }
 float resolve (const StepPattern& p, BlockParamID id, float f, const AudioEngine::ParamOverride* ov)   { return resolveParam (p, (int) id, f, info (id).min, info (id).max, ov); }
 float resolve (const StepPattern& p, ClapParamID id, float f, const AudioEngine::ParamOverride* ov)   { return resolveParam (p, (int) id, f, info (id).min, info (id).max, ov); }
 float resolve (const StepPattern& p, LeadParamID id, float f, const AudioEngine::ParamOverride* ov)   { return resolveParam (p, (int) id, f, info (id).min, info (id).max, ov); }
@@ -228,6 +229,20 @@ HatVoicingOverrides resolveHatVoicingOverrides (const StepPattern& pattern, cons
     o.attack = hat (HatParamID::Attack);
     o.decay  = hat (HatParamID::Decay);
     o.drive  = hat (HatParamID::Drive);
+    resolveLayerOverrides (o, pattern, gp, slot, stepFraction);
+    return o;
+}
+
+CymbalVoicingOverrides resolveCymbalVoicingOverrides (const StepPattern& pattern, const AudioEngine::GlobalPattern& gp, float stepFraction, VoiceId slot)
+{
+    using AE = AudioEngine;
+    CymbalVoicingOverrides o;
+    auto cym = [&] (CymbalParamID id) { return resolve (pattern, id, stepFraction, AE::findOverride (gp.overrides[(size_t) slot], (int) id)); };
+    // ranges must match the Cymbal rows of the Perc tab (MainComponent.cpp)
+    o.color  = cym (CymbalParamID::Color);
+    o.attack = cym (CymbalParamID::Attack);
+    o.decay  = cym (CymbalParamID::Decay);
+    o.drive  = cym (CymbalParamID::Drive);
     resolveLayerOverrides (o, pattern, gp, slot, stepFraction);
     return o;
 }
@@ -454,6 +469,7 @@ std::atomic<float>* AudioEngine::drumEngineParam (VoiceId v, DrumEngine e, int i
         case DrumEngine::Block: return slot.block.getParam ((BlockParamID) id);
         case DrumEngine::Shaker: return slot.shaker.getParam ((ShakerParamID) id);
         case DrumEngine::Hat: return slot.hat.getParam ((HatParamID) id);
+        case DrumEngine::Cymbal: return slot.cymbal.getParam ((CymbalParamID) id);
         case DrumEngine::Count: break;
     }
     return nullptr;
@@ -477,6 +493,7 @@ std::vector<float> AudioEngine::drumEngineDefaults (DrumEngine e)
             case DrumEngine::Block: p = fresh.block.getParam ((BlockParamID) id); break;
             case DrumEngine::Shaker: p = fresh.shaker.getParam ((ShakerParamID) id); break;
             case DrumEngine::Hat: p = fresh.hat.getParam ((HatParamID) id); break;
+            case DrumEngine::Cymbal: p = fresh.cymbal.getParam ((CymbalParamID) id); break;
             case DrumEngine::Count: break;
         }
         out.push_back (p != nullptr ? p->load() : 0.0f);
@@ -590,6 +607,7 @@ void AudioEngine::triggerDrum (VoiceId v, float levelGain, int semitoneOffset, f
         case DrumEngine::Block: { auto ov = resolveBlockVoicingOverrides (pattern, gp, fraction, v); scaled (ov.decay, slot.block.decay); slot.block.trigger (levelGain, ov); break; }
         case DrumEngine::Shaker: { auto ov = resolveShakerVoicingOverrides (pattern, gp, fraction, v); scaled (ov.decay, slot.shaker.decay); slot.shaker.trigger (levelGain, ov); break; }
         case DrumEngine::Hat: { auto ov = resolveHatVoicingOverrides (pattern, gp, fraction, v); scaled (ov.decay, slot.hat.decay); slot.hat.trigger (levelGain, ov); break; }
+        case DrumEngine::Cymbal: { auto ov = resolveCymbalVoicingOverrides (pattern, gp, fraction, v); scaled (ov.decay, slot.cymbal.decay); slot.cymbal.trigger (levelGain, ov); break; }
         case DrumEngine::Count: break;
     }
 }
@@ -663,6 +681,7 @@ void AudioEngine::renderDrum (VoiceId v, float* out, int numSamples, double gain
         case DrumEngine::Block: slot.block.renderAdd (out, numSamples, gain); break;
         case DrumEngine::Shaker: slot.shaker.renderAdd (out, numSamples, gain); break;
         case DrumEngine::Hat: slot.hat.renderAdd (out, numSamples, gain); break;
+        case DrumEngine::Cymbal: slot.cymbal.renderAdd (out, numSamples, gain); break;
         case DrumEngine::Count: break;
     }
     for (int i = 0; i < numSamples && slot.fadeLeft > 0; ++i, --slot.fadeLeft)

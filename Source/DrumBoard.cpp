@@ -382,6 +382,7 @@ void DrumBoard::mouseDown (const juce::MouseEvent& e)
         menu.addItem (6, "Block");
         menu.addItem (7, "Shaker");
         menu.addItem (8, "Hat");
+        menu.addItem (9, "Cymbal");
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (addRowBounds())),
                             [this] (int result)
                             {

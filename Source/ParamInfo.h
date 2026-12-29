@@ -219,6 +219,13 @@ inline constexpr std::array<ParamInfo, (size_t) VoiceParamID::Count> kVoiceParam
 // engine's; voice -1 is the delay. The sample layer is not in these tables
 // (voice scope, kVoiceParams).
 struct ParamTable { const ParamInfo* rows; int count; };
+inline constexpr std::array<ParamInfo, (size_t) CymbalParamID::Count> kCymbalParams {{
+    row ("Color",       -1.0f,   1.0f),
+    row ("Attack",      0.25f,   4.0f),
+    row ("Decay",       0.25f,   4.0f),
+    row ("Drive",       0.0f,    1.0f),
+}};
+
 template <size_t N>
 constexpr ParamTable tableOf (const std::array<ParamInfo, N>& a) { return { a.data(), (int) N }; }
 inline ParamTable drumEngineTable (DrumEngine e)
@@ -233,6 +240,7 @@ inline ParamTable drumEngineTable (DrumEngine e)
         case DrumEngine::Block: return tableOf (kBlockParams);
         case DrumEngine::Shaker: return tableOf (kShakerParams);
         case DrumEngine::Hat: return tableOf (kHatParams);
+        case DrumEngine::Cymbal: return tableOf (kCymbalParams);
         case DrumEngine::Count: break;
     }
     return { nullptr, 0 };
@@ -261,6 +269,7 @@ constexpr const ParamInfo& info (HiHatParamID id) { return kHiHatParams[(size_t)
 constexpr const ParamInfo& info (PercParamID id)  { return kPercParams[(size_t) id]; }
 constexpr const ParamInfo& info (ShakerParamID id) { return kShakerParams[(size_t) id]; }
 constexpr const ParamInfo& info (HatParamID id) { return kHatParams[(size_t) id]; }
+constexpr const ParamInfo& info (CymbalParamID id) { return kCymbalParams[(size_t) id]; }
 constexpr const ParamInfo& info (BlockParamID id) { return kBlockParams[(size_t) id]; }
 constexpr const ParamInfo& info (ClapParamID id)  { return kClapParams[(size_t) id]; }
 constexpr const ParamInfo& info (LeadParamID id)  { return kLeadParams[(size_t) id]; }

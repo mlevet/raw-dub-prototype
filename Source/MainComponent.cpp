@@ -1549,7 +1549,7 @@ MainComponent::MainComponent()
                                      hatSpecs[i].minV, hatSpecs[i].maxV, hatSpecs[i].step, (int) hatSpecs[i].id, 7, percPattern, percOverrides);
                 hatCurveRows[i].hidden = true;   // until the focused voice runs the Hat engine
             }
-            setupChoiceRow (hatCharacterRow, "Character", { "Hat", "Mara1", "Mara2", "Cabasa A", "Cabasa B", "Fast Cabasa", "Tamb", "Tambourine" }, [this] (int i) { edit.setValue (fdv().hat.character, i); refreshClapEngine(); });
+            setupChoiceRow (hatCharacterRow, "Character", { "Chh1", "Chh2", "Halfhat", "Ohh1", "Ohh2", "Closed Hihat", "R&B Closed", "Mid Hihat", "Rock Hihat", "Open Hihat" }, [this] (int i) { edit.setValue (fdv().hat.character, i); refreshClapEngine(); });
             juce::StringArray hatPresetNames;
             for (const auto& preset : RawDub::hatPresets())
                 hatPresetNames.add (preset.name);
@@ -1557,6 +1557,35 @@ MainComponent::MainComponent()
             {
                 edit.applyPreset (fdv().hat, RawDub::hatPresets()[(size_t) i]);
                 for (auto& row : hatCurveRows)
+                    refreshOverrideControls (row);
+                refreshClapEngine();
+            });
+        }
+
+        {
+            using RawDub::CymbalParamID;
+            struct CymbalRowSpec { const char* name; CymbalParamID id; double minV, maxV, step; };
+            const CymbalRowSpec cymbalSpecs[] = {
+                { "Color",  CymbalParamID::Color,  -1.0, 1.0, 0.01 },
+                { "Attack", CymbalParamID::Attack, 0.25, 4.0, 0.01 },
+                { "Decay",  CymbalParamID::Decay,  0.25, 4.0, 0.01 },
+                { "Drive",  CymbalParamID::Drive,  0.0,  1.0, 0.01 },
+            };
+            static_assert (std::size (cymbalSpecs) == std::tuple_size<decltype (cymbalCurveRows)>::value);
+            for (size_t i = 0; i < std::size (cymbalSpecs); ++i)
+            {
+                setupCurveableParam (cymbalCurveRows[i], cymbalSpecs[i].name, *engine.drumSlot (RawDub::VoiceId::Perc).cymbal.getParam (cymbalSpecs[i].id),
+                                     cymbalSpecs[i].minV, cymbalSpecs[i].maxV, cymbalSpecs[i].step, (int) cymbalSpecs[i].id, 7, percPattern, percOverrides);
+                cymbalCurveRows[i].hidden = true;   // until the focused voice runs the Cymbal engine
+            }
+            setupChoiceRow (cymbalCharacterRow, "Character", { "Ride Cymbal", "Ride1", "Ride2", "Crash", "Crash Cymbal" }, [this] (int i) { edit.setValue (fdv().cymbal.character, i); refreshClapEngine(); });
+            juce::StringArray cymbalPresetNames;
+            for (const auto& preset : RawDub::cymbalPresets())
+                cymbalPresetNames.add (preset.name);
+            setupChoiceRow (cymbalPresetRow, "Preset", cymbalPresetNames, [this] (int i)
+            {
+                edit.applyPreset (fdv().hat, RawDub::cymbalPresets()[(size_t) i]);
+                for (auto& row : cymbalCurveRows)
                     refreshOverrideControls (row);
                 refreshClapEngine();
             });
@@ -2166,7 +2195,15 @@ MainComponent::MainComponent()
     addChoiceRowComponents (shakerPresetRow, percComponents);
     addChoiceRowComponents (hatCharacterRow, percComponents);
     addChoiceRowComponents (hatPresetRow, percComponents);
+    addChoiceRowComponents (cymbalCharacterRow, percComponents);
+    addChoiceRowComponents (cymbalPresetRow, percComponents);
     for (auto& row : shakerCurveRows)
+    {
+        percComponents.push_back (&row.label);
+        percComponents.push_back (&row.slider);
+        percComponents.push_back (&row.curveEditor);
+    }
+    for (auto& row : cymbalCurveRows)
     {
         percComponents.push_back (&row.label);
         percComponents.push_back (&row.slider);
@@ -2933,14 +2970,15 @@ int MainComponent::layoutPercSection (juce::Rectangle<int> area)
     const bool blk = engine.getDrumEngine (focusedDrum) == DrumEngine::Block;
     const bool shk = engine.getDrumEngine (focusedDrum) == DrumEngine::Shaker;
     const bool hts = engine.getDrumEngine (focusedDrum) == DrumEngine::Hat;
+    const bool cym = engine.getDrumEngine (focusedDrum) == DrumEngine::Cymbal;
     auto showChoice = [this] (ChoiceRow& row, bool on)
     {
         row.label.setVisible (on && currentInstrumentTab == 7);
         for (auto& b : row.buttons)
             b->setVisible (on && currentInstrumentTab == 7);
     };
-    showChoice (percPresetRow, ! clap && ! blk && ! shk && ! hts);
-    showChoice (percModeRow, ! clap && ! blk && ! shk && ! hts);
+    showChoice (percPresetRow, ! clap && ! blk && ! shk && ! hts && ! cym);
+    showChoice (percModeRow, ! clap && ! blk && ! shk && ! hts && ! cym);
     showChoice (clapCharacterRow, clap);
     showChoice (clapPresetRow, clap);
     showChoice (blockCharacterRow, blk);
@@ -2949,10 +2987,12 @@ int MainComponent::layoutPercSection (juce::Rectangle<int> area)
     showChoice (shakerPresetRow, shk);
     showChoice (hatCharacterRow, hts);
     showChoice (hatPresetRow, hts);
+    showChoice (cymbalCharacterRow, cym);
+    showChoice (cymbalPresetRow, cym);
     for (size_t i = 0; i + 1 < percCurveRows.size(); ++i)
     {
-        percCurveRows[i].label.setVisible (! clap && ! blk && ! shk && ! hts && currentInstrumentTab == 7);
-        percCurveRows[i].slider.setVisible (! clap && ! blk && ! shk && ! hts && currentInstrumentTab == 7);
+        percCurveRows[i].label.setVisible (! clap && ! blk && ! shk && ! hts && ! cym && currentInstrumentTab == 7);
+        percCurveRows[i].slider.setVisible (! clap && ! blk && ! shk && ! hts && ! cym && currentInstrumentTab == 7);
     }
     for (auto& row : shakerCurveRows)
     {
@@ -2963,6 +3003,11 @@ int MainComponent::layoutPercSection (juce::Rectangle<int> area)
     {
         row.label.setVisible (hts && currentInstrumentTab == 7);
         row.slider.setVisible (hts && currentInstrumentTab == 7);
+    }
+    for (auto& row : cymbalCurveRows)
+    {
+        row.label.setVisible (cym && currentInstrumentTab == 7);
+        row.slider.setVisible (cym && currentInstrumentTab == 7);
     }
     for (auto& row : blockCurveRows)
     {
@@ -2990,6 +3035,15 @@ int MainComponent::layoutPercSection (juce::Rectangle<int> area)
         layoutChoiceRow (shakerCharacterRow, area.removeFromTop (28), 80);
         area.removeFromTop (10);
         for (auto& row : shakerCurveRows)
+            layoutCurveRowInto (row, area);
+    }
+    else if (cym)
+    {
+        layoutChoiceRow (cymbalPresetRow, area.removeFromTop (28), 80);
+        area.removeFromTop (8);
+        layoutChoiceRow (cymbalCharacterRow, area.removeFromTop (28), 80);
+        area.removeFromTop (10);
+        for (auto& row : cymbalCurveRows)
             layoutCurveRowInto (row, area);
     }
     else if (hts)
@@ -3408,6 +3462,8 @@ void MainComponent::refreshStepColours()
         row.curveEditor.setPlayheadStep (percPlayheadStep);
     for (auto& row : hatCurveRows)
         row.curveEditor.setPlayheadStep (percPlayheadStep);
+    for (auto& row : cymbalCurveRows)
+        row.curveEditor.setPlayheadStep (percPlayheadStep);
 
     int leadLength = engine.leadPattern().getActiveLength();
     for (int s = 0; s < RawDub::numSteps; ++s)
@@ -3566,7 +3622,7 @@ void MainComponent::wireRollGestures()
 
 void MainComponent::setupDrumEngineBoxes()
 {
-    static const char* const names[RawDub::numDrumEngines] = { "Kick engine", "Snare engine", "Hi-Hat engine", "Perc engine", "Clap engine", "Block engine", "Shaker engine", "Hat engine" };
+    static const char* const names[RawDub::numDrumEngines] = { "Kick engine", "Snare engine", "Hi-Hat engine", "Perc engine", "Clap engine", "Block engine", "Shaker engine", "Hat engine", "Cymbal engine" };
     // the UI still has the four drum tabs; slots 4-15 have no controls until the DRUMS page
     for (int slot = 0; slot < (int) drumEngineBoxes.size(); ++slot)
     {
@@ -3969,6 +4025,7 @@ void MainComponent::refreshClapEngine()
     const bool blk = engine.getDrumEngine (focusedDrum) == DrumEngine::Block;
     const bool shk = engine.getDrumEngine (focusedDrum) == DrumEngine::Shaker;
     const bool hts = engine.getDrumEngine (focusedDrum) == DrumEngine::Hat;
+    const bool cym = engine.getDrumEngine (focusedDrum) == DrumEngine::Cymbal;
     refreshChoiceRow (clapCharacterRow, fdv().clap.character.load());
     refreshChoiceRow (clapPresetRow, -1);
     refreshChoiceRow (blockCharacterRow, fdv().block.character.load());
@@ -3977,8 +4034,10 @@ void MainComponent::refreshClapEngine()
     refreshChoiceRow (shakerPresetRow, -1);
     refreshChoiceRow (hatCharacterRow, fdv().hat.character.load());
     refreshChoiceRow (hatPresetRow, -1);
+    refreshChoiceRow (cymbalCharacterRow, fdv().cymbal.character.load());
+    refreshChoiceRow (cymbalPresetRow, -1);
     for (size_t i = 0; i + 1 < percCurveRows.size(); ++i)
-        percCurveRows[i].hidden = clap || blk || shk || hts;
+        percCurveRows[i].hidden = clap || blk || shk || hts || cym;
     for (auto& row : clapCurveRows)
         row.hidden = ! clap;
     for (auto& row : blockCurveRows)
@@ -3987,6 +4046,8 @@ void MainComponent::refreshClapEngine()
         row.hidden = ! shk;
     for (auto& row : hatCurveRows)
         row.hidden = ! hts;
+    for (auto& row : cymbalCurveRows)
+        row.hidden = ! cym;
     resized();
     for (size_t i = 0; i + 1 < percCurveRows.size(); ++i)
         refreshCurveRow (percCurveRows[i]);
@@ -3997,6 +4058,8 @@ void MainComponent::refreshClapEngine()
     for (auto& row : shakerCurveRows)
         refreshCurveRow (row);
     for (auto& row : hatCurveRows)
+        refreshCurveRow (row);
+    for (auto& row : cymbalCurveRows)
         refreshCurveRow (row);
 }
 

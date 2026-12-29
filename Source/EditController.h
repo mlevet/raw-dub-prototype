@@ -318,6 +318,7 @@ public:
             if (to == DrumEngine::Block) setValue (slot.block.character, fresh.block.character.load());
             if (to == DrumEngine::Shaker) setValue (slot.shaker.character, fresh.shaker.character.load());
             if (to == DrumEngine::Hat) setValue (slot.hat.character, fresh.hat.character.load());
+            if (to == DrumEngine::Cymbal) setValue (slot.cymbal.character, fresh.cymbal.character.load());
         }
 
         // the old engine's curves and overrides

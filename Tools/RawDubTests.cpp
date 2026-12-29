@@ -602,6 +602,74 @@ void testHat (const juce::File& file)
     expectNear ("Character round-trips", loaded.drumSlot (VoiceId::Snare).hat.character.load(), 9.0, 1.0e-3);
 }
 
+void testCymbal (const juce::File& file)
+{
+    std::cout << "cymbal (ninth drum engine, CymbalCore)\n";
+    auto render = [] (CymbalSynth& s, int n)
+    {
+        s.trigger();
+        std::vector<float> out ((size_t) n, 0.0f);
+        s.renderAdd (out.data(), n, (double) defaultMixLevel (VoiceId::Snare));
+        return out;
+    };
+    auto rms = [] (const std::vector<float>& x, int a, int b)
+    {
+        double sum = 0.0;
+        for (int i = a; i < b && i < (int) x.size(); ++i) sum += (double) x[(size_t) i] * x[(size_t) i];
+        return std::sqrt (sum / std::max (1, b - a));
+    };
+    expectNear ("five Cymbal presets", (double) cymbalPresets().size(), 5.0);
+    expectNear ("Cymbal is never a starting engine", originalDrumEngine (drumSlotVoice (5)) == DrumEngine::Cymbal ? 1.0 : 0.0, 0.0);
+    CymbalSynth s;
+    s.prepare (44100.0);
+    for (int c = 0; c < CymbalSynth::numCharacters; ++c)
+    {
+        applyPreset (s, cymbalPresets()[(size_t) c]);
+        auto out = render (s, 3 * 44100);
+        bool finite = true; float peak = 0.0f;
+        for (auto x : out) { finite = finite && std::isfinite (x); peak = std::max (peak, std::abs (x)); }
+        const juce::String name = cymbalPresets()[(size_t) c].name;
+        expect ("Cymbal " + name + " output is finite", finite);
+        expect ("Cymbal " + name + " is audible and does not clip at the default fader", peak > 0.02f && peak < 1.5f);
+        expect ("Cymbal " + name + " is silent after 2 s", rms (out, 2 * 44100, 3 * 44100) < 1.0e-6);
+        s.silence();
+        auto a = render (s, 4096);
+        s.silence();
+        expect ("Cymbal " + name + ": two hits are identical", a == render (s, 4096));
+        s.silence();
+    }
+    applyPreset (s, cymbalPresets()[1]);
+    auto base = render (s, 8820);
+    CymbalSynth slow, fast, bright, dark;
+    for (auto* x : { &slow, &fast, &bright, &dark }) { x->prepare (44100.0); applyPreset (*x, cymbalPresets()[1]); }
+    fast.decay.store (0.5f);
+    expect ("Decay 0.5 ends earlier", rms (render (fast, 8820), 2200, 4400) < rms (base, 2200, 4400));
+    bright.color.store (1.0f); dark.color.store (-1.0f);
+    auto diffRatio = [&] (CymbalSynth& x)
+    {
+        auto v = render (x, 4410);
+        double d = 0.0, e = 1.0e-12;
+        for (size_t i = 1; i < v.size(); ++i) { d += std::pow (v[i] - v[i - 1], 2.0); e += (double) v[i] * v[i]; }
+        return d / e;
+    };
+    expect ("Color +1 is brighter than Color -1", diffRatio (bright) > diffRatio (dark));
+    s.trigger();
+    s.silence();
+    std::vector<float> after (512, 0.0f);
+    s.renderAdd (after.data(), 512, 1.0);
+    expectNear ("silence() stops the cymbal", rms (after, 0, 512) < 1.0e-9 ? 1.0 : 0.0, 1.0);
+    AudioEngine engine;
+    engine.setDrumEngine (VoiceId::Snare, DrumEngine::Cymbal);
+    engine.drumSlot (VoiceId::Snare).cymbal.character.store (4);
+    engine.drumSlot (VoiceId::Snare).cymbal.attack.store (2.5f);
+    ProjectIO::save (engine, file);
+    AudioEngine loaded;
+    ProjectIO::load (loaded, file);
+    expectNear ("the slot's engine is Cymbal after loading", loaded.getDrumEngine (VoiceId::Snare) == DrumEngine::Cymbal ? 1.0 : 0.0, 1.0);
+    expectNear ("Attack round-trips", loaded.drumSlot (VoiceId::Snare).cymbal.attack.load(), 2.5, 1.0e-3);
+    expectNear ("Character round-trips", loaded.drumSlot (VoiceId::Snare).cymbal.character.load(), 4.0, 1.0e-3);
+}
+
 void testBlock (const juce::File& file)
 {
     std::cout << "block (sixth drum engine, BlockCore)\n";
@@ -4689,6 +4757,7 @@ int main()
     testBlock (temp.getFile());
     testShaker (temp.getFile());
     testHat (temp.getFile());
+    testCymbal (temp.getFile());
     testPerc (temp.getFile());
     testLead (temp.getFile());
     testSampler();

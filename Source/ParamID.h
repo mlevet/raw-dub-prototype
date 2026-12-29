@@ -299,10 +299,21 @@ enum class HatParamID
     Count,
 };
 
+// The Cymbal engine (CymbalCore.h): one of the five Alesis HR-16 cymbals (two crashes, three rides) rebuilt from noise bands and rings. Character picks the cymbal (CymbalSynth::character), a switch, not a knob.
+enum class CymbalParamID
+{
+    Color,      // shifts the spectrum and the rings up or down, octaves
+    Attack,     // length of the onset, times the fitted one
+    Decay,      // length of the fall, times the fitted one
+    Drive,
+    Count,
+};
+
 static_assert ((int) HiHatParamID::Count <= maxParamsPerInstrument, "HiHatParamID exceeds maxParamsPerInstrument - bump the cap in this file");
 static_assert ((int) PercParamID::Count  <= maxParamsPerInstrument, "PercParamID exceeds maxParamsPerInstrument - bump the cap in this file");
 static_assert ((int) ShakerParamID::Count <= maxParamsPerInstrument, "ShakerParamID exceeds maxParamsPerInstrument - bump the cap in this file");
 static_assert ((int) HatParamID::Count <= maxParamsPerInstrument, "HatParamID exceeds maxParamsPerInstrument - bump the cap in this file");
+static_assert ((int) CymbalParamID::Count <= maxParamsPerInstrument, "CymbalParamID exceeds maxParamsPerInstrument - bump the cap in this file");
 static_assert ((int) BlockParamID::Count <= maxParamsPerInstrument, "BlockParamID exceeds maxParamsPerInstrument - bump the cap in this file");
 static_assert ((int) ClapParamID::Count  <= maxParamsPerInstrument, "ClapParamID exceeds maxParamsPerInstrument - bump the cap in this file");
 static_assert ((int) LeadParamID::Count  <= maxParamsPerInstrument, "LeadParamID exceeds maxParamsPerInstrument - bump the cap in this file");

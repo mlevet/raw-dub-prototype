@@ -18,6 +18,7 @@ int MainComponent::engineTabOf (DrumEngine e)
         case DrumEngine::Block: return 7;   // and so do the Block rows
         case DrumEngine::Shaker: return 7;  // and the Shaker rows
         case DrumEngine::Hat: return 7;     // and the Hat rows
+        case DrumEngine::Cymbal: return 7;  // and the Cymbal rows
         case DrumEngine::Count: break;
     }
     return 0;
@@ -371,6 +372,7 @@ void MainComponent::bindDrumRows()
     for (auto& r : blockCurveRows) bind (r, DrumEngine::Block);
     for (auto& r : shakerCurveRows) bind (r, DrumEngine::Shaker);
     for (auto& r : hatCurveRows) bind (r, DrumEngine::Hat);
+    for (auto& r : cymbalCurveRows) bind (r, DrumEngine::Cymbal);
     auto bindLayers = [&] (LayerPanel& panel, DrumEngine kind)
     {
         panel.layers = &fdv().layers;

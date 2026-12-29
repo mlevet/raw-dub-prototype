@@ -266,7 +266,7 @@ public:
     }
     static juce::String drumEngineName (DrumEngine e)
     {
-        static const char* const names[numDrumEngines] = { "Kick", "Snare", "Hi-Hat", "Perc", "Clap", "Block", "Shaker", "Hat" };
+        static const char* const names[numDrumEngines] = { "Kick", "Snare", "Hi-Hat", "Perc", "Clap", "Block", "Shaker", "Hat", "Cymbal" };
         return names[(int) e];
     }
     bool isDrumUsed (VoiceId v) const { return isDrumVoice (v) && drumSlot (v).used.load(); }

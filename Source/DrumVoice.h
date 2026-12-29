@@ -7,6 +7,7 @@
 #include "BlockSynth.h"
 #include "ShakerSynth.h"
 #include "HatSynth.h"
+#include "CymbalSynth.h"
 #include "Sampler.h"
 #include <atomic>
 
@@ -29,6 +30,7 @@ struct DrumVoice
     BlockSynth block { layers };
     ShakerSynth shaker { layers };
     HatSynth hat { layers };
+    CymbalSynth cymbal { layers };
 
     std::atomic<int> engine { 0 };    // DrumEngine; message thread writes
 
@@ -58,6 +60,7 @@ struct DrumVoice
         block.prepare (sampleRate);
         shaker.prepare (sampleRate);
         hat.prepare (sampleRate);
+        cymbal.prepare (sampleRate);
     }
     void silenceAll()
     {
@@ -69,6 +72,7 @@ struct DrumVoice
         block.silence();
         shaker.silence();
         hat.silence();
+        cymbal.silence();
     }
     void resetAllToDefaults()
     {
@@ -80,6 +84,7 @@ struct DrumVoice
         block.resetEngineToDefaults();
         shaker.resetEngineToDefaults();
         hat.resetEngineToDefaults();
+        cymbal.resetEngineToDefaults();
     }
 };
 }

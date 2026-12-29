@@ -44,6 +44,7 @@
 #include "../Source/BlockSynth.h"
 #include "../Source/ShakerSynth.h"
 #include "../Source/HatSynth.h"
+#include "../Source/CymbalSynth.h"
 #include "../Source/LeadSynth.h"
 #include "../Source/InstrumentPreset.h"
 #include "../Source/DubDelay.h"
@@ -98,6 +99,7 @@ int main (int argc, char* argv[])
     BlockSynth block;
     ShakerSynth shaker;
     HatSynth hat;
+    CymbalSynth cymbal;
     LeadSynth lead;
 
     // The synths hold no mix state any more: each tool voice keeps its own
@@ -105,7 +107,7 @@ int main (int argc, char* argv[])
     // the gain to renderAdd. "volume=" sets it.
     std::atomic<float> kickVol { defaultMixLevel (VoiceId::Kick) }, bassVol { defaultMixLevel (VoiceId::Bass) },
                        skankVol { defaultMixLevel (VoiceId::Skank) }, snareVol { defaultMixLevel (VoiceId::Snare) },
-                       hihatVol { defaultMixLevel (VoiceId::HiHat) }, percVol { defaultMixLevel (VoiceId::Perc) }, clapVol { defaultMixLevel (VoiceId::Snare) }, blockVol { defaultMixLevel (VoiceId::Snare) }, shakerVol { defaultMixLevel (VoiceId::Snare) }, hatVol { defaultMixLevel (VoiceId::Snare) },
+                       hihatVol { defaultMixLevel (VoiceId::HiHat) }, percVol { defaultMixLevel (VoiceId::Perc) }, clapVol { defaultMixLevel (VoiceId::Snare) }, blockVol { defaultMixLevel (VoiceId::Snare) }, shakerVol { defaultMixLevel (VoiceId::Snare) }, hatVol { defaultMixLevel (VoiceId::Snare) }, cymbalVol { defaultMixLevel (VoiceId::Snare) },
                        leadVol { defaultMixLevel (VoiceId::Lead) };
 
     std::map<juce::String, Instrument> instruments;
@@ -215,6 +217,15 @@ int main (int argc, char* argv[])
                            [&] (int) { hat.trigger(); },
                            [&] (float* o, int n) { hat.renderAdd (o, n, (double) hatVol.load()); } };
 
+    instruments["cymbal"] = { { { "color", setter (cymbal.color) }, { "attack", setter (cymbal.attack) }, { "decay", setter (cymbal.decay) }, { "drive", setter (cymbal.drive) },
+                             { "character", setter (cymbal.character) }, { "seed", setter (cymbal.seedOverride) }, { "volume", setter (cymbalVol) },
+                             { "sampleLevel", setter (cymbal.layers.sampleLevel) }, { "sampleTune", setter (cymbal.layers.sampleTune) },
+                             { "synthLevel", setter (cymbal.layers.synthLevel) }, { "bits", setter (cymbal.layers.bits) },
+                             { "crush", setter (cymbal.layers.crushHz) } },
+                           "x...............",
+                           [&] (int) { cymbal.trigger(); },
+                           [&] (float* o, int n) { cymbal.renderAdd (o, n, (double) cymbalVol.load()); } };
+
     instruments["shaker"] = { { { "color", setter (shaker.color) }, { "attack", setter (shaker.attack) }, { "decay", setter (shaker.decay) }, { "drive", setter (shaker.drive) },
                                 { "character", setter (shaker.character) }, { "seed", setter (shaker.seedOverride) }, { "volume", setter (shakerVol) },
                                 { "sampleLevel", setter (shaker.layers.sampleLevel) }, { "sampleTune", setter (shaker.layers.sampleTune) },
@@ -251,7 +262,7 @@ int main (int argc, char* argv[])
     double bpm = 149.0, tailSeconds = 1.0, sampleRate = 44100.0, delaySend = 0.0;
     SampleStore samples;
     std::map<juce::String, DrumLayers*> drumLayers { { "kick", &kick.layers }, { "snare", &snare.layers }, { "hihat", &hihat.layers },
-                                                     { "perc", &perc.layers }, { "clap", &clap.layers }, { "block", &block.layers }, { "shaker", &shaker.layers }, { "hat", &hat.layers } };
+                                                     { "perc", &perc.layers }, { "clap", &clap.layers }, { "block", &block.layers }, { "shaker", &shaker.layers }, { "hat", &hat.layers }, { "cymbal", &cymbal.layers } };
     DubDelay delay;
     std::map<juce::String, std::function<void (float)>> delayParams {
         { "delay.sync", [&] (float v) { delay.syncDivision.store ((int) v); } }, { "delay.time", setter (delay.timeMs) },
@@ -377,6 +388,7 @@ int main (int argc, char* argv[])
     block.prepare (sampleRate);
     shaker.prepare (sampleRate);
     hat.prepare (sampleRate);
+    cymbal.prepare (sampleRate);
     lead.prepare (sampleRate);
 
     // same step length as AudioEngine::samplesPerStep (16th notes),

@@ -8,6 +8,7 @@
 #include "BlockSynth.h"
 #include "ShakerSynth.h"
 #include "HatSynth.h"
+#include "CymbalSynth.h"
 #include "LeadSynth.h"
 #include "ParamID.h"
 
@@ -337,6 +338,26 @@ inline const std::vector<InstrumentPreset>& hatPresets()
     static const std::vector<InstrumentPreset> presets { fitted ("Chh1", 0), fitted ("Chh2", 1), fitted ("Halfhat", 2), fitted ("Ohh1", 3), fitted ("Ohh2", 4), fitted ("Closed Hihat", 5),
                                                          fitted ("R&B Closed Hat", 6), fitted ("Mid Hihat", 7), fitted ("Rock Hihat", 8), fitted ("Open Hihat", 9) };
     return presets;
+}
+
+// Cymbal presets: the five Alesis HR-16 cymbals, fitted (CymbalShapes.h). `engine` here is the Character.
+inline const std::vector<InstrumentPreset>& cymbalPresets()
+{
+    using S = CymbalParamID;
+    auto v = [] (S id, float value) { return PresetValue { (int) id, value }; };
+    auto fitted = [&] (const char* name, int character) { return InstrumentPreset { name, { v (S::Color, 0.0f), v (S::Attack, 1.0f), v (S::Decay, 1.0f), v (S::Drive, 0.0f) }, character }; };
+    static const std::vector<InstrumentPreset> presets { fitted ("Ride Cymbal", 0), fitted ("Ride1", 1), fitted ("Ride2", 2), fitted ("Crash", 3), fitted ("Crash Cymbal", 4) };
+    return presets;
+}
+
+template <typename Set = DirectSet>
+inline void applyPreset (CymbalSynth& cymbal, const InstrumentPreset& preset, Set set = {})
+{
+    for (const auto& pv : preset.values)
+        if (auto* param = cymbal.getParam ((CymbalParamID) pv.paramId))
+            set (*param, pv.value);
+    if (preset.engine >= 0)
+        set (cymbal.character, preset.engine);
 }
 
 template <typename Set = DirectSet>

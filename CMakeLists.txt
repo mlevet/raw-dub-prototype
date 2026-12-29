@@ -47,13 +47,17 @@ target_sources(RawDubPrototype PRIVATE
     Source/ShakerCore.h
     Source/ShakerShapes.h
     Source/HatSynth.h
+    Source/CymbalSynth.h
     Source/HatCore.h
+    Source/CymbalCore.h
     Source/HatShapes.h
+    Source/CymbalShapes.h
     Source/SnareSynth.cpp
     Source/ClapSynth.cpp
     Source/BlockSynth.cpp
     Source/ShakerSynth.cpp
     Source/HatSynth.cpp
+    Source/CymbalSynth.cpp
     Source/HiHatSynth.h
     Source/HiHatSynth.cpp
     Source/DubDelay.h
@@ -108,6 +112,7 @@ target_sources(RawDubRender PRIVATE
     Source/BlockSynth.cpp
     Source/ShakerSynth.cpp
     Source/HatSynth.cpp
+    Source/CymbalSynth.cpp
     Source/HiHatSynth.cpp
     Source/DubDelay.cpp
     Source/Sampler.cpp
@@ -145,6 +150,7 @@ target_sources(RawDubTests PRIVATE
     Source/BlockSynth.cpp
     Source/ShakerSynth.cpp
     Source/HatSynth.cpp
+    Source/CymbalSynth.cpp
     Source/HiHatSynth.cpp
     Source/DubDelay.cpp
     Source/Sampler.cpp
@@ -190,6 +196,7 @@ target_sources(RawDubDemo PRIVATE
     Source/BlockSynth.cpp
     Source/ShakerSynth.cpp
     Source/HatSynth.cpp
+    Source/CymbalSynth.cpp
     Source/HiHatSynth.cpp
     Source/DubDelay.cpp
     Source/Sampler.cpp
@@ -224,6 +231,7 @@ target_sources(RawDubBassParity PRIVATE
     Source/BlockSynth.cpp
     Source/ShakerSynth.cpp
     Source/HatSynth.cpp
+    Source/CymbalSynth.cpp
     Source/HiHatSynth.cpp
     Source/DubDelay.cpp
     Source/Sampler.cpp
@@ -247,6 +255,7 @@ set(RAWDUB_ENGINE_SOURCES
     Source/BlockSynth.cpp
     Source/ShakerSynth.cpp
     Source/HatSynth.cpp
+    Source/CymbalSynth.cpp
     Source/HiHatSynth.cpp
     Source/DubDelay.cpp
     Source/Sampler.cpp
