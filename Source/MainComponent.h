@@ -13,6 +13,7 @@
 #include "DrumBoard.h"
 #include "PhysicalKeys.h"
 #include "InstrumentPreset.h"
+#include "DrumCatalogue.h"
 #include <array>
 #include <vector>
 #include <functional>
@@ -317,7 +318,20 @@ private:
     RawDub::DrumBoard drumBoard { engine };
     std::array<juce::TextButton, maxPages> drumPageButtons;
     juce::Label drumTitleLabel;
-    std::array<juce::TextButton, 4> drumEngineButtons;            // Kick / Snare / Hi-Hat / Perc
+    // The sound picker of the focused drum voice (DrumCatalogue.h): type, origin filter, the sounds of that type, kits.
+    // The engine is no longer picked first; a sound brings its own.
+    std::vector<std::unique_ptr<juce::TextButton>> drumTypeButtons, drumOriginButtons, drumSoundButtons, drumKitButtons;
+    juce::Label drumTypeLabel { {}, "Type" }, drumOriginLabel { {}, "From" }, drumSoundLabel { {}, "Sound" }, drumKitLabel { {}, "Kits" }, drumSoundInfoLabel;
+    std::vector<juce::String> catalogueOrigins;      // the origins present in the catalogue, RawDub last
+    int soundViewType = -1;                          // the type the user is browsing for soundViewVoice; -1 = follow the voice
+    int soundViewVoice = -1;
+    int soundViewOrigin = 0;                         // 0 = all, then index + 1 in catalogueOrigins
+    int viewedSoundType() const;
+    std::vector<const RawDub::CatalogueSound*> browsedSounds() const;
+    void setupSoundPicker();
+    void layoutSoundPicker (juce::Rectangle<int>& area);
+    void refreshSoundPicker();
+    void afterSoundChange();
     juce::Label drumChokeLabel { {}, "Choke" };
     std::array<juce::TextButton, 3> drumChokeButtons;             // none / A / B
     juce::TextButton drumRemoveButton { "Remove voice" };
@@ -420,6 +434,7 @@ private:
     void setupChoiceRow (ChoiceRow& row, const juce::String& label, const juce::StringArray& names, std::function<void (int)> onPick);
     void refreshChoiceRow (ChoiceRow& row, int selected); // -1 = nothing highlighted
     void layoutChoiceRow (ChoiceRow& row, juce::Rectangle<int> area, int buttonWidth = 70);
+    void layoutChoiceRowWrapped (ChoiceRow& row, juce::Rectangle<int>& area, int buttonWidth);
     void addChoiceRowComponents (ChoiceRow& row, std::vector<juce::Component*>& components);
     void setChoiceRowVisible (ChoiceRow& row, bool visible);
 
@@ -685,15 +700,15 @@ private:
     ChoiceRow percModeRow, percPresetRow;
     // The Clap engine's rows share the Perc tab (the tab shows whichever the focused voice runs)
     std::array<CurveableParamRow, 8> clapCurveRows;   // Color, Hands, Spread, Body, Tail, Tail Length, Gate, Drive
-    ChoiceRow clapCharacterRow, clapPresetRow;
+    ChoiceRow clapCharacterRow;
     std::array<CurveableParamRow, 5> blockCurveRows;   // Pitch, Decay, Click, Noise, Drive (the Block engine shares the Perc tab too)
-    ChoiceRow blockCharacterRow, blockPresetRow;
+    ChoiceRow blockCharacterRow;
     std::array<CurveableParamRow, 4> shakerCurveRows;   // Color, Attack, Decay, Drive (the Shaker engine shares the Perc tab too)
-    ChoiceRow shakerCharacterRow, shakerPresetRow;
+    ChoiceRow shakerCharacterRow;
     std::array<CurveableParamRow, 4> hatCurveRows;   // Color, Attack, Decay, Drive (the Hat engine shares the Perc tab too)
-    ChoiceRow hatCharacterRow, hatPresetRow;
+    ChoiceRow hatCharacterRow;
     std::array<CurveableParamRow, 4> cymbalCurveRows;   // Color, Attack, Decay, Drive (the Cymbal engine shares the Perc tab too)
-    ChoiceRow cymbalCharacterRow, cymbalPresetRow;
+    ChoiceRow cymbalCharacterRow;
     std::array<ParamRow, 1> percPlainRows; // Volume
     juce::Label percLengthLabel { {}, "Length" };
     std::array<juce::TextButton, 4> percLengthButtons;

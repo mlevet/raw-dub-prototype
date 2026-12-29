@@ -151,13 +151,14 @@ void MainComponent::setupDrumsPage()
         edit.renameDrumVoice (v, name);
         refreshDrumsPage();
     };
-    drumBoard.onAddVoice = [this] (DrumEngine kind)
+    drumBoard.onAddVoice = [this] (const RawDub::CatalogueSound& sound)
     {
         VoiceId added {};
-        if (edit.addDrumVoice (kind, added))
+        if (edit.addDrumVoiceWithSound (sound, added))
         {
             refreshDrumsPage();
             focusDrum (added);
+            afterSoundChange();
         }
     };
 
@@ -172,20 +173,7 @@ void MainComponent::setupDrumsPage()
     pageContent.addAndMakeVisible (drumTitleLabel);
     drumTitleLabel.setFont (juce::Font (20.0f, juce::Font::bold));
 
-    static const char* const engineNames[4] = { "Kick", "Snare", "Hi-Hat", "Perc" };
-    for (int i = 0; i < 4; ++i)
-    {
-        auto& btn = drumEngineButtons[(size_t) i];
-        btn.setButtonText (engineNames[i]);
-        pageContent.addAndMakeVisible (btn);
-        btn.onClick = [this, i]
-        {
-            edit.changeDrumEngine (focusedDrum, (DrumEngine) i);
-            bindDrumRows();
-            refreshParamSlidersFromEngine();
-            switchInstrumentTab (engineTabOf (engine.getDrumEngine (focusedDrum)), true);
-        };
-    }
+    setupSoundPicker();
 
     pageContent.addAndMakeVisible (drumChokeLabel);
     static const char* const chokeNames[3] = { "None", "A", "B" };
@@ -265,7 +253,9 @@ void MainComponent::setupDrumsPage()
                         &drumLengthUpButton, &drumLengthValue, &drumBankLabel, &drumSharedLabel, &drumUniqueButton, &drumCopyButton,
                         &drumPasteButton, &drumClearButton };
     for (auto& b : drumPageButtons) drumsComponents.push_back (&b);
-    for (auto& b : drumEngineButtons) drumsComponents.push_back (&b);
+    for (auto* l : { &drumTypeLabel, &drumOriginLabel, &drumSoundLabel, &drumKitLabel, &drumSoundInfoLabel }) drumsComponents.push_back (l);
+    for (auto* group : { &drumTypeButtons, &drumOriginButtons, &drumSoundButtons, &drumKitButtons })
+        for (auto& b : *group) drumsComponents.push_back (b.get());
     for (auto& b : drumChokeButtons) drumsComponents.push_back (&b);
     for (auto& b : drumBankButtons) drumsComponents.push_back (&b);
 
@@ -411,8 +401,7 @@ void MainComponent::refreshDrumsPage()
         btn.setColour (juce::TextButton::buttonColourId, on ? juce::Colours::black : juce::Colours::white);
         btn.setColour (juce::TextButton::textColourOffId, on ? juce::Colours::white : juce::Colours::black);
     };
-    for (int i = 0; i < 4; ++i)
-        setOn (drumEngineButtons[(size_t) i], any && (int) engine.getDrumEngine (v) == i);
+    refreshSoundPicker();
     for (int i = 0; i < 3; ++i)
         setOn (drumChokeButtons[(size_t) i], any && engine.drumSlot (v).chokeGroup.load() == i);
     for (int p = 0; p < maxPages; ++p)
@@ -475,12 +464,9 @@ void MainComponent::layoutDrumsHead (juce::Rectangle<int>& area, ParamRow& volum
         drumChokeLabel.setBounds (header.removeFromRight (56));
         header.removeFromRight (10);
         drumTitleLabel.setBounds (header.removeFromLeft (150));
-        for (auto& btn : drumEngineButtons)
-        {
-            btn.setBounds (header.removeFromLeft (64));
-            header.removeFromLeft (4);
-        }
     }
+    area.removeFromTop (6);
+    layoutSoundPicker (area);
     area.removeFromTop (8);
 
     // length (the end of the loop) and the pattern bank
@@ -522,4 +508,214 @@ void MainComponent::layoutDrumsHead (juce::Rectangle<int>& area, ParamRow& volum
         area.removeFromTop (8);
     }
     layoutCurveRowInto (sendRow, area);
+}
+
+// ---- the sound picker (DrumCatalogue.h) ----
+// Type, then origin filter, then the sounds of that type, then kits. A sound brings its own engine, so the engine is
+// never chosen first; the engine's own knobs stay visible below, and the engine selectors that remain (Classic / Sweep,
+// Modes) are ways to play with the sound, not ways to find one.
+namespace
+{
+using ButtonList = std::vector<std::unique_ptr<juce::TextButton>>;
+
+juce::String shortOrigin (const char* origin)
+{
+    juce::String o (origin);
+    return o.startsWith ("HR-16") ? o.substring (5) : o;   // "HR-16A" -> "A"
+}
+
+void paintChoice (juce::TextButton& btn, bool on)
+{
+    btn.setColour (juce::TextButton::buttonColourId, on ? juce::Colours::black : juce::Colours::white);
+    btn.setColour (juce::TextButton::textColourOffId, on ? juce::Colours::white : juce::Colours::black);
+}
+
+// A labelled row of buttons that wraps onto further lines; only the buttons marked shown take part.
+void layoutWrapped (juce::Label& label, ButtonList& buttons, const std::vector<bool>& shown, juce::Rectangle<int>& area, int w, bool visible)
+{
+    const int labelW = 60, gap = 6, lineH = 28;
+    const int perLine = juce::jmax (1, (area.getWidth() - labelW + gap) / (w + gap));
+    auto line = area.removeFromTop (lineH);
+    label.setBounds (line.removeFromLeft (labelW));
+    label.setVisible (visible);
+    int n = 0;
+    for (size_t i = 0; i < buttons.size(); ++i)
+    {
+        const bool s = i < shown.size() && shown[i];
+        buttons[i]->setVisible (s && visible);
+        if (! s)
+            continue;
+        if (n == perLine)
+        {
+            area.removeFromTop (4);
+            line = area.removeFromTop (lineH);
+            line.removeFromLeft (labelW);
+            n = 0;
+        }
+        buttons[i]->setBounds (line.removeFromLeft (w));
+        line.removeFromLeft (gap);
+        ++n;
+    }
+}
+}
+
+int MainComponent::viewedSoundType() const
+{
+    if (soundViewType >= 0 && soundViewVoice == (int) focusedDrum)
+        return soundViewType;
+    if (const auto* s = RawDub::soundOf (engine.drumSlot (focusedDrum)))
+        return (int) s->type;
+    using T = RawDub::SoundType;
+    switch (engine.getDrumEngine (focusedDrum))
+    {
+        case DrumEngine::Kick:   return (int) T::Kick;
+        case DrumEngine::Snare:  return (int) T::Snare;
+        case DrumEngine::HiHat:
+        case DrumEngine::Hat:    return (int) T::ClosedHat;
+        case DrumEngine::Perc:   return (int) T::Perc;
+        case DrumEngine::Clap:   return (int) T::Clap;
+        case DrumEngine::Block:  return (int) T::Block;
+        case DrumEngine::Shaker: return (int) T::Shaker;
+        case DrumEngine::Cymbal: return (int) T::Cymbal;
+        case DrumEngine::Count:  break;
+    }
+    return (int) T::Kick;
+}
+
+std::vector<const RawDub::CatalogueSound*> MainComponent::browsedSounds() const
+{
+    std::vector<const RawDub::CatalogueSound*> out;
+    const int type = viewedSoundType();
+    for (const auto& s : RawDub::drumCatalogue())
+        if ((int) s.type == type
+            && (soundViewOrigin <= 0 || soundViewOrigin > (int) catalogueOrigins.size() || catalogueOrigins[(size_t) soundViewOrigin - 1] == s.origin))
+            out.push_back (&s);
+    return out;
+}
+
+void MainComponent::afterSoundChange()
+{
+    soundViewType = -1;                  // the picker follows the voice again
+    validateDrumFocus();
+    bindDrumRows();
+    refreshParamSlidersFromEngine();
+    switchInstrumentTab (engineTabOf (engine.getDrumEngine (focusedDrum)), true);
+    refreshDrumsPage();
+    resized();
+}
+
+void MainComponent::setupSoundPicker()
+{
+    using RawDub::SoundType;
+    const auto& catalogue = RawDub::drumCatalogue();
+
+    for (auto* l : { &drumTypeLabel, &drumOriginLabel, &drumSoundLabel, &drumKitLabel })
+        pageContent.addAndMakeVisible (*l);
+    pageContent.addAndMakeVisible (drumSoundInfoLabel);
+    drumSoundInfoLabel.setFont (juce::Font (13.0f));
+
+    // the origins present, RawDub last
+    for (const auto& s : catalogue)
+        if (std::find (catalogueOrigins.begin(), catalogueOrigins.end(), juce::String (s.origin)) == catalogueOrigins.end())
+            catalogueOrigins.push_back (s.origin);
+    std::stable_sort (catalogueOrigins.begin(), catalogueOrigins.end(),
+                      [] (const juce::String& a, const juce::String& b) { return (a == "RawDub") < (b == "RawDub"); });
+
+    auto addButton = [this] (ButtonList& list, const juce::String& text, std::function<void()> onClick)
+    {
+        auto b = std::make_unique<juce::TextButton> (text);
+        pageContent.addAndMakeVisible (*b);
+        b->onClick = std::move (onClick);
+        list.push_back (std::move (b));
+    };
+
+    for (int t = 0; t < (int) SoundType::Count; ++t)
+        addButton (drumTypeButtons, RawDub::soundTypeName ((SoundType) t), [this, t]
+        {
+            soundViewType = t;
+            soundViewVoice = (int) focusedDrum;
+            refreshDrumsPage();
+            resized();
+        });
+
+    addButton (drumOriginButtons, "All", [this] { soundViewOrigin = 0; refreshDrumsPage(); resized(); });
+    for (size_t i = 0; i < catalogueOrigins.size(); ++i)
+        addButton (drumOriginButtons, catalogueOrigins[i], [this, i] { soundViewOrigin = (int) i + 1; refreshDrumsPage(); resized(); });
+
+    size_t most = 0;                                   // as many sound buttons as the fullest type has sounds
+    for (int t = 0; t < (int) SoundType::Count; ++t)
+        most = std::max<size_t> (most, (size_t) std::count_if (catalogue.begin(), catalogue.end(), [t] (const RawDub::CatalogueSound& s) { return (int) s.type == t; }));
+    for (size_t k = 0; k < most; ++k)
+        addButton (drumSoundButtons, {}, [this, k]
+        {
+            const auto sounds = browsedSounds();
+            if (k < sounds.size() && edit.applyCatalogueSound (focusedDrum, *sounds[k]))
+                afterSoundChange();
+        });
+
+    const auto& kits = RawDub::drumKits();
+    for (size_t k = 0; k < kits.size(); ++k)
+        addButton (drumKitButtons, kits[k].name, [this, k]
+        {
+            if (edit.applyKit (RawDub::drumKits()[k]))
+                afterSoundChange();
+        });
+}
+
+void MainComponent::refreshSoundPicker()
+{
+    const bool any = engine.isDrumUsed (focusedDrum);
+    const int type = viewedSoundType();
+    const auto sounds = browsedSounds();
+    const auto* current = any ? RawDub::soundOf (engine.drumSlot (focusedDrum)) : nullptr;
+
+    for (size_t t = 0; t < drumTypeButtons.size(); ++t)
+        paintChoice (*drumTypeButtons[t], any && (int) t == type);
+    for (size_t o = 0; o < drumOriginButtons.size(); ++o)
+        paintChoice (*drumOriginButtons[o], (int) o == soundViewOrigin);
+
+    bool mixedOrigins = false;
+    for (const auto* s : sounds)
+        mixedOrigins = mixedOrigins || std::strcmp (s->origin, sounds.front()->origin) != 0;
+    for (size_t k = 0; k < drumSoundButtons.size(); ++k)
+    {
+        auto& b = *drumSoundButtons[k];
+        if (k < sounds.size())
+        {
+            const auto& s = *sounds[k];
+            b.setButtonText (juce::String (s.name) + (mixedOrigins ? " . " + shortOrigin (s.origin) : juce::String()));
+            b.setTooltip (juce::String (s.description) + " (" + s.origin + ")");
+            paintChoice (b, current == &s);
+        }
+    }
+    drumSoundInfoLabel.setText (current != nullptr ? juce::String (current->name) + "  -  " + current->origin + "  -  " + current->description
+                                                   : (any ? "No catalogue sound: pick one above" : juce::String()),
+                                juce::dontSendNotification);
+}
+
+void MainComponent::layoutSoundPicker (juce::Rectangle<int>& area)
+{
+    const bool visible = isDrumTab (currentInstrumentTab);
+    const auto& catalogue = RawDub::drumCatalogue();
+
+    std::vector<bool> typeShown (drumTypeButtons.size());
+    for (size_t t = 0; t < typeShown.size(); ++t)
+        typeShown[t] = std::any_of (catalogue.begin(), catalogue.end(), [t] (const RawDub::CatalogueSound& s) { return (size_t) s.type == t; });   // an empty type (Synth Perc) stays hidden
+    layoutWrapped (drumTypeLabel, drumTypeButtons, typeShown, area, 104, visible);
+    area.removeFromTop (4);
+
+    layoutWrapped (drumOriginLabel, drumOriginButtons, std::vector<bool> (drumOriginButtons.size(), true), area, 80, visible);
+    area.removeFromTop (4);
+
+    std::vector<bool> soundShown (drumSoundButtons.size(), false);
+    for (size_t k = 0; k < browsedSounds().size() && k < soundShown.size(); ++k)
+        soundShown[k] = true;
+    layoutWrapped (drumSoundLabel, drumSoundButtons, soundShown, area, 124, visible);
+    area.removeFromTop (4);
+
+    drumSoundInfoLabel.setBounds (area.removeFromTop (22));
+    drumSoundInfoLabel.setVisible (visible);
+    area.removeFromTop (4);
+
+    layoutWrapped (drumKitLabel, drumKitButtons, std::vector<bool> (drumKitButtons.size(), true), area, 124, visible);
 }

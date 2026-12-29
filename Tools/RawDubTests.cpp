@@ -20,8 +20,12 @@
 #include "../Source/CurveShapes.h"
 #include "../Source/DubDelay.h"
 #include "../Source/EditController.h"
+#include "../Source/DrumCatalogue.h"
 
 #include <iostream>
+#include <set>
+#include <map>
+#include <algorithm>
 #include <thread>
 #include <chrono>
 
@@ -668,6 +672,49 @@ void testCymbal (const juce::File& file)
     expectNear ("the slot's engine is Cymbal after loading", loaded.getDrumEngine (VoiceId::Snare) == DrumEngine::Cymbal ? 1.0 : 0.0, 1.0);
     expectNear ("Attack round-trips", loaded.drumSlot (VoiceId::Snare).cymbal.attack.load(), 2.5, 1.0e-3);
     expectNear ("Character round-trips", loaded.drumSlot (VoiceId::Snare).cymbal.character.load(), 4.0, 1.0e-3);
+}
+
+void testDrumCatalogue()
+{
+    std::cout << "drum catalogue (stable ids over the existing presets)\n";
+    const auto& cat = drumCatalogue();
+    std::set<std::string> ids;
+    bool unique = true, resolves = true, namesMatch = true, idFormat = true;
+    std::map<std::pair<int, int>, int> uses;   // (engine, preset) -> entries pointing at it
+    for (const auto& s : cat)
+    {
+        unique = unique && ids.insert (s.id).second;
+        for (const char* c = s.id; *c; ++c)
+            idFormat = idFormat && (std::islower ((unsigned char) *c) || std::isdigit ((unsigned char) *c) || *c == '.' || *c == '_');
+        if (s.preset >= 0)
+        {
+            const auto* p = presetOf (s);
+            resolves = resolves && p != nullptr;
+            if (p != nullptr)
+            {
+                namesMatch = namesMatch && std::strcmp (p->name, s.name) == 0;
+                ++uses[{ (int) s.engine, s.preset }];
+            }
+        }
+    }
+    expect ("every id is unique", unique);
+    expect ("ids use only lower case, digits, dot and underscore", idFormat);
+    expect ("every entry points at an existing preset", resolves);
+    expect ("every entry name equals its preset name", namesMatch);
+    bool allOnce = true;
+    for (int e = 0; e < numDrumEngines; ++e)
+        for (int i = 0; i < enginePresetCount ((DrumEngine) e); ++i)
+            allOnce = allOnce && uses[{ e, i }] == 1;
+    expect ("every existing drum preset is in the catalogue exactly once", allOnce);
+    expect ("Synth Perc is reserved and empty", std::none_of (cat.begin(), cat.end(), [] (const CatalogueSound& s) { return s.type == SoundType::SynthPerc; }));
+    expect ("findSound finds Snar5", findSound ("hr16a.snar5") != nullptr && std::strcmp (findSound ("hr16a.snar5")->name, "Snar5") == 0);
+    expect ("findSound rejects an unknown id", findSound ("nope") == nullptr);
+    bool filled = true;
+    for (int t = 0; t < (int) SoundType::Count; ++t)
+        if ((SoundType) t != SoundType::SynthPerc)
+            filled = filled && std::any_of (cat.begin(), cat.end(), [t] (const CatalogueSound& s) { return (int) s.type == t; });
+    expect ("every type but Synth Perc has at least one sound", filled);
+    std::cout << "  " << cat.size() << " sounds\n";
 }
 
 void testBlock (const juce::File& file)
@@ -1600,6 +1647,159 @@ static juce::String projectHash (AudioEngine& e, const juce::File& file)
     const auto text = file.loadFileAsString();
     // the selected section is not in the file but is undoable state: include it
     return juce::String (text.hashCode64()) + ":" + juce::String (text.length()) + "@" + juce::String (e.getCurrentGlobalPatternSlot());
+}
+
+static void testCatalogueApply (const juce::File& file)
+{
+    std::cout << "\n== catalogue: applying a sound to a voice (one gesture)\n";
+    auto demo = juce::File (__FILE__).getParentDirectory().getParentDirectory().getChildFile ("demos/Roots76.json");
+    const VoiceId v = VoiceId::Snare;   // the second drum slot
+    {
+        AudioEngine e;
+        expect ("demo loads", demo.existsAsFile() && ProjectIO::load (e, demo));
+        EditController c (e);
+        const auto start = projectHash (e, file);
+        const bool emptyBefore = e.snarePattern().isEmpty();
+        const auto engineBefore = e.getDrumEngine (v);
+
+        // same engine: Snar5 on the Snare slot
+        const auto* snar5 = findSound ("hr16a.snar5");
+        expect ("applies Snar5", c.applyCatalogueSound (v, *snar5));
+        expect ("one undo step", c.getNumUndoSteps() == 1);
+        auto& slot = e.drumSlot (v);
+        expect ("Snar5 sets the Sweep snare engine", slot.snare.engine.load() == 2 || engineBefore != DrumEngine::Snare);
+        if (e.getDrumEngine (v) == DrumEngine::Snare)
+            expectNear ("Snar5 tune lands", slot.snare.getParam (SnareParamID::Tune)->load(), 111.7, 1.0e-3);
+        expect ("undo restores the project", c.undo() && projectHash (e, file) == start);
+
+        // another engine: Hicow (Block engine) on the same slot; steps and mix survive
+        const auto* hicow = findSound ("hr16a.hicow");
+        c.setValue (e.mix[(size_t) v].level, 0.37f);
+        c.setValue (e.mix[(size_t) v].sends[0], 0.21f);
+        const auto muted = projectHash (e, file);
+        expect ("applies Hicow", c.applyCatalogueSound (v, *hicow));
+        expect ("the slot is now the Block engine", e.getDrumEngine (v) == DrumEngine::Block);
+        expectNear ("Hicow is Block character 8", e.drumSlot (v).block.character.load(), 8.0);
+        expect ("the steps are kept", e.snarePattern().isEmpty() == emptyBefore);
+        expectNear ("the fader is kept", e.mix[(size_t) v].level.load(), 0.37, 1.0e-6);
+        expectNear ("the delay send is kept", e.mix[(size_t) v].sends[0].load(), 0.21, 1.0e-6);
+        expect ("undo goes back to the previous engine and values", c.undo() && projectHash (e, file) == muted);
+
+        // determinism: Bd9 then Classic = Classic from a clean slot
+        AudioEngine f;
+        ProjectIO::load (f, demo);
+        EditController d (f);
+        const VoiceId k = VoiceId::Kick;
+        const auto* classic = findSound ("rawdub.kick.classic");
+        d.applyCatalogueSound (k, *classic);
+        const auto classicOnly = projectHash (f, file);
+        d.applyCatalogueSound (k, *findSound ("hr16a.bd9"));
+        expect ("Bd9 changes the kick", projectHash (f, file) != classicOnly);
+        d.applyCatalogueSound (k, *classic);
+        expect ("Classic after Bd9 equals Classic alone", projectHash (f, file) == classicOnly);
+
+        // every sound applies and leaves its engine on the slot
+        bool all = true;
+        for (const auto& snd : drumCatalogue())
+        {
+            all = all && d.applyCatalogueSound (VoiceId::Perc, snd) && f.getDrumEngine (VoiceId::Perc) == snd.engine;
+            if (const auto* pr = presetOf (snd); pr != nullptr && snd.engine == DrumEngine::Block)
+                all = all && f.drumSlot (VoiceId::Perc).block.character.load() == pr->engine;
+        }
+        expect ("all catalogue sounds apply to a slot", all);
+        expect ("a non-drum voice is refused", ! d.applyCatalogueSound (VoiceId::Bass, *classic));
+    }
+
+    // ---- kits ----
+    {
+        bool resolves = true;
+        for (const auto& kit : drumKits())
+        {
+            resolves = resolves && ! kit.sounds.empty() && (int) kit.sounds.size() <= numDrumSlots;
+            for (const char* id : kit.sounds)
+                resolves = resolves && findSound (id) != nullptr;
+        }
+        expect ("every kit sound exists and fits the 16 slots", resolves);
+
+        AudioEngine e;
+        ProjectIO::load (e, demo);
+        EditController c (e);
+        const auto start = projectHash (e, file);
+        int usedBefore = 0;
+        for (int i = 0; i < numDrumSlots; ++i) usedBefore += e.isDrumUsed (drumSlotVoice (i)) ? 1 : 0;
+        const auto& kit = drumKits()[0];
+        expect ("the kit loads", c.applyKit (kit));
+        expect ("one undo step", c.getNumUndoSteps() == 1);
+        int used = 0;
+        bool sounds = true;
+        for (int i = 0; i < numDrumSlots; ++i)
+            if (e.isDrumUsed (drumSlotVoice (i)))
+            {
+                ++used;
+                if (i < (int) kit.sounds.size())
+                {
+                    const auto* got = soundOf (e.drumSlot (drumSlotVoice (i)));
+                    sounds = sounds && got != nullptr && std::strcmp (got->id, kit.sounds[(size_t) i]) == 0;
+                }
+            }
+        expect ("each voice holds its kit sound, in board order", sounds);
+        expect ("voices were added only as needed", used == std::max (usedBefore, (int) kit.sounds.size()));
+        expect ("one undo takes the whole kit back", c.undo() && soundOf (e.drumSlot (drumSlotVoice (0))) == nullptr);
+    }
+
+    // ---- "+ voice" by sound ----
+    {
+        AudioEngine e;
+        ProjectIO::load (e, demo);
+        EditController c (e);
+        const auto start = projectHash (e, file);
+        VoiceId added {};
+        expect ("a voice is added with a sound", c.addDrumVoiceWithSound (*findSound ("hr16b.open_conga"), added));
+        expect ("one undo step", c.getNumUndoSteps() == 1);
+        expect ("the new voice is used and runs the sound's engine", e.isDrumUsed (added) && e.getDrumEngine (added) == DrumEngine::Block);
+        const auto* got = soundOf (e.drumSlot (added));
+        expect ("the new voice holds the sound", got != nullptr && std::strcmp (got->id, "hr16b.open_conga") == 0);
+        expect ("undo removes the voice again", c.undo() && ! e.isDrumUsed (added) && projectHash (e, file) == start);
+    }
+
+    // ---- the saved id ----
+    {
+        AudioEngine e;
+        ProjectIO::load (e, demo);
+        EditController c (e);
+        c.applyCatalogueSound (VoiceId::Snare, *findSound ("hr16a.hicow"));
+        c.applyCatalogueSound (VoiceId::Perc, *findSound ("hr16b.open_hihat"));
+        expect ("the slot knows its sound", soundOf (e.drumSlot (VoiceId::Snare)) != nullptr && std::strcmp (soundOf (e.drumSlot (VoiceId::Snare))->id, "hr16a.hicow") == 0);
+        c.setValue (e.drumSlot (VoiceId::Snare).block.pitch, 2.0f);
+        expect ("tweaking a knob keeps the label", soundOf (e.drumSlot (VoiceId::Snare)) != nullptr);
+        ProjectIO::save (e, file);
+        AudioEngine l;
+        expect ("the project loads", ProjectIO::load (l, file));
+        const auto* back = soundOf (l.drumSlot (VoiceId::Snare));
+        expect ("the id round-trips", back != nullptr && std::strcmp (back->id, "hr16a.hicow") == 0);
+        const auto* back2 = soundOf (l.drumSlot (VoiceId::Perc));
+        expect ("a second voice round-trips", back2 != nullptr && std::strcmp (back2->id, "hr16b.open_hihat") == 0);
+        expectNear ("the edited knob still round-trips", l.drumSlot (VoiceId::Snare).block.pitch.load(), 2.0, 1.0e-4);
+        expect ("a voice never given a sound has none", soundOf (l.drumSlot (VoiceId::Kick)) == nullptr);
+
+        c.setValue (e.drumSlot (VoiceId::Snare).block.character, 9);
+        expect ("another character by hand clears the label", soundOf (e.drumSlot (VoiceId::Snare)) == nullptr);
+        c.changeDrumEngine (VoiceId::Perc, DrumEngine::Kick);
+        expect ("an engine change clears the label", soundOf (e.drumSlot (VoiceId::Perc)) == nullptr);
+        ProjectIO::save (e, file);
+        AudioEngine l2;
+        ProjectIO::load (l2, file);
+        expect ("a cleared label is not saved", soundOf (l2.drumSlot (VoiceId::Snare)) == nullptr && soundOf (l2.drumSlot (VoiceId::Perc)) == nullptr);
+
+        // an id this build does not know leaves no label and does not stop the load
+        c.applyCatalogueSound (VoiceId::Snare, *findSound ("hr16a.hicow"));
+        ProjectIO::save (e, file);
+        auto text = file.loadFileAsString();
+        expect ("the id is in the file", text.contains ("hr16a.hicow"));
+        file.replaceWithText (text.replace ("hr16a.hicow", "x.future"));
+        AudioEngine l3;
+        expect ("an unknown id still loads", ProjectIO::load (l3, file) && soundOf (l3.drumSlot (VoiceId::Snare)) == nullptr);
+    }
 }
 
 static void testEditController (const juce::File& file)
@@ -4754,6 +4954,7 @@ int main()
     testSweepSnare (temp.getFile());
     testSweepKick (temp.getFile());
     testClap (temp.getFile());
+    testDrumCatalogue();
     testBlock (temp.getFile());
     testShaker (temp.getFile());
     testHat (temp.getFile());
@@ -4771,6 +4972,7 @@ int main()
     testLiveEvents();
     testVoiceScopeSends (temp.getFile());
     testEditController (temp.getFile());
+    testCatalogueApply (temp.getFile());
     testEditControllerParams (temp.getFile());
     testEditControllerDraw (temp.getFile());
     testPatternPublication (temp.getFile());

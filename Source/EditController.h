@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "AudioEngine.h"
 #include "InstrumentPreset.h"
+#include "DrumCatalogue.h"
 #include <functional>
 #include <memory>
 #include <optional>
@@ -130,6 +131,17 @@ public:
         noteAfter (used, 1.0);
         engine.publishPattern (v);
         added = v;
+        return true;
+    }
+    // "+ voice" by sound: a free slot that starts as this catalogue sound, named after its type. One gesture.
+    bool addDrumVoiceWithSound (const CatalogueSound& s, VoiceId& added)
+    {
+        Gesture g (*this, juce::String ("Add ") + s.name);
+        if (! addDrumVoice (s.engine, added))
+            return false;
+        if (! applyCatalogueSound (added, s))
+            return false;
+        renameDrumVoice (added, soundTypeVoiceName (s.type));
         return true;
     }
     // A voice can be removed only when it holds no note in any of its 16 patterns (nothing is destroyed). Undoable.
@@ -303,23 +315,8 @@ public:
         auto* key = &engine.drumSlot (v).engine;
         touchCell (key, (double) key->load(), [e, v] (double d) { e->setDrumEngine (v, (DrumEngine) (int) d); });
 
-        // the incoming engine starts from its own defaults
-        const auto defaults = AudioEngine::drumEngineDefaults (to);
-        for (int id = 0; id < (int) defaults.size(); ++id)
-            if (auto* cell = engine.drumEngineParam (v, to, id))
-                setValue (*cell, defaults[(size_t) id]);
-        {
-            DrumVoice fresh;
-            auto& slot = engine.drumSlot (v);
-            if (to == DrumEngine::Kick)  setValue (slot.kick.engine, fresh.kick.engine.load());
-            if (to == DrumEngine::Snare) { setValue (slot.snare.engine, fresh.snare.engine.load()); setValue (slot.snare.modeSet, fresh.snare.modeSet.load()); }
-            if (to == DrumEngine::Perc)  setValue (slot.perc.modeSet, fresh.perc.modeSet.load());
-            if (to == DrumEngine::Clap)  setValue (slot.clap.character, fresh.clap.character.load());
-            if (to == DrumEngine::Block) setValue (slot.block.character, fresh.block.character.load());
-            if (to == DrumEngine::Shaker) setValue (slot.shaker.character, fresh.shaker.character.load());
-            if (to == DrumEngine::Hat) setValue (slot.hat.character, fresh.hat.character.load());
-            if (to == DrumEngine::Cymbal) setValue (slot.cymbal.character, fresh.cymbal.character.load());
-        }
+        resetEngineKnobs (v, to);
+        setValue (engine.drumSlot (v).sound, -1);
 
         // the old engine's curves and overrides
         for (int slot = 0; slot < AudioEngine::bankSize; ++slot)
@@ -340,6 +337,104 @@ public:
 
         engine.setDrumEngine (v, to);
         noteAfter (key, (double) (int) to);
+    }
+
+    // The engine's own knobs and switches go to their defaults (one undoable
+    // write each); mix strip, sends, steps and curves are untouched.
+    void resetEngineKnobs (VoiceId v, DrumEngine to)
+    {
+        const auto defaults = AudioEngine::drumEngineDefaults (to);
+        for (int id = 0; id < (int) defaults.size(); ++id)
+            if (auto* cell = engine.drumEngineParam (v, to, id))
+                setValue (*cell, defaults[(size_t) id]);
+        {
+            DrumVoice fresh;
+            auto& slot = engine.drumSlot (v);
+            if (to == DrumEngine::Kick)  setValue (slot.kick.engine, fresh.kick.engine.load());
+            if (to == DrumEngine::Snare) { setValue (slot.snare.engine, fresh.snare.engine.load()); setValue (slot.snare.modeSet, fresh.snare.modeSet.load()); }
+            if (to == DrumEngine::Perc)  setValue (slot.perc.modeSet, fresh.perc.modeSet.load());
+            if (to == DrumEngine::Clap)  setValue (slot.clap.character, fresh.clap.character.load());
+            if (to == DrumEngine::Block) setValue (slot.block.character, fresh.block.character.load());
+            if (to == DrumEngine::Shaker) setValue (slot.shaker.character, fresh.shaker.character.load());
+            if (to == DrumEngine::Hat) setValue (slot.hat.character, fresh.hat.character.load());
+            if (to == DrumEngine::Cymbal) setValue (slot.cymbal.character, fresh.cymbal.character.load());
+        }
+    }
+
+    // ---- drum catalogue (DrumCatalogue.h) ----
+    // Gives a drum voice a catalogue sound, as ONE gesture. If the engine
+    // changes, changeDrumEngine's rules apply (engine curves and section
+    // overrides of the voice are removed). Either way the engine's knobs and
+    // switches are reset to their defaults first and then the preset is
+    // written, so a sound always comes out the same whatever played before
+    // (a plain preset only writes the values it lists). Kept: steps, mix strip
+    // (volume, mute, choke), sends, the sample layer, and, inside the same
+    // engine, the curves and overrides (their parameters still exist).
+    bool applyCatalogueSound (VoiceId v, const CatalogueSound& s)
+    {
+        if (! isDrumVoice (v))
+            return false;
+        const InstrumentPreset* preset = presetOf (s);
+        if (s.preset >= 0 && preset == nullptr)
+            return false;
+        const int index = (int) (&s - drumCatalogue().data());
+        if (index < 0 || index >= (int) drumCatalogue().size())
+            return false;   // not an entry of the catalogue
+        Gesture g (*this, juce::String ("Sound ") + s.name);
+        if (s.engine != engine.getDrumEngine (v))
+            changeDrumEngine (v, s.engine);
+        else
+            resetEngineKnobs (v, s.engine);
+        auto& slot = engine.drumSlot (v);
+        setValue (slot.sound, index);
+        if (preset == nullptr)
+            return true;
+        switch (s.engine)
+        {
+            case DrumEngine::Kick:   applyPreset (slot.kick, *preset); break;
+            case DrumEngine::Snare:  applyPreset (slot.snare, *preset); break;
+            case DrumEngine::Perc:   applyPreset (slot.perc, *preset); break;
+            case DrumEngine::Clap:   applyPreset (slot.clap, *preset); break;
+            case DrumEngine::Block:  applyPreset (slot.block, *preset); break;
+            case DrumEngine::Shaker: applyPreset (slot.shaker, *preset); break;
+            case DrumEngine::Hat:    applyPreset (slot.hat, *preset); break;
+            case DrumEngine::Cymbal: applyPreset (slot.cymbal, *preset); break;
+            default: break;
+        }
+        return true;
+    }
+
+    // Loads a kit as ONE gesture: its sounds go to the project's drum voices in board order (voices are added when
+    // the kit has more sounds than the project has voices; voices beyond the kit are left alone). Each voice takes the
+    // short name of its sound's type (names are not part of undo, as everywhere else).
+    bool applyKit (const Kit& kit)
+    {
+        std::vector<VoiceId> targets;
+        for (int i = 0; i < numDrumSlots; ++i)
+            if (engine.isDrumUsed (drumSlotVoice (i)))
+                targets.push_back (drumSlotVoice (i));
+        std::vector<const CatalogueSound*> sounds;
+        for (const char* id : kit.sounds)
+            if (const auto* s = findSound (id))
+                sounds.push_back (s);
+        if (sounds.empty())
+            return false;
+        Gesture g (*this, juce::String ("Kit ") + kit.name);
+        while (targets.size() < sounds.size())
+        {
+            VoiceId added {};
+            if (! addDrumVoice (DrumEngine::Perc, added))
+                break;
+            targets.push_back (added);
+        }
+        bool any = false;
+        for (size_t i = 0; i < sounds.size() && i < targets.size(); ++i)
+            if (applyCatalogueSound (targets[i], *sounds[i]))
+            {
+                renameDrumVoice (targets[i], soundTypeVoiceName (sounds[i]->type));
+                any = true;
+            }
+        return any;
     }
 
     // ---- DRAW: curves and section overrides (S7c) ----

@@ -1,5 +1,6 @@
 #include "ProjectIO.h"
 #include "ParamInfo.h"
+#include "DrumCatalogue.h"
 
 // Project format v4 (D7; v3 = Bass V2 parameters, v4 = the DRUMS page: explicit drum voices): versioned JSON, one generic voice serialiser.
 //
@@ -13,7 +14,7 @@
 // by scope and name ("engine.Tune", "voice.Send0"), never by number, so the
 // file no longer depends on enum order. Files without formatVersion 4 are
 // refused, nothing is migrated. "voices" holds Bass, Skank and Lead and every
-// drum slot that is a voice of the project (used, name, chokeGroup), empty or
+// drum slot that is a voice of the project (used, name, chokeGroup, sound = a catalogue id, optional), empty or
 // not; a drum slot that is not listed is free.
 namespace RawDub
 {
@@ -366,6 +367,8 @@ juce::var voiceToVar (AudioEngine& engine, VoiceId v, const juce::File& projectF
         obj->setProperty ("used", engine.drumSlot (v).used.load());
         obj->setProperty ("name", engine.drumSlot (v).name);
         obj->setProperty ("chokeGroup", engine.drumSlot (v).chokeGroup.load());
+        if (const auto* sound = soundOf (engine.drumSlot (v)))
+            obj->setProperty ("sound", juce::String (sound->id));   // the catalogue id; the saved knobs stay the truth
         auto* voiceParams = new juce::DynamicObject();
         for (int id = (int) VoiceParamID::SampleLevel; id < numVoiceParams; ++id)
             voiceParams->setProperty (voiceScopeTable().rows[id].name, (double) engine.voiceParamOf (v, (VoiceParamID) id)->load());
@@ -429,6 +432,7 @@ void voiceFromVar (AudioEngine& engine, VoiceId v, const juce::var& obj, const j
         auto& slot = engine.drumSlot (v);
         slot.used.store ((bool) obj.getProperty ("used", true));
         slot.chokeGroup.store (juce::jlimit (0, 2, (int) obj.getProperty ("chokeGroup", 0)));
+        slot.sound.store (soundIndex (obj.getProperty ("sound", juce::String()).toString().toRawUTF8()));   // an id this build does not know leaves no label
         slot.name = obj.getProperty ("name", juce::String()).toString().trim().substring (0, DrumVoice::maxNameLength);
         if (slot.name.isEmpty())
             slot.name = AudioEngine::drumEngineName (engine.getDrumEngine (v));

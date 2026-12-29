@@ -1461,11 +1461,11 @@ MainComponent::MainComponent()
                                      clapSpecs[i].minV, clapSpecs[i].maxV, clapSpecs[i].step, (int) clapSpecs[i].id, 7, percPattern, percOverrides);
                 clapCurveRows[i].hidden = true;   // until the focused voice runs the Clap engine
             }
-            setupChoiceRow (clapCharacterRow, "Character", { "Clap", "Gated" }, [this] (int i) { edit.setValue (fdv().clap.character, i); refreshClapEngine(); });
-            juce::StringArray clapPresetNames;
+            juce::StringArray clapNames;
             for (const auto& preset : RawDub::clapPresets())
-                clapPresetNames.add (preset.name);
-            setupChoiceRow (clapPresetRow, "Preset", clapPresetNames, [this] (int i)
+                clapNames.add (preset.name);
+            // one row: the Character is the fitted preset (the character and its neutral knobs)
+            setupChoiceRow (clapCharacterRow, "Character", clapNames, [this] (int i)
             {
                 edit.applyPreset (fdv().clap, RawDub::clapPresets()[(size_t) i]);
                 for (auto& row : clapCurveRows)
@@ -1491,11 +1491,11 @@ MainComponent::MainComponent()
                                      blockSpecs[i].minV, blockSpecs[i].maxV, blockSpecs[i].step, (int) blockSpecs[i].id, 7, percPattern, percOverrides);
                 blockCurveRows[i].hidden = true;   // until the focused voice runs the Block engine
             }
-            setupChoiceRow (blockCharacterRow, "Character", { "Loblock", "Hiblock", "Jam Block", "Synth Block", "Rim", "Sidestick", "Gated Side", "Hi Picolo Rim", "Hicow", "Locow", "Clave", "Hicon", "Locon", "Open Conga", "Conga Slap", "Ambient Bongo" }, [this] (int i) { edit.setValue (fdv().block.character, i); refreshClapEngine(); });
-            juce::StringArray blockPresetNames;
+            juce::StringArray blockNames;
             for (const auto& preset : RawDub::blockPresets())
-                blockPresetNames.add (preset.name);
-            setupChoiceRow (blockPresetRow, "Preset", blockPresetNames, [this] (int i)
+                blockNames.add (preset.name);
+            // one row: the Character is the fitted preset (the character and its neutral knobs)
+            setupChoiceRow (blockCharacterRow, "Character", blockNames, [this] (int i)
             {
                 edit.applyPreset (fdv().block, RawDub::blockPresets()[(size_t) i]);
                 for (auto& row : blockCurveRows)
@@ -1520,11 +1520,11 @@ MainComponent::MainComponent()
                                      shakerSpecs[i].minV, shakerSpecs[i].maxV, shakerSpecs[i].step, (int) shakerSpecs[i].id, 7, percPattern, percOverrides);
                 shakerCurveRows[i].hidden = true;   // until the focused voice runs the Shaker engine
             }
-            setupChoiceRow (shakerCharacterRow, "Character", { "Shaker", "Mara1", "Mara2", "Cabasa A", "Cabasa B", "Fast Cabasa", "Tamb", "Tambourine" }, [this] (int i) { edit.setValue (fdv().shaker.character, i); refreshClapEngine(); });
-            juce::StringArray shakerPresetNames;
+            juce::StringArray shakerNames;
             for (const auto& preset : RawDub::shakerPresets())
-                shakerPresetNames.add (preset.name);
-            setupChoiceRow (shakerPresetRow, "Preset", shakerPresetNames, [this] (int i)
+                shakerNames.add (preset.name);
+            // one row: the Character is the fitted preset (the character and its neutral knobs)
+            setupChoiceRow (shakerCharacterRow, "Character", shakerNames, [this] (int i)
             {
                 edit.applyPreset (fdv().shaker, RawDub::shakerPresets()[(size_t) i]);
                 for (auto& row : shakerCurveRows)
@@ -1549,11 +1549,11 @@ MainComponent::MainComponent()
                                      hatSpecs[i].minV, hatSpecs[i].maxV, hatSpecs[i].step, (int) hatSpecs[i].id, 7, percPattern, percOverrides);
                 hatCurveRows[i].hidden = true;   // until the focused voice runs the Hat engine
             }
-            setupChoiceRow (hatCharacterRow, "Character", { "Chh1", "Chh2", "Halfhat", "Ohh1", "Ohh2", "Closed Hihat", "R&B Closed", "Mid Hihat", "Rock Hihat", "Open Hihat" }, [this] (int i) { edit.setValue (fdv().hat.character, i); refreshClapEngine(); });
-            juce::StringArray hatPresetNames;
+            juce::StringArray hatNames;
             for (const auto& preset : RawDub::hatPresets())
-                hatPresetNames.add (preset.name);
-            setupChoiceRow (hatPresetRow, "Preset", hatPresetNames, [this] (int i)
+                hatNames.add (preset.name);
+            // one row: the Character is the fitted preset (the character and its neutral knobs)
+            setupChoiceRow (hatCharacterRow, "Character", hatNames, [this] (int i)
             {
                 edit.applyPreset (fdv().hat, RawDub::hatPresets()[(size_t) i]);
                 for (auto& row : hatCurveRows)
@@ -1578,13 +1578,13 @@ MainComponent::MainComponent()
                                      cymbalSpecs[i].minV, cymbalSpecs[i].maxV, cymbalSpecs[i].step, (int) cymbalSpecs[i].id, 7, percPattern, percOverrides);
                 cymbalCurveRows[i].hidden = true;   // until the focused voice runs the Cymbal engine
             }
-            setupChoiceRow (cymbalCharacterRow, "Character", { "Ride Cymbal", "Ride1", "Ride2", "Crash", "Crash Cymbal" }, [this] (int i) { edit.setValue (fdv().cymbal.character, i); refreshClapEngine(); });
-            juce::StringArray cymbalPresetNames;
+            juce::StringArray cymbalNames;
             for (const auto& preset : RawDub::cymbalPresets())
-                cymbalPresetNames.add (preset.name);
-            setupChoiceRow (cymbalPresetRow, "Preset", cymbalPresetNames, [this] (int i)
+                cymbalNames.add (preset.name);
+            // one row: the Character is the fitted preset (the character and its neutral knobs)
+            setupChoiceRow (cymbalCharacterRow, "Character", cymbalNames, [this] (int i)
             {
-                edit.applyPreset (fdv().hat, RawDub::cymbalPresets()[(size_t) i]);
+                edit.applyPreset (fdv().cymbal, RawDub::cymbalPresets()[(size_t) i]);
                 for (auto& row : cymbalCurveRows)
                     refreshOverrideControls (row);
                 refreshClapEngine();
@@ -2188,15 +2188,10 @@ MainComponent::MainComponent()
     addChoiceRowComponents (percModeRow, percComponents);
     addChoiceRowComponents (percPresetRow, percComponents);
     addChoiceRowComponents (clapCharacterRow, percComponents);
-    addChoiceRowComponents (clapPresetRow, percComponents);
     addChoiceRowComponents (blockCharacterRow, percComponents);
-    addChoiceRowComponents (blockPresetRow, percComponents);
     addChoiceRowComponents (shakerCharacterRow, percComponents);
-    addChoiceRowComponents (shakerPresetRow, percComponents);
     addChoiceRowComponents (hatCharacterRow, percComponents);
-    addChoiceRowComponents (hatPresetRow, percComponents);
     addChoiceRowComponents (cymbalCharacterRow, percComponents);
-    addChoiceRowComponents (cymbalPresetRow, percComponents);
     for (auto& row : shakerCurveRows)
     {
         percComponents.push_back (&row.label);
@@ -2545,20 +2540,9 @@ int MainComponent::layoutKickSection (juce::Rectangle<int> area)
     const bool kickSweep = fdv().kick.engine.load() == 1;
     layoutChoiceRow (kickEngineRow, area.removeFromTop (28));
     area.removeFromTop (8);
-    auto kickPresetRow = area.removeFromTop (28);
-    kickPresetLabel.setBounds (kickPresetRow.removeFromLeft (60));
-    {
-        const auto& presets = RawDub::kickPresets();
-        for (size_t i = 0; i < kickPresetButtons.size(); ++i)
-        {
-            const bool shown = (presets[i].engine == 1) == kickSweep;
-            kickPresetButtons[i]->setVisible (shown && currentInstrumentTab == 0);
-            if (! shown)
-                continue;
-            kickPresetButtons[i]->setBounds (kickPresetRow.removeFromLeft (80));
-            kickPresetRow.removeFromLeft (6);
-        }
-    }
+    // the preset buttons are gone: the sound picker above chooses the sound
+    kickPresetLabel.setVisible (false);
+    for (auto& b : kickPresetButtons) b->setVisible (false);
 
     area.removeFromTop (10);
 
@@ -2977,18 +2961,14 @@ int MainComponent::layoutPercSection (juce::Rectangle<int> area)
         for (auto& b : row.buttons)
             b->setVisible (on && currentInstrumentTab == 7);
     };
-    showChoice (percPresetRow, ! clap && ! blk && ! shk && ! hts && ! cym);
+    // the presets and the Character rows are replaced by the sound picker (layoutSoundPicker)
+    showChoice (percPresetRow, false);
     showChoice (percModeRow, ! clap && ! blk && ! shk && ! hts && ! cym);
-    showChoice (clapCharacterRow, clap);
-    showChoice (clapPresetRow, clap);
-    showChoice (blockCharacterRow, blk);
-    showChoice (blockPresetRow, blk);
-    showChoice (shakerCharacterRow, shk);
-    showChoice (shakerPresetRow, shk);
-    showChoice (hatCharacterRow, hts);
-    showChoice (hatPresetRow, hts);
-    showChoice (cymbalCharacterRow, cym);
-    showChoice (cymbalPresetRow, cym);
+    showChoice (clapCharacterRow, false);
+    showChoice (blockCharacterRow, false);
+    showChoice (shakerCharacterRow, false);
+    showChoice (hatCharacterRow, false);
+    showChoice (cymbalCharacterRow, false);
     for (size_t i = 0; i + 1 < percCurveRows.size(); ++i)
     {
         percCurveRows[i].label.setVisible (! clap && ! blk && ! shk && ! hts && ! cym && currentInstrumentTab == 7);
@@ -3021,53 +3001,36 @@ int MainComponent::layoutPercSection (juce::Rectangle<int> area)
     }
     if (clap)
     {
-        layoutChoiceRow (clapPresetRow, area.removeFromTop (28), 80);
-        area.removeFromTop (8);
-        layoutChoiceRow (clapCharacterRow, area.removeFromTop (28), 80);
-        area.removeFromTop (10);
+        area.removeFromTop (4);
         for (auto& row : clapCurveRows)
             layoutCurveRowInto (row, area);
     }
     else if (shk)
     {
-        layoutChoiceRow (shakerPresetRow, area.removeFromTop (28), 80);
-        area.removeFromTop (8);
-        layoutChoiceRow (shakerCharacterRow, area.removeFromTop (28), 80);
-        area.removeFromTop (10);
+        area.removeFromTop (4);
         for (auto& row : shakerCurveRows)
             layoutCurveRowInto (row, area);
     }
     else if (cym)
     {
-        layoutChoiceRow (cymbalPresetRow, area.removeFromTop (28), 80);
-        area.removeFromTop (8);
-        layoutChoiceRow (cymbalCharacterRow, area.removeFromTop (28), 80);
-        area.removeFromTop (10);
+        area.removeFromTop (4);
         for (auto& row : cymbalCurveRows)
             layoutCurveRowInto (row, area);
     }
     else if (hts)
     {
-        layoutChoiceRow (hatPresetRow, area.removeFromTop (28), 80);
-        area.removeFromTop (8);
-        layoutChoiceRow (hatCharacterRow, area.removeFromTop (28), 80);
-        area.removeFromTop (10);
+        area.removeFromTop (4);
         for (auto& row : hatCurveRows)
             layoutCurveRowInto (row, area);
     }
     else if (blk)
     {
-        layoutChoiceRow (blockPresetRow, area.removeFromTop (28), 80);
-        area.removeFromTop (8);
-        layoutChoiceRow (blockCharacterRow, area.removeFromTop (28), 80);
-        area.removeFromTop (10);
+        area.removeFromTop (4);
         for (auto& row : blockCurveRows)
             layoutCurveRowInto (row, area);
     }
     else
     {
-        layoutChoiceRow (percPresetRow, area.removeFromTop (28), 80);
-        area.removeFromTop (8);
         layoutChoiceRow (percModeRow, area.removeFromTop (28));
         area.removeFromTop (10);
 
@@ -3087,8 +3050,7 @@ int MainComponent::layoutSnareSection (juce::Rectangle<int> area)
 
     layoutChoiceRow (snareEngineRow, area.removeFromTop (28));
     area.removeFromTop (8);
-    layoutChoiceRow (snarePresetRow, area.removeFromTop (28), 80);
-    area.removeFromTop (8);
+    setChoiceRowVisible (snarePresetRow, false);   // the sound picker replaces the presets
     bool snareModal = fdv().snare.engine.load() == 1;
     setChoiceRowVisible (snareModeRow, snareModal && currentInstrumentTab == 3);
     if (snareModal)
@@ -3984,6 +3946,29 @@ void MainComponent::layoutChoiceRow (ChoiceRow& row, juce::Rectangle<int> area, 
     }
 }
 
+// A row of buttons that wraps onto further lines when it is wider than the area; consumes the height it uses.
+void MainComponent::layoutChoiceRowWrapped (ChoiceRow& row, juce::Rectangle<int>& area, int buttonWidth)
+{
+    const int labelW = 60, gap = 6, lineH = 28;
+    const int perLine = juce::jmax (1, (area.getWidth() - labelW + gap) / (buttonWidth + gap));
+    auto line = area.removeFromTop (lineH);
+    row.label.setBounds (line.removeFromLeft (labelW));
+    int n = 0;
+    for (auto& button : row.buttons)
+    {
+        if (n == perLine)
+        {
+            area.removeFromTop (4);
+            line = area.removeFromTop (lineH);
+            line.removeFromLeft (labelW);
+            n = 0;
+        }
+        button->setBounds (line.removeFromLeft (buttonWidth));
+        line.removeFromLeft (gap);
+        ++n;
+    }
+}
+
 void MainComponent::addChoiceRowComponents (ChoiceRow& row, std::vector<juce::Component*>& components)
 {
     components.push_back (&row.label);
@@ -4027,15 +4012,10 @@ void MainComponent::refreshClapEngine()
     const bool hts = engine.getDrumEngine (focusedDrum) == DrumEngine::Hat;
     const bool cym = engine.getDrumEngine (focusedDrum) == DrumEngine::Cymbal;
     refreshChoiceRow (clapCharacterRow, fdv().clap.character.load());
-    refreshChoiceRow (clapPresetRow, -1);
     refreshChoiceRow (blockCharacterRow, fdv().block.character.load());
-    refreshChoiceRow (blockPresetRow, -1);
     refreshChoiceRow (shakerCharacterRow, fdv().shaker.character.load());
-    refreshChoiceRow (shakerPresetRow, -1);
     refreshChoiceRow (hatCharacterRow, fdv().hat.character.load());
-    refreshChoiceRow (hatPresetRow, -1);
     refreshChoiceRow (cymbalCharacterRow, fdv().cymbal.character.load());
-    refreshChoiceRow (cymbalPresetRow, -1);
     for (size_t i = 0; i + 1 < percCurveRows.size(); ++i)
         percCurveRows[i].hidden = clap || blk || shk || hts || cym;
     for (auto& row : clapCurveRows)

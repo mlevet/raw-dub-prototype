@@ -40,6 +40,10 @@ struct DrumVoice
     // the audio thread when a hit starts).
     std::atomic<bool> used { false };
     std::atomic<int> chokeGroup { 0 };
+    // Index in drumCatalogue() of the sound this voice was last given (-1 none). A label, not the sound: the
+    // knobs stay the truth and may have been edited since. Only the index in this build; projects store the
+    // catalogue id string (ProjectIO). Message thread only.
+    std::atomic<int> sound { -1 };
     juce::String name;
     static constexpr int maxNameLength = 10;
 
@@ -76,6 +80,7 @@ struct DrumVoice
     }
     void resetAllToDefaults()
     {
+        sound.store (-1);
         kick.resetToDefaults();
         snare.resetToDefaults();
         hihat.resetToDefaults();

@@ -262,11 +262,12 @@ public:
         const bool first = drumSlotIndex (v) < 4;
         s.used.store (first);
         s.chokeGroup.store (0);
+        s.sound.store (-1);
         s.name = first ? drumEngineName (originalDrumEngine (v)) : juce::String();
     }
     static juce::String drumEngineName (DrumEngine e)
     {
-        static const char* const names[numDrumEngines] = { "Kick", "Snare", "Hi-Hat", "Perc", "Clap", "Block", "Shaker", "Hat", "Cymbal" };
+        static const char* const names[numDrumEngines] = { "Kick", "Snare", "Hi-Hat", "Perc", "Clap", "Block", "Shaker", "HR Hat", "Cymbal" };
         return names[(int) e];
     }
     bool isDrumUsed (VoiceId v) const { return isDrumVoice (v) && drumSlot (v).used.load(); }

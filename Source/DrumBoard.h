@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "AudioEngine.h"
+#include "DrumCatalogue.h"
 #include <functional>
 #include <vector>
 
@@ -37,7 +38,7 @@ public:
     std::function<void (VoiceId, int step, float scale)> onDecay;
     std::function<void (VoiceId, int step, int semitones)> onPitch;
     std::function<void (VoiceId, const juce::String&)> onRename;
-    std::function<void (DrumEngine)> onAddVoice;
+    std::function<void (const CatalogueSound&)> onAddVoice;       // "+ voice": a new voice that starts as this catalogue sound
     std::function<juce::String (int slot)> keyLabel;             // the character on the physical key of a slot
 
     // ---- state ----

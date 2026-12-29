@@ -373,21 +373,23 @@ void DrumBoard::mouseDown (const juce::MouseEvent& e)
 
     if (hit.target == Target::add)
     {
+        // by type, then by sound (item id = position in the catalogue + 1); a type with no sound yet is left out
         juce::PopupMenu menu;
-        menu.addItem (1, "Kick");
-        menu.addItem (2, "Snare");
-        menu.addItem (3, "Hi-Hat");
-        menu.addItem (4, "Perc");
-        menu.addItem (5, "Clap");
-        menu.addItem (6, "Block");
-        menu.addItem (7, "Shaker");
-        menu.addItem (8, "Hat");
-        menu.addItem (9, "Cymbal");
+        const auto& catalogue = drumCatalogue();
+        for (int t = 0; t < (int) SoundType::Count; ++t)
+        {
+            juce::PopupMenu sub;
+            for (size_t i = 0; i < catalogue.size(); ++i)
+                if ((int) catalogue[i].type == t)
+                    sub.addItem ((int) i + 1, juce::String (catalogue[i].name) + "   (" + catalogue[i].origin + ")");
+            if (sub.getNumItems() > 0)
+                menu.addSubMenu (soundTypeName ((SoundType) t), sub);
+        }
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (addRowBounds())),
                             [this] (int result)
                             {
-                                if (result > 0 && onAddVoice)
-                                    onAddVoice ((DrumEngine) (result - 1));
+                                if (result > 0 && result <= (int) drumCatalogue().size() && onAddVoice)
+                                    onAddVoice (drumCatalogue()[(size_t) result - 1]);
                             });
         return;
     }
