@@ -1,5 +1,7 @@
 #pragma once
 #include <vector>
+#include <deque>
+#include <string>
 #include <cstring>
 #include "InstrumentPreset.h"
 #include "VoiceId.h"
@@ -35,6 +37,7 @@ struct CatalogueSound
     const char* description;
     DrumEngine engine;
     int preset;               // index in that engine's preset table, -1 = the engine's defaults
+    const InstrumentPreset* own = nullptr;   // a user sound carries its own values (see UserSound)
 };
 
 inline const char* soundTypeName (SoundType t)
@@ -172,14 +175,6 @@ inline const std::vector<CatalogueSound>& drumCatalogue()
     return sounds;
 }
 
-inline const CatalogueSound* findSound (const char* id)
-{
-    for (const auto& s : drumCatalogue())
-        if (std::strcmp (s.id, id) == 0)
-            return &s;
-    return nullptr;
-}
-
 // A kit is a shortcut: a list of sounds that fill the project's drum voices in board order (more voices are
 // added when the kit has more sounds than the project has voices). Kits do not need one sound per type.
 struct Kit
@@ -200,33 +195,120 @@ inline const std::vector<Kit>& drumKits()
     return kits;
 }
 
-// The preset behind an entry (null for an entry that means the engine's defaults).
-inline const InstrumentPreset* presetOf (const CatalogueSound& s) { return enginePreset (s.engine, s.preset); }
+// ---- the personal library ----
+// A user sound is a snapshot of one voice's engine (every knob, the engine's selector and mode set), kept in
+// ~/Library/RawDubPrototype/user_sounds.json (ProjectIO::saveUserSounds / loadUserSounds), apart from the projects.
+// It behaves as a catalogue sound of origin "Mine": same picker, same apply, same label in a project ("sound": its id).
+// Message thread only. Entries are never moved (a deque) so a CatalogueSound pointer stays valid; a deleted one is
+// only flagged, which keeps every index stable.
+struct UserSound
+{
+    std::string id, name, description;
+    InstrumentPreset preset { nullptr, {} };   // values + engine (= selector) + modeSet
+    CatalogueSound view {};                    // what the rest of the code sees; points into this object
+    bool removed = false;
+};
 
-inline int soundIndex (const char* id)
+inline constexpr const char* userOrigin = "Mine";
+
+inline std::deque<UserSound>& userSounds()
+{
+    static std::deque<UserSound> sounds;
+    return sounds;
+}
+
+// Adds a sound to the library and returns its entry (null if the id is taken or the name is empty).
+inline const CatalogueSound* addUserSound (std::string id, std::string name, std::string description, SoundType type, DrumEngine engine, InstrumentPreset preset)
+{
+    if (id.empty() || name.empty() || id.rfind ("user.", 0) != 0)
+        return nullptr;
+    for (const auto& u : userSounds())
+        if (u.id == id)
+            return nullptr;
+    userSounds().emplace_back();
+    auto& u = userSounds().back();
+    u.id = std::move (id);
+    u.name = std::move (name);
+    u.description = std::move (description);
+    u.preset = std::move (preset);
+    u.preset.name = u.name.c_str();
+    u.view = { u.id.c_str(), type, userOrigin, u.name.c_str(), u.description.c_str(), engine, 0, &u.preset };
+    return &u.view;
+}
+
+// The library's entries still present (not deleted).
+inline std::vector<const CatalogueSound*> userSoundViews()
+{
+    std::vector<const CatalogueSound*> out;
+    for (const auto& u : userSounds())
+        if (! u.removed)
+            out.push_back (&u.view);
+    return out;
+}
+
+// Positions: 0..catalogue-1 are the catalogue, after them the library in the order it was built.
+inline int soundCount() { return (int) (drumCatalogue().size() + userSounds().size()); }
+
+inline const CatalogueSound* soundAt (int index)
+{
+    const int n = (int) drumCatalogue().size();
+    if (index < 0)
+        return nullptr;
+    if (index < n)
+        return &drumCatalogue()[(size_t) index];
+    const size_t k = (size_t) (index - n);
+    return k < userSounds().size() && ! userSounds()[k].removed ? &userSounds()[k].view : nullptr;
+}
+
+// The position of an entry, -1 for something that is neither in the catalogue nor in the library.
+inline int indexOfSound (const CatalogueSound& s)
 {
     const auto& all = drumCatalogue();
-    for (size_t i = 0; i < all.size(); ++i)
-        if (std::strcmp (all[i].id, id) == 0)
-            return (int) i;
+    if (&s >= all.data() && &s < all.data() + all.size())
+        return (int) (&s - all.data());
+    for (size_t k = 0; k < userSounds().size(); ++k)
+        if (&userSounds()[k].view == &s && ! userSounds()[k].removed)
+            return (int) (all.size() + k);
     return -1;
 }
 
-// The catalogue sound a drum slot still is, or null. The slot's label counts only while the engine and the
-// engine's selector (the Character, or the kick / snare engine) are still the sound's: choosing another
-// character by hand clears it, tweaking a knob does not (the label then means "based on").
+// Deletes a library sound (a voice that was based on it keeps its values and loses the label).
+inline bool removeUserSound (const CatalogueSound& s)
+{
+    const int i = indexOfSound (s);
+    if (i < (int) drumCatalogue().size())
+        return false;   // the catalogue is not editable
+    userSounds()[(size_t) i - drumCatalogue().size()].removed = true;
+    return true;
+}
+
+// The preset behind an entry (null for an entry that means the engine's defaults).
+inline const InstrumentPreset* presetOf (const CatalogueSound& s) { return s.own != nullptr ? s.own : enginePreset (s.engine, s.preset); }
+
+inline int soundIndex (const char* id)
+{
+    for (int i = 0; i < soundCount(); ++i)
+        if (const auto* s = soundAt (i))
+            if (std::strcmp (s->id, id) == 0)
+                return i;
+    return -1;
+}
+
+inline const CatalogueSound* findSound (const char* id) { return soundAt (soundIndex (id)); }
+
+// The sound a drum slot still is, or null. The slot's label counts only while the engine and the engine's
+// selector (the Character, or the kick / snare engine) are still the sound's: choosing another character by hand
+// clears it, tweaking a knob does not (the label then means "based on").
 inline const CatalogueSound* soundOf (const DrumVoice& slot)
 {
-    const int i = slot.sound.load();
-    const auto& all = drumCatalogue();
-    if (i < 0 || i >= (int) all.size() || slot.engine.load() != (int) all[(size_t) i].engine)
+    const auto* s = soundAt (slot.sound.load());
+    if (s == nullptr || slot.engine.load() != (int) s->engine)
         return nullptr;
-    const auto& s = all[(size_t) i];
-    const auto* preset = presetOf (s);
+    const auto* preset = presetOf (*s);
     if (preset == nullptr || preset->engine < 0)
-        return &s;
+        return s;
     int selector = -1;
-    switch (s.engine)
+    switch (s->engine)
     {
         case DrumEngine::Kick:   selector = slot.kick.engine.load(); break;
         case DrumEngine::Snare:  selector = slot.snare.engine.load(); break;
@@ -235,9 +317,9 @@ inline const CatalogueSound* soundOf (const DrumVoice& slot)
         case DrumEngine::Shaker: selector = slot.shaker.character.load(); break;
         case DrumEngine::Hat:    selector = slot.hat.character.load(); break;
         case DrumEngine::Cymbal: selector = slot.cymbal.character.load(); break;
-        default: return &s;
+        default: return s;
     }
-    return selector == preset->engine ? &s : nullptr;
+    return selector == preset->engine ? s : nullptr;
 }
 
 }

@@ -1800,6 +1800,61 @@ static void testCatalogueApply (const juce::File& file)
         AudioEngine l3;
         expect ("an unknown id still loads", ProjectIO::load (l3, file) && soundOf (l3.drumSlot (VoiceId::Snare)) == nullptr);
     }
+
+    // ---- the personal library ----
+    {
+        userSounds().clear();
+        AudioEngine e;
+        ProjectIO::load (e, demo);
+        EditController c (e);
+        const auto lib = file.getSiblingFile ("user_sounds_test.json");
+        c.applyCatalogueSound (VoiceId::Snare, *findSound ("hr16a.hicow"));      // a Block-engine sound with a Character
+        c.setValue (e.drumSlot (VoiceId::Snare).block.pitch, 3.0f);
+        c.setValue (e.drumSlot (VoiceId::Snare).block.decay, 1.7f);
+        const auto* mine = c.saveUserSound (VoiceId::Snare, "  My Cowbell! ", SoundType::Bell);
+        expect ("a voice is kept as a sound", mine != nullptr && std::strcmp (mine->id, "user.mycowbell") == 0 && std::strcmp (mine->origin, "Mine") == 0);
+        expect ("the voice is labelled with it", soundOf (e.drumSlot (VoiceId::Snare)) == mine);
+        expect ("it is found by id", findSound ("user.mycowbell") == mine);
+        const auto* twin = c.saveUserSound (VoiceId::Snare, "my cowbell", SoundType::Bell);
+        expect ("a second one with the same name gets its own id", twin != nullptr && std::strcmp (twin->id, "user.mycowbell2") == 0);
+        expect ("an empty name saves nothing", c.saveUserSound (VoiceId::Snare, "   ", SoundType::Bell) == nullptr);
+
+        // it applies like a catalogue sound, on another voice, with the same knobs
+        expect ("applies to another voice", c.applyCatalogueSound (VoiceId::Perc, *mine));
+        expect ("same engine", e.getDrumEngine (VoiceId::Perc) == DrumEngine::Block);
+        expectNear ("the tweaked pitch came along", e.drumSlot (VoiceId::Perc).block.pitch.load(), 3.0, 1.0e-4);
+        expectNear ("the tweaked decay came along", e.drumSlot (VoiceId::Perc).block.decay.load(), 1.7, 1.0e-4);
+        expect ("the Character came along", e.drumSlot (VoiceId::Perc).block.character.load() == e.drumSlot (VoiceId::Snare).block.character.load());
+        expect ("and the label", soundOf (e.drumSlot (VoiceId::Perc)) == mine);
+
+        // the library file round-trips, then a project naming a library sound finds it
+        expect ("the library is written", ProjectIO::saveUserSounds (lib));
+        ProjectIO::save (e, file);
+        userSounds().clear();
+        AudioEngine without;
+        expect ("a project loads without the library", ProjectIO::load (without, file) && soundOf (without.drumSlot (VoiceId::Perc)) == nullptr);
+        expect ("the library loads", ProjectIO::loadUserSounds (lib) && userSoundViews().size() == 2);
+        AudioEngine with;
+        ProjectIO::load (with, file);
+        const auto* back = soundOf (with.drumSlot (VoiceId::Perc));
+        expect ("the project finds its library sound", back != nullptr && std::strcmp (back->id, "user.mycowbell") == 0 && std::strcmp (back->name, "My Cowbell!") == 0);
+        EditController c2 (with);
+        c2.applyCatalogueSound (VoiceId::Kick, *back);
+        expectNear ("a reloaded sound has the same knobs", with.drumSlot (VoiceId::Kick).block.decay.load(), 1.7, 1.0e-4);
+        expect ("loading twice adds nothing", ProjectIO::loadUserSounds (lib) && userSoundViews().size() == 2);
+
+        // deleting
+        expect ("the catalogue cannot be edited", ! removeUserSound (*findSound ("hr16a.hicow")));
+        expect ("a library sound is deleted", removeUserSound (*back));
+        expect ("it is gone", findSound ("user.mycowbell") == nullptr && soundOf (with.drumSlot (VoiceId::Perc)) == nullptr && userSoundViews().size() == 1);
+        expect ("a deleted sound cannot be applied", ! c2.applyCatalogueSound (VoiceId::Perc, *back));
+        expect ("the deletion is written", ProjectIO::saveUserSounds (lib));
+        userSounds().clear();
+        ProjectIO::loadUserSounds (lib);
+        expect ("only the other one is left", userSoundViews().size() == 1 && std::strcmp (userSoundViews()[0]->id, "user.mycowbell2") == 0);
+        lib.deleteFile();
+        userSounds().clear();
+    }
 }
 
 static void testEditController (const juce::File& file)

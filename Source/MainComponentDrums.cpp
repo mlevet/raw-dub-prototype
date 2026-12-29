@@ -159,6 +159,7 @@ void MainComponent::setupDrumsPage()
             refreshDrumsPage();
             focusDrum (added);
             afterSoundChange();
+            engine.requestTrigger (added);   // hear the new voice
         }
     };
 
@@ -586,10 +587,16 @@ std::vector<const RawDub::CatalogueSound*> MainComponent::browsedSounds() const
 {
     std::vector<const RawDub::CatalogueSound*> out;
     const int type = viewedSoundType();
-    for (const auto& s : RawDub::drumCatalogue())
+    auto consider = [&] (const RawDub::CatalogueSound& s)
+    {
         if ((int) s.type == type
             && (soundViewOrigin <= 0 || soundViewOrigin > (int) catalogueOrigins.size() || catalogueOrigins[(size_t) soundViewOrigin - 1] == s.origin))
             out.push_back (&s);
+    };
+    for (const auto& s : RawDub::drumCatalogue())
+        consider (s);
+    for (const auto* s : RawDub::userSoundViews())
+        consider (*s);
     return out;
 }
 
@@ -620,6 +627,7 @@ void MainComponent::setupSoundPicker()
             catalogueOrigins.push_back (s.origin);
     std::stable_sort (catalogueOrigins.begin(), catalogueOrigins.end(),
                       [] (const juce::String& a, const juce::String& b) { return (a == "RawDub") < (b == "RawDub"); });
+    catalogueOrigins.push_back (RawDub::userOrigin);   // the personal library, always offered
 
     auto addButton = [this] (ButtonList& list, const juce::String& text, std::function<void()> onClick)
     {
@@ -642,16 +650,14 @@ void MainComponent::setupSoundPicker()
     for (size_t i = 0; i < catalogueOrigins.size(); ++i)
         addButton (drumOriginButtons, catalogueOrigins[i], [this, i] { soundViewOrigin = (int) i + 1; refreshDrumsPage(); resized(); });
 
-    size_t most = 0;                                   // as many sound buttons as the fullest type has sounds
-    for (int t = 0; t < (int) SoundType::Count; ++t)
-        most = std::max<size_t> (most, (size_t) std::count_if (catalogue.begin(), catalogue.end(), [t] (const RawDub::CatalogueSound& s) { return (int) s.type == t; }));
-    for (size_t k = 0; k < most; ++k)
-        addButton (drumSoundButtons, {}, [this, k]
-        {
-            const auto sounds = browsedSounds();
-            if (k < sounds.size() && edit.applyCatalogueSound (focusedDrum, *sounds[k]))
-                afterSoundChange();
-        });
+    growSoundButtons (1);   // the pool follows the list shown (refreshSoundPicker)
+
+    for (auto* b : { &drumSaveSoundButton, &drumDeleteSoundButton })
+        pageContent.addAndMakeVisible (*b);
+    drumSaveSoundButton.setTooltip ("Keep this voice's sound in your personal library (type as shown above)");
+    drumDeleteSoundButton.setTooltip ("Remove this sound from your personal library");
+    drumSaveSoundButton.onClick = [this] { askSaveUserSound(); };
+    drumDeleteSoundButton.onClick = [this] { deleteUserSound(); };
 
     const auto& kits = RawDub::drumKits();
     for (size_t k = 0; k < kits.size(); ++k)
@@ -677,6 +683,7 @@ void MainComponent::refreshSoundPicker()
     bool mixedOrigins = false;
     for (const auto* s : sounds)
         mixedOrigins = mixedOrigins || std::strcmp (s->origin, sounds.front()->origin) != 0;
+    growSoundButtons (sounds.size());
     for (size_t k = 0; k < drumSoundButtons.size(); ++k)
     {
         auto& b = *drumSoundButtons[k];
@@ -713,9 +720,108 @@ void MainComponent::layoutSoundPicker (juce::Rectangle<int>& area)
     layoutWrapped (drumSoundLabel, drumSoundButtons, soundShown, area, 124, visible);
     area.removeFromTop (4);
 
-    drumSoundInfoLabel.setBounds (area.removeFromTop (22));
-    drumSoundInfoLabel.setVisible (visible);
+    {
+        auto line = area.removeFromTop (22);
+        const auto* current = RawDub::soundOf (engine.drumSlot (focusedDrum));
+        const bool mine = current != nullptr && std::strcmp (current->origin, RawDub::userOrigin) == 0;
+        drumSaveSoundButton.setBounds (line.removeFromRight (110));
+        line.removeFromRight (6);
+        drumDeleteSoundButton.setBounds (mine ? line.removeFromRight (70) : juce::Rectangle<int>());
+        drumSoundInfoLabel.setBounds (line);
+        drumSaveSoundButton.setVisible (visible && engine.isDrumUsed (focusedDrum));
+        drumDeleteSoundButton.setVisible (visible && mine);
+        drumSoundInfoLabel.setVisible (visible);
+    }
     area.removeFromTop (4);
 
     layoutWrapped (drumKitLabel, drumKitButtons, std::vector<bool> (drumKitButtons.size(), true), area, 124, visible);
+}
+
+// Applies a catalogue sound to the focused voice and sounds it.
+void MainComponent::pickSound (const RawDub::CatalogueSound& sound)
+{
+    if (edit.applyCatalogueSound (focusedDrum, sound))
+    {
+        afterSoundChange();
+        engine.requestTrigger (focusedDrum);   // hear the sound just picked
+    }
+}
+
+// Arrow keys: the previous / next sound of the browsed list (type and origin as shown), wrapping round. From a voice with no catalogue sound, Next starts at the first, Previous at the last.
+bool MainComponent::browseSound (int direction)
+{
+    if (! drumSoundLabel.isShowing())
+        return false;
+    const auto sounds = browsedSounds();
+    if (sounds.empty())
+        return false;
+    const auto* current = RawDub::soundOf (engine.drumSlot (focusedDrum));
+    const auto n = (int) sounds.size();
+    int at = -1;
+    for (int i = 0; i < n; ++i)
+        if (sounds[(size_t) i] == current)
+            at = i;
+    const int next = at < 0 ? (direction > 0 ? 0 : n - 1) : (at + direction + n) % n;
+    pickSound (*sounds[(size_t) next]);
+    return true;
+}
+
+// Gives the sound list as many buttons as the shown list needs (a library can outgrow any fixed pool).
+void MainComponent::growSoundButtons (size_t count)
+{
+    while (drumSoundButtons.size() < count)
+    {
+        const size_t k = drumSoundButtons.size();
+        auto b = std::make_unique<juce::TextButton>();
+        pageContent.addAndMakeVisible (*b);
+        b->onClick = [this, k]
+        {
+            const auto sounds = browsedSounds();
+            if (k < sounds.size())
+                pickSound (*sounds[k]);
+        };
+        drumsComponents.push_back (b.get());
+        drumSoundButtons.push_back (std::move (b));
+    }
+}
+
+// Names the focused voice's sound and keeps it in the personal library, under the type shown above.
+void MainComponent::askSaveUserSound()
+{
+    if (! engine.isDrumUsed (focusedDrum))
+        return;
+    const auto* current = RawDub::soundOf (engine.drumSlot (focusedDrum));
+    auto* window = new juce::AlertWindow ("Save sound", "Name of the sound, kept in your personal library as a " + juce::String (RawDub::soundTypeName ((RawDub::SoundType) viewedSoundType())) + ":",
+                                          juce::MessageBoxIconType::NoIcon);
+    window->addTextEditor ("name", current != nullptr ? juce::String (current->name) + " mine" : engine.drumSlot (focusedDrum).name);
+    window->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    const auto voice = focusedDrum;
+    const auto type = (RawDub::SoundType) viewedSoundType();
+    window->enterModalState (true, juce::ModalCallbackFunction::create ([this, window, voice, type] (int result)
+    {
+        std::unique_ptr<juce::AlertWindow> owner (window);
+        if (result != 1)
+            return;
+        if (edit.saveUserSound (voice, window->getTextEditorContents ("name"), type) == nullptr)
+            return;
+        RawDub::ProjectIO::saveUserSounds (RawDub::ProjectIO::getUserSoundsFile());
+        soundViewOrigin = 0;
+        soundViewType = -1;
+        refreshDrumsPage();
+        resized();
+    }), false);
+}
+
+// Removes the focused voice's library sound (the voice keeps its values, loses the label).
+void MainComponent::deleteUserSound()
+{
+    const auto* current = RawDub::soundOf (engine.drumSlot (focusedDrum));
+    if (current == nullptr || std::strcmp (current->origin, RawDub::userOrigin) != 0)
+        return;
+    RawDub::removeUserSound (*current);
+    RawDub::ProjectIO::saveUserSounds (RawDub::ProjectIO::getUserSoundsFile());
+    soundViewOrigin = 0;
+    refreshDrumsPage();
+    resized();
 }

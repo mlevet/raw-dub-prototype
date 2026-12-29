@@ -48,7 +48,8 @@ Must be in the model from the start:
 2. Changing a sound keeps pattern, volume, delay send, mute, choke.
 3. Rule for automation/curves when the engine changes (to be defined: keep curves whose parameter still exists, drop or reset the others, tell the user).
 4. Return to the previous sound immediately (one-step undo of the choice).
-Later, UI-level: audition without replacing the playing sound (needs a preview path in the audio engine), browse with arrow keys, change sound during playback.
+Built: the picked sound (and a voice added by sound) is sounded at once; arrow keys (Up/Left = previous, Down/Right = next) browse the sounds shown in the picker (type and origin filter), wrapping round.
+Later: audition without replacing the playing sound (needs a preview path in the audio engine), change sound during playback, save a user's own edited sound.
 
 ## Not changed
 Engines, fitted shapes and all ear-validated sounds stay identical. Saved projects stay readable (migration maps old positional indices to the new ids).
@@ -58,3 +59,6 @@ Engines, fitted shapes and all ear-validated sounds stay identical. Saved projec
 2. Kit contents for HR-16A / HR-16B; names of the RawDub kits.
 3. Automation rule on engine change.
 4. Old RawDub sounds (Classic, Wood, Ring snares, old hat, Perc presets): keep as origin "RawDub" or retire the redundant ones.
+
+## Personal library (built)
+A voice's engine (every knob, the selector, the mode set; not mix, sends, steps or curves) can be kept as a sound of origin "Mine" (button "Save sound..." beside the description; the type is the one shown). It lives in ~/Library/RawDubPrototype/user_sounds.json, apart from projects, knobs stored by name. It is a catalogue sound for everything else: picker, arrow keys, "+ voice", project label ("sound": "user.<name>"). A project naming a sound that is not in the library keeps its knobs and loses the label. "Delete" removes a library sound (the voices keep their values).

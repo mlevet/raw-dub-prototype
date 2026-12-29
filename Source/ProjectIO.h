@@ -14,6 +14,13 @@ namespace ProjectIO
     // existing save there is still found and auto-loaded on first launch
     juce::File getDefaultProjectFile();
     bool save (AudioEngine& engine, const juce::File& file);
+
+    // The personal sound library (DrumCatalogue.h userSounds()): one JSON file beside the projects, written whole on
+    // every change. Knobs are stored by name, so a table that gains a parameter later still reads old sounds.
+    juce::File getUserSoundsFile();
+    bool saveUserSounds (const juce::File& file);
+    // Adds the file's sounds to the library (ids already present are skipped); false if the file is missing or damaged.
+    bool loadUserSounds (const juce::File& file);
     // The version this build writes and the only one it reads (D7): older
     // files are refused, never migrated.
     constexpr int formatVersion = 4;

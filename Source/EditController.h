@@ -377,9 +377,9 @@ public:
         const InstrumentPreset* preset = presetOf (s);
         if (s.preset >= 0 && preset == nullptr)
             return false;
-        const int index = (int) (&s - drumCatalogue().data());
-        if (index < 0 || index >= (int) drumCatalogue().size())
-            return false;   // not an entry of the catalogue
+        const int index = indexOfSound (s);
+        if (index < 0)
+            return false;   // not an entry of the catalogue or of the library
         Gesture g (*this, juce::String ("Sound ") + s.name);
         if (s.engine != engine.getDrumEngine (v))
             changeDrumEngine (v, s.engine);
@@ -402,6 +402,51 @@ public:
             default: break;
         }
         return true;
+    }
+
+    // Keeps the voice's engine as a sound of the personal library (the knobs, the engine's selector and mode set; not
+    // the mix strip, sends, steps or curves). The voice is then labelled with it ("based on"), undoably. Returns the
+    // new entry, or null (not a drum voice / unused voice / empty name). The library itself is not part of undo.
+    const CatalogueSound* saveUserSound (VoiceId v, const juce::String& name, SoundType type)
+    {
+        const auto clean = name.trim().substring (0, 40);
+        if (! isDrumVoice (v) || ! engine.isDrumUsed (v) || clean.isEmpty())
+            return nullptr;
+        const auto de = engine.getDrumEngine (v);
+        const auto& slot = engine.drumSlot (v);
+        InstrumentPreset preset { nullptr, {} };
+        const int n = (int) AudioEngine::drumEngineDefaults (de).size();
+        for (int id = 0; id < n; ++id)
+            if (auto* cell = engine.drumEngineParam (v, de, id))
+                preset.values.push_back ({ id, cell->load() });
+        switch (de)
+        {
+            case DrumEngine::Kick:   preset.engine = slot.kick.engine.load(); break;
+            case DrumEngine::Snare:  preset.engine = slot.snare.engine.load(); preset.modeSet = slot.snare.modeSet.load(); break;
+            case DrumEngine::Perc:   preset.modeSet = slot.perc.modeSet.load(); break;
+            case DrumEngine::Clap:   preset.engine = slot.clap.character.load(); break;
+            case DrumEngine::Block:  preset.engine = slot.block.character.load(); break;
+            case DrumEngine::Shaker: preset.engine = slot.shaker.character.load(); break;
+            case DrumEngine::Hat:    preset.engine = slot.hat.character.load(); break;
+            case DrumEngine::Cymbal: preset.engine = slot.cymbal.character.load(); break;
+            default: break;
+        }
+        // id: "user." + the name's letters and digits, made unique with a number
+        std::string slug;
+        for (auto c : clean.toLowerCase())
+            if (juce::CharacterFunctions::isLetterOrDigit (c) && c < 128)
+                slug += (char) c;
+        if (slug.empty())
+            slug = "sound";
+        std::string id = "user." + slug;
+        for (int k = 2; findSound (id.c_str()) != nullptr; ++k)
+            id = "user." + slug + std::to_string (k);
+        const auto* added = addUserSound (id, clean.toStdString(), std::string ("saved from voice ") + engine.drumSlot (v).name.toStdString(), type, de, std::move (preset));
+        if (added == nullptr)
+            return nullptr;
+        Gesture g (*this, juce::String ("Save sound ") + clean);
+        setValue (engine.drumSlot (v).sound, indexOfSound (*added));
+        return added;
     }
 
     // Loads a kit as ONE gesture: its sounds go to the project's drum voices in board order (voices are added when

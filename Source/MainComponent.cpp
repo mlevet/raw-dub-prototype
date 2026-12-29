@@ -70,6 +70,8 @@ MainComponent::MainComponent()
     addAndMakeVisible (tempoLabel);
     tempoLabel.attachToComponent (&tempoSlider, true);
 
+    RawDub::ProjectIO::loadUserSounds (RawDub::ProjectIO::getUserSoundsFile());   // the personal sound library, before any project names one of its sounds
+
     // an existing single-slot save from before multi-project support -
     // auto-load it so nothing already on disk is silently lost, and treat
     // it as the starting "current file" so a plain Save still works
@@ -2382,6 +2384,13 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
         else
             edit.undo();
         return true;
+    }
+    if (! mods.isAnyModifierKeyDown())
+    {
+        if (key == juce::KeyPress::upKey || key == juce::KeyPress::leftKey)
+            return browseSound (-1);
+        if (key == juce::KeyPress::downKey || key == juce::KeyPress::rightKey)
+            return browseSound (1);
     }
     return false;
 }

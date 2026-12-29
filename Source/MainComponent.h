@@ -321,6 +321,7 @@ private:
     // The sound picker of the focused drum voice (DrumCatalogue.h): type, origin filter, the sounds of that type, kits.
     // The engine is no longer picked first; a sound brings its own.
     std::vector<std::unique_ptr<juce::TextButton>> drumTypeButtons, drumOriginButtons, drumSoundButtons, drumKitButtons;
+    juce::TextButton drumSaveSoundButton { "Save sound..." }, drumDeleteSoundButton { "Delete" };   // the personal library
     juce::Label drumTypeLabel { {}, "Type" }, drumOriginLabel { {}, "From" }, drumSoundLabel { {}, "Sound" }, drumKitLabel { {}, "Kits" }, drumSoundInfoLabel;
     std::vector<juce::String> catalogueOrigins;      // the origins present in the catalogue, RawDub last
     int soundViewType = -1;                          // the type the user is browsing for soundViewVoice; -1 = follow the voice
@@ -332,6 +333,11 @@ private:
     void layoutSoundPicker (juce::Rectangle<int>& area);
     void refreshSoundPicker();
     void afterSoundChange();
+    void pickSound (const RawDub::CatalogueSound& sound);
+    void growSoundButtons (size_t count);
+    void askSaveUserSound();
+    void deleteUserSound();
+    bool browseSound (int direction);
     juce::Label drumChokeLabel { {}, "Choke" };
     std::array<juce::TextButton, 3> drumChokeButtons;             // none / A / B
     juce::TextButton drumRemoveButton { "Remove voice" };

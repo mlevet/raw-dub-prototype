@@ -563,6 +563,102 @@ juce::File ProjectIO::getDefaultProjectFile()
     return dir.getChildFile ("project.json");
 }
 
+juce::File ProjectIO::getUserSoundsFile()
+{
+    return getDefaultProjectFile().getParentDirectory().getChildFile ("user_sounds.json");
+}
+
+namespace
+{
+const char* const* soundTypeKeys()
+{
+    static const char* keys[] = { "kick", "snare", "rim", "clap", "tom", "closedHat", "openHat", "cymbal", "block", "congaBongo", "bell", "shaker", "tambourine", "synthPerc", "perc" };
+    return keys;
+}
+// the largest value the engine's selector (kick/snare engine, Character) can take, -1 for an engine without one
+int userSoundSelectorMax (DrumEngine de)
+{
+    switch (de)
+    {
+        case DrumEngine::Kick:   return 1;
+        case DrumEngine::Snare:  return 2;
+        case DrumEngine::Clap:   return ClapSynth::numCharacters - 1;
+        case DrumEngine::Block:  return BlockSynth::numCharacters - 1;
+        case DrumEngine::Shaker: return ShakerSynth::numCharacters - 1;
+        case DrumEngine::Hat:    return HatSynth::numCharacters - 1;
+        case DrumEngine::Cymbal: return CymbalSynth::numCharacters - 1;
+        default: return -1;
+    }
+}
+Table userSoundTable (DrumEngine de) { return engineTable ((int) drumSlotVoice (0), de); }
+}
+
+bool ProjectIO::saveUserSounds (const juce::File& file)
+{
+    juce::Array<juce::var> list;
+    for (const auto* s : userSoundViews())
+    {
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("id", juce::String (s->id));
+        o->setProperty ("name", juce::String (s->name));
+        o->setProperty ("description", juce::String (s->description));
+        o->setProperty ("type", juce::String (soundTypeKeys()[(int) s->type]));
+        o->setProperty ("drumEngine", (int) s->engine);
+        o->setProperty ("selector", s->own->engine);
+        o->setProperty ("modeSet", s->own->modeSet);
+        auto table = userSoundTable (s->engine);
+        auto* values = new juce::DynamicObject();
+        for (const auto& pv : s->own->values)
+            if (pv.paramId >= 0 && pv.paramId < table.count)
+                values->setProperty (table.rows[pv.paramId].name, (double) pv.value);
+        o->setProperty ("values", juce::var (values));
+        list.add (juce::var (o));
+    }
+    auto* root = new juce::DynamicObject();
+    root->setProperty ("version", 1);
+    root->setProperty ("sounds", list);
+    const auto text = juce::JSON::toString (juce::var (root), false);
+    juce::TemporaryFile temp (file);
+    return temp.getFile().replaceWithText (text) && temp.overwriteTargetFileWithTemporary();
+}
+
+bool ProjectIO::loadUserSounds (const juce::File& file)
+{
+    if (! file.existsAsFile())
+        return false;
+    const auto root = juce::JSON::parse (file);
+    const auto* list = root.getProperty ("sounds", juce::var()).getArray();
+    if (list == nullptr)
+        return false;
+    for (const auto& o : *list)
+    {
+        const auto id = o.getProperty ("id", juce::String()).toString();
+        const auto name = o.getProperty ("name", juce::String()).toString();
+        const int de = (int) o.getProperty ("drumEngine", -1);
+        if (id.isEmpty() || name.isEmpty() || de < 0 || de >= numDrumEngines || findSound (id.toRawUTF8()) != nullptr)
+            continue;
+        int type = -1;
+        const auto typeKey = o.getProperty ("type", juce::String()).toString();
+        for (int t = 0; t < (int) SoundType::Count; ++t)
+            if (typeKey == soundTypeKeys()[t])
+                type = t;
+        if (type < 0)
+            continue;
+        InstrumentPreset preset { nullptr, {} };
+        const int selectorMax = userSoundSelectorMax ((DrumEngine) de);
+        preset.engine = selectorMax < 0 ? -1 : juce::jlimit (-1, selectorMax, (int) o.getProperty ("selector", -1));
+        preset.modeSet = juce::jlimit (-1, numModeSets - 1, (int) o.getProperty ("modeSet", -1));
+        const auto table = userSoundTable ((DrumEngine) de);
+        const auto values = o.getProperty ("values", juce::var());
+        for (int pid = 0; pid < table.count; ++pid)
+            if (values.hasProperty (table.rows[pid].name))
+                preset.values.push_back ({ pid, (float) (double) values.getProperty (table.rows[pid].name, 0.0) });
+        addUserSound (id.toStdString(), name.toStdString(), o.getProperty ("description", juce::String()).toString().toStdString(),
+                      (SoundType) type, (DrumEngine) de, std::move (preset));
+    }
+    return true;
+}
+
 bool ProjectIO::save (AudioEngine& engine, const juce::File& file)
 {
     auto* root = new juce::DynamicObject();
