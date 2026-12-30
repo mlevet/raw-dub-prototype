@@ -519,12 +519,6 @@ namespace
 {
 using ButtonList = std::vector<std::unique_ptr<juce::TextButton>>;
 
-juce::String shortOrigin (const char* origin)
-{
-    juce::String o (origin);
-    return o.startsWith ("HR-16") ? o.substring (5) : o;   // "HR-16A" -> "A"
-}
-
 void paintChoice (juce::TextButton& btn, bool on)
 {
     btn.setColour (juce::TextButton::buttonColourId, on ? juce::Colours::black : juce::Colours::white);
@@ -573,7 +567,7 @@ int MainComponent::viewedSoundType() const
         case DrumEngine::Snare:  return (int) T::Snare;
         case DrumEngine::HiHat:
         case DrumEngine::Hat:    return (int) T::ClosedHat;
-        case DrumEngine::Perc:   return (int) T::Perc;
+        case DrumEngine::Perc:   return (int) T::Block;
         case DrumEngine::Clap:   return (int) T::Clap;
         case DrumEngine::Block:  return (int) T::Block;
         case DrumEngine::Shaker: return (int) T::Shaker;
@@ -690,7 +684,7 @@ void MainComponent::refreshSoundPicker()
         if (k < sounds.size())
         {
             const auto& s = *sounds[k];
-            b.setButtonText (juce::String (s.name) + (mixedOrigins ? " . " + shortOrigin (s.origin) : juce::String()));
+            b.setButtonText (juce::String (s.name) + (mixedOrigins ? juce::String ("  (") + s.origin + ")" : juce::String()));
             b.setTooltip (juce::String (s.description) + " (" + s.origin + ")");
             paintChoice (b, current == &s);
         }
@@ -717,7 +711,7 @@ void MainComponent::layoutSoundPicker (juce::Rectangle<int>& area)
     std::vector<bool> soundShown (drumSoundButtons.size(), false);
     for (size_t k = 0; k < browsedSounds().size() && k < soundShown.size(); ++k)
         soundShown[k] = true;
-    layoutWrapped (drumSoundLabel, drumSoundButtons, soundShown, area, 124, visible);
+    layoutWrapped (drumSoundLabel, drumSoundButtons, soundShown, area, 190, visible);
     area.removeFromTop (4);
 
     {

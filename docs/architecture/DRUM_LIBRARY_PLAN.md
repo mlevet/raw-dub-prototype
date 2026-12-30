@@ -13,7 +13,7 @@ Goal: someone who does not know the names of an HR-16 sound can find their way; 
 6. A sound edited by the user can be saved as a new sound (own id, origin "User") [review].
 
 ## Types [review: finer than v1, Synth Perc reserved]
-Kick, Snare, Rim (rimshot, sidestick, gated sidestick), Clap, Tom, Closed Hat, Open Hat, Cymbal, Block (woodblocks, clave), Conga/Bongo, Bell, Shaker, Tambourine, Synth Perc (reserved, EMPTY until real sources exist: Synare, Syndrum, PC-2; not built from memory), Perc (free: the old modal Perc engine).
+Kick, Snare, Rim (rimshot, sidestick, gated sidestick), Clap, Tom, Closed Hat, Open Hat, Cymbal, Block (woodblocks, clave), Conga/Bongo, Bell, Shaker, Tambourine, Synth Perc (reserved, EMPTY until real sources exist: Synare, Syndrum, PC-2; not built from memory). (There is no "Perc" type: 2026-12-30 the five modal RawDub sounds were filed by what they are, origin RawDub: Block and Clave under Block, Rim under Rim, Bongo under Conga/Bongo, Cowbell under Bell. Type says what a sound is, origin says where it comes from; the Perc engine is only an engine.)
 
 | Type | Sounds today | Engine |
 |---|---|---|
@@ -30,9 +30,8 @@ Kick, Snare, Rim (rimshot, sidestick, gated sidestick), Clap, Tom, Closed Hat, O
 | Bell | Hicow, Locow | Block |
 | Shaker | Shaker, Mara1, Mara2, Cabasa A, Cabasa B, Fast Cabasa | Shaker |
 | Tambourine | Tamb, Tambourine | Shaker |
-| Perc | free modal sounds (modes Wood/Ring/Skin/Block/Bell) | classic Perc |
 
-Note: the old Perc presets (Block, Rim, Clave, Bongo, Cowbell) overlap names with HR-16 sounds; each keeps its name but shows its origin tag, and they live under Perc.
+Note: the old Perc presets (Block, Rim, Clave, Bongo, Cowbell) overlap names with HR-16 sounds; each keeps its name but shows its origin tag, and they are filed under Block, Rim, Conga/Bongo and Bell with origin RawDub.
 
 ## Naming [review: original names first]
 Main name = the original name (Snar5, Loblock, Hicow, Tight, Babylon) with the origin tag ("HR-16A", "RawDub"). The type heading gives the context a newcomer needs (Snar5 under Snare). A one-line description is shown small under the name in the list (not only on hover): "low, pitch drop", "wooden, short". Original names carry documentary and aesthetic value.

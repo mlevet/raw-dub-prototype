@@ -24,7 +24,6 @@ enum class SoundType
     Kick, Snare, Rim, Clap, Tom, ClosedHat, OpenHat, Cymbal,
     Block, CongaBongo, Bell, Shaker, Tambourine,
     SynthPerc,   // reserved: empty until real sources exist (Synare, Syndrum, PC-2)
-    Perc,        // free modal percussion (the original Perc engine)
     Count
 };
 
@@ -43,7 +42,7 @@ struct CatalogueSound
 inline const char* soundTypeName (SoundType t)
 {
     static const char* names[] = { "Kick", "Snare", "Rim", "Clap", "Tom", "Closed Hat", "Open Hat", "Cymbal",
-                                   "Block", "Conga / Bongo", "Bell", "Shaker", "Tambourine", "Synth Perc", "Perc" };
+                                   "Block", "Conga / Bongo", "Bell", "Shaker", "Tambourine", "Synth Perc" };
     return names[(int) t];
 }
 
@@ -51,7 +50,7 @@ inline const char* soundTypeName (SoundType t)
 inline const char* soundTypeVoiceName (SoundType t)
 {
     static const char* names[] = { "Kick", "Snare", "Rim", "Clap", "Tom", "Hat", "Open Hat", "Cymbal",
-                                   "Block", "Conga", "Bell", "Shaker", "Tamb", "Synth", "Perc" };
+                                   "Block", "Conga", "Bell", "Shaker", "Tamb", "Synth" };
     return names[(int) t];
 }
 
@@ -165,12 +164,12 @@ inline const std::vector<CatalogueSound>& drumCatalogue()
         // ---- Tambourine ----
         { "hr16a.tamb",        T::Tambourine, "HR-16A", "Tamb",       "tambourine", E::Shaker, 6 },
         { "hr16b.tambourine",  T::Tambourine, "HR-16B", "Tambourine", "tambourine, brighter", E::Shaker, 7 },
-        // ---- Perc (the original modal engine; its presets are starting points) ----
-        { "rawdub.perc.block",   T::Perc, "RawDub", "Block",   "modal click, block modes", E::Perc, 0 },
-        { "rawdub.perc.rim",     T::Perc, "RawDub", "Rim",     "modal rim, wood modes", E::Perc, 1 },
-        { "rawdub.perc.clave",   T::Perc, "RawDub", "Clave",   "modal clave", E::Perc, 2 },
-        { "rawdub.perc.bongo",   T::Perc, "RawDub", "Bongo",   "modal bongo, skin modes", E::Perc, 3 },
-        { "rawdub.perc.cowbell", T::Perc, "RawDub", "Cowbell", "modal cowbell, bell modes", E::Perc, 4 },
+        // ---- RawDub's modal percussion (the original Perc engine; its presets are starting points), filed by what they are ----
+        { "rawdub.perc.block",   T::Block, "RawDub", "Block",   "modal click, block modes", E::Perc, 0 },
+        { "rawdub.perc.rim",     T::Rim, "RawDub", "Rim",     "modal rim, wood modes", E::Perc, 1 },
+        { "rawdub.perc.clave",   T::Block, "RawDub", "Clave",   "modal clave", E::Perc, 2 },
+        { "rawdub.perc.bongo",   T::CongaBongo, "RawDub", "Bongo",   "modal bongo, skin modes", E::Perc, 3 },
+        { "rawdub.perc.cowbell", T::Bell, "RawDub", "Cowbell", "modal cowbell, bell modes", E::Perc, 4 },
     };
     return sounds;
 }

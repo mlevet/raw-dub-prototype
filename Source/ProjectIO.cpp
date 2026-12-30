@@ -572,7 +572,7 @@ namespace
 {
 const char* const* soundTypeKeys()
 {
-    static const char* keys[] = { "kick", "snare", "rim", "clap", "tom", "closedHat", "openHat", "cymbal", "block", "congaBongo", "bell", "shaker", "tambourine", "synthPerc", "perc" };
+    static const char* keys[] = { "kick", "snare", "rim", "clap", "tom", "closedHat", "openHat", "cymbal", "block", "congaBongo", "bell", "shaker", "tambourine", "synthPerc" };
     return keys;
 }
 // the largest value the engine's selector (kick/snare engine, Character) can take, -1 for an engine without one
@@ -642,6 +642,8 @@ bool ProjectIO::loadUserSounds (const juce::File& file)
         for (int t = 0; t < (int) SoundType::Count; ++t)
             if (typeKey == soundTypeKeys()[t])
                 type = t;
+        if (typeKey == "perc")
+            type = (int) SoundType::Block;   // the type that no longer exists
         if (type < 0)
             continue;
         InstrumentPreset preset { nullptr, {} };
