@@ -35,7 +35,7 @@ int DrumBoard::lengthOf (VoiceId v) const
 bool DrumBoard::pitchApplies (VoiceId v) const
 {
     const auto kind = engine.getDrumEngine (v);
-    return kind == DrumEngine::Kick || kind == DrumEngine::Perc;
+    return kind == DrumEngine::Kick || kind == DrumEngine::Perc || kind == DrumEngine::Block || kind == DrumEngine::Snare;   // the engines whose trigger takes the step's semitones
 }
 
 void DrumBoard::refresh()

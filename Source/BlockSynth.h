@@ -35,7 +35,7 @@ public:
     BlockSynth() : ownedLayers (std::make_unique<DrumLayers>()), layers (*ownedLayers) {}
     explicit BlockSynth (DrumLayers& shared) : layers (shared) {}
     void prepare (double sampleRate);
-    void trigger (float levelGain = 1.0f, const BlockVoicingOverrides& overrides = {});
+    void trigger (float levelGain = 1.0f, const BlockVoicingOverrides& overrides = {}, int semitoneOffset = 0);   // the step's pitch lane adds to the Pitch knob
     void renderAdd (float* out, int numSamples, double vol = (double) defaultMixLevel (VoiceId::Snare));
     void resetToDefaults();
     void resetEngineToDefaults();

@@ -174,6 +174,14 @@ inline const std::vector<CatalogueSound>& drumCatalogue()
     return sounds;
 }
 
+// What a new project starts with: its four drum voices (Kick, Snare, Hi-Hat, Perc slots) take these HR-16A sounds,
+// which were fitted to the machine and listened to, rather than the RawDub sounds made by ear (2026-12-30).
+inline const std::vector<const char*>& starterSoundIds()
+{
+    static const std::vector<const char*> ids { "hr16a.bd9", "hr16a.snar5", "hr16a.chh1", "hr16a.rim" };
+    return ids;
+}
+
 // A kit is a shortcut: a list of sounds that fill the project's drum voices in board order (more voices are
 // added when the kit has more sounds than the project has voices). Kits do not need one sound per type.
 struct Kit

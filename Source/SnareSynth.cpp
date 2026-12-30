@@ -84,7 +84,7 @@ std::atomic<float>* SnareSynth::getParam (SnareParamID id)
     return nullptr;
 }
 
-void SnareSynth::trigger (float levelGain, const SnareVoicingOverrides& overrides)
+void SnareSynth::trigger (float levelGain, const SnareVoicingOverrides& overrides, int semitoneOffset)
 {
     if (active)
     {
@@ -100,6 +100,8 @@ void SnareSynth::trigger (float levelGain, const SnareVoicingOverrides& override
     phase = 0.0;
     t = 0.0;
     float tuneKnob = (overrides.tuneHz >= 0.0f) ? overrides.tuneHz : tuneHz.load();
+    if (semitoneOffset != 0)                       // exactly the old value at 0: no multiplication happens
+        tuneKnob *= (float) std::pow (2.0, (double) semitoneOffset / 12.0);
     bodyFreq = (double) tuneKnob;
     float noiseMixKnob = (overrides.noiseMix >= 0.0f) ? overrides.noiseMix : noiseMix.load();
     noiseMixAmt = juce::jlimit (0.0, 1.0, (double) noiseMixKnob);

@@ -600,11 +600,11 @@ void AudioEngine::triggerDrum (VoiceId v, float levelGain, int semitoneOffset, f
     switch ((DrumEngine) engineNow)
     {
         case DrumEngine::Kick:  { auto ov = resolveKickVoicingOverrides (pattern, gp, fraction, v);  scaled (ov.decayMs, slot.kick.decayMs);  slot.kick.trigger (semitoneOffset, levelGain, ov); break; }
-        case DrumEngine::Snare: { auto ov = resolveSnareVoicingOverrides (pattern, gp, fraction, v); scaled (ov.decayMs, slot.snare.decayMs); slot.snare.trigger (levelGain, ov); break; }
+        case DrumEngine::Snare: { auto ov = resolveSnareVoicingOverrides (pattern, gp, fraction, v); scaled (ov.decayMs, slot.snare.decayMs); slot.snare.trigger (levelGain, ov, semitoneOffset); break; }
         case DrumEngine::HiHat: { auto ov = resolveHiHatVoicingOverrides (pattern, gp, fraction, v); scaled (ov.decayMs, slot.hihat.decayMs); slot.hihat.trigger (levelGain, ov); break; }
         case DrumEngine::Perc:  { auto ov = resolvePercVoicingOverrides (pattern, gp, fraction, v);  scaled (ov.decayMs, slot.perc.decayMs);  slot.perc.trigger (levelGain, ov, semitoneOffset); break; }
         case DrumEngine::Clap:  { auto ov = resolveClapVoicingOverrides (pattern, gp, fraction, v); scaled (ov.tailLenMs, slot.clap.tailLenMs); slot.clap.trigger (levelGain, ov); break; }
-        case DrumEngine::Block: { auto ov = resolveBlockVoicingOverrides (pattern, gp, fraction, v); scaled (ov.decay, slot.block.decay); slot.block.trigger (levelGain, ov); break; }
+        case DrumEngine::Block: { auto ov = resolveBlockVoicingOverrides (pattern, gp, fraction, v); scaled (ov.decay, slot.block.decay); slot.block.trigger (levelGain, ov, semitoneOffset); break; }
         case DrumEngine::Shaker: { auto ov = resolveShakerVoicingOverrides (pattern, gp, fraction, v); scaled (ov.decay, slot.shaker.decay); slot.shaker.trigger (levelGain, ov); break; }
         case DrumEngine::Hat: { auto ov = resolveHatVoicingOverrides (pattern, gp, fraction, v); scaled (ov.decay, slot.hat.decay); slot.hat.trigger (levelGain, ov); break; }
         case DrumEngine::Cymbal: { auto ov = resolveCymbalVoicingOverrides (pattern, gp, fraction, v); scaled (ov.decay, slot.cymbal.decay); slot.cymbal.trigger (levelGain, ov); break; }

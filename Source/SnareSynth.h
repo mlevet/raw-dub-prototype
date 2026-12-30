@@ -47,7 +47,7 @@ public:
     SnareSynth() : layers (ownedLayers) {}
     explicit SnareSynth (DrumLayers& shared) : layers (shared) {}
     void prepare (double sampleRate);
-    void trigger (float levelGain = 1.0f, const SnareVoicingOverrides& overrides = {});
+    void trigger (float levelGain = 1.0f, const SnareVoicingOverrides& overrides = {}, int semitoneOffset = 0);   // the step's pitch lane: the tune moves by that many semitones
     void renderAdd (float* out, int numSamples, double vol = (double) defaultMixLevel (VoiceId::Snare));
     void resetToDefaults(); // for "New Project" - restores every param to its shipped default
     void resetEngineToDefaults();   // everything but the voice-scope layers

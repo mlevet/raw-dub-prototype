@@ -141,7 +141,13 @@ void MainComponent::setupDrumsPage()
         edit.setMuted (v, ! engine.mix[(size_t) v].mute.load());
         drumBoard.repaint();
     };
-    drumBoard.onStepOn = [this] (VoiceId v, int step, bool on) { edit.setStepOn (v, step, on); drumBoard.repaint(); };
+    drumBoard.onStepOn = [this] (VoiceId v, int step, bool on)
+    {
+        edit.setStepOn (v, step, on);
+        if (on)
+            auditionStep (v, step, true);   // a step switched on sounds, as on the Bass (a step switched off is silent)
+        drumBoard.repaint();
+    };
     drumBoard.onLevel = [this] (VoiceId v, int step, RawDub::StepLevel l) { edit.setStepLevel (v, step, l); drumBoard.repaint(); };
     drumBoard.onRoll = [this] (VoiceId v, int step, int roll) { edit.setStepRoll (v, step, roll); drumBoard.repaint(); };
     drumBoard.onDecay = [this] (VoiceId v, int step, float scale) { edit.setStepDecayScale (v, step, scale); drumBoard.repaint(); };
@@ -255,6 +261,7 @@ void MainComponent::setupDrumsPage()
                         &drumPasteButton, &drumClearButton };
     for (auto& b : drumPageButtons) drumsComponents.push_back (&b);
     for (auto* l : { &drumTypeLabel, &drumOriginLabel, &drumSoundLabel, &drumKitLabel, &drumSoundInfoLabel }) drumsComponents.push_back (l);
+    for (auto* c : std::initializer_list<juce::Component*> { &drumPrevSoundButton, &drumNextSoundButton, &drumSoundNameButton, &drumBrowseButton, &drumSaveSoundButton, &drumDeleteSoundButton }) drumsComponents.push_back (c);
     for (auto* group : { &drumTypeButtons, &drumOriginButtons, &drumSoundButtons, &drumKitButtons })
         for (auto& b : *group) drumsComponents.push_back (b.get());
     for (auto& b : drumChokeButtons) drumsComponents.push_back (&b);
@@ -334,6 +341,7 @@ void MainComponent::focusDrum (VoiceId v)
     drumBoard.setSelected (v);
     if (! changed)
         return;
+    soundBrowserOpen = false;   // the browser belongs to the voice it was opened for
     bindDrumRows();
     refreshParamSlidersFromEngine();
     if (isDrumTab (currentInstrumentTab))
@@ -646,8 +654,17 @@ void MainComponent::setupSoundPicker()
 
     growSoundButtons (1);   // the pool follows the list shown (refreshSoundPicker)
 
-    for (auto* b : { &drumSaveSoundButton, &drumDeleteSoundButton })
+    pageContent.addAndMakeVisible (soundBrowserBacking);
+    for (auto* b : { &drumSaveSoundButton, &drumDeleteSoundButton, &drumPrevSoundButton, &drumNextSoundButton, &drumSoundNameButton, &drumBrowseButton })
         pageContent.addAndMakeVisible (*b);
+    drumPrevSoundButton.setTooltip ("Previous sound (Up / Left arrow)");
+    drumNextSoundButton.setTooltip ("Next sound (Down / Right arrow)");
+    drumPrevSoundButton.onClick = [this] { browseSound (-1); };
+    drumNextSoundButton.onClick = [this] { browseSound (1); };
+    drumSoundNameButton.onClick = [this] { setSoundBrowserOpen (! soundBrowserOpen); };
+    drumBrowseButton.onClick = [this] { setSoundBrowserOpen (! soundBrowserOpen); };
+    drumKitLabel.setText ("Kits", juce::dontSendNotification);
+
     drumSaveSoundButton.setTooltip ("Keep this voice's sound in your personal library (type as shown above)");
     drumDeleteSoundButton.setTooltip ("Remove this sound from your personal library");
     drumSaveSoundButton.onClick = [this] { askSaveUserSound(); };
@@ -689,46 +706,85 @@ void MainComponent::refreshSoundPicker()
             paintChoice (b, current == &s);
         }
     }
-    drumSoundInfoLabel.setText (current != nullptr ? juce::String (current->name) + "  -  " + current->origin + "  -  " + current->description
-                                                   : (any ? "No catalogue sound: pick one above" : juce::String()),
-                                juce::dontSendNotification);
+    drumSoundNameButton.setButtonText (current != nullptr ? juce::String (current->name) : (any ? juce::String ("No sound - Browse") : juce::String()));
+    drumSoundNameButton.setTooltip (current != nullptr ? juce::String (current->description) : juce::String ("Choose a sound for this voice"));
+    paintChoice (drumBrowseButton, soundBrowserOpen);
+    drumSoundInfoLabel.setText (current != nullptr ? juce::String (current->origin) : juce::String(), juce::dontSendNotification);
 }
 
 void MainComponent::layoutSoundPicker (juce::Rectangle<int>& area)
 {
-    const bool visible = isDrumTab (currentInstrumentTab);
+    const bool tab = isDrumTab (currentInstrumentTab);
+    const bool visible = tab && engine.isDrumUsed (focusedDrum);
     const auto& catalogue = RawDub::drumCatalogue();
+
+    // the compact row: the same place and height whatever voice is focused
+    {
+        auto line = area.removeFromTop (30);
+        const auto* current = RawDub::soundOf (engine.drumSlot (focusedDrum));
+        const bool mine = current != nullptr && std::strcmp (current->origin, RawDub::userOrigin) == 0;
+        drumPrevSoundButton.setBounds (line.removeFromLeft (30));
+        line.removeFromLeft (4);
+        drumSoundNameButton.setBounds (line.removeFromLeft (230));
+        line.removeFromLeft (4);
+        drumNextSoundButton.setBounds (line.removeFromLeft (30));
+        line.removeFromLeft (14);
+        drumBrowseButton.setBounds (line.removeFromLeft (90));
+        line.removeFromLeft (14);
+        drumSaveSoundButton.setBounds (line.removeFromRight (120));
+        line.removeFromRight (6);
+        drumDeleteSoundButton.setBounds (mine ? line.removeFromRight (70) : juce::Rectangle<int>());
+        drumSoundInfoLabel.setBounds (line);
+        for (auto* c : std::initializer_list<juce::Component*> { &drumPrevSoundButton, &drumNextSoundButton, &drumSoundNameButton, &drumBrowseButton, &drumSaveSoundButton, &drumSoundInfoLabel })
+            c->setVisible (visible);
+        drumDeleteSoundButton.setVisible (visible && mine);
+    }
+    area.removeFromTop (6);
+
+    // the browser opens OVER what lies below the row (it takes no room from it)
+    const bool open = soundBrowserOpen && visible;
+    auto panel = area.withHeight (2000).reduced (10, 10);
+    const int panelStart = panel.getHeight();
 
     std::vector<bool> typeShown (drumTypeButtons.size());
     for (size_t t = 0; t < typeShown.size(); ++t)
         typeShown[t] = std::any_of (catalogue.begin(), catalogue.end(), [t] (const RawDub::CatalogueSound& s) { return (size_t) s.type == t; });   // an empty type (Synth Perc) stays hidden
-    layoutWrapped (drumTypeLabel, drumTypeButtons, typeShown, area, 104, visible);
-    area.removeFromTop (4);
+    layoutWrapped (drumTypeLabel, drumTypeButtons, typeShown, panel, 104, open);
+    panel.removeFromTop (4);
 
-    layoutWrapped (drumOriginLabel, drumOriginButtons, std::vector<bool> (drumOriginButtons.size(), true), area, 80, visible);
-    area.removeFromTop (4);
+    layoutWrapped (drumOriginLabel, drumOriginButtons, std::vector<bool> (drumOriginButtons.size(), true), panel, 80, open);
+    panel.removeFromTop (4);
 
+    growSoundButtons (browsedSounds().size());
     std::vector<bool> soundShown (drumSoundButtons.size(), false);
     for (size_t k = 0; k < browsedSounds().size() && k < soundShown.size(); ++k)
         soundShown[k] = true;
-    layoutWrapped (drumSoundLabel, drumSoundButtons, soundShown, area, 190, visible);
-    area.removeFromTop (4);
+    layoutWrapped (drumSoundLabel, drumSoundButtons, soundShown, panel, 190, open);
+    panel.removeFromTop (4);
 
+    layoutWrapped (drumKitLabel, drumKitButtons, std::vector<bool> (drumKitButtons.size(), true), panel, 124, open);
+
+    const int used = panelStart - panel.getHeight();
+    soundBrowserBacking.setVisible (open);
+    if (open)
     {
-        auto line = area.removeFromTop (22);
-        const auto* current = RawDub::soundOf (engine.drumSlot (focusedDrum));
-        const bool mine = current != nullptr && std::strcmp (current->origin, RawDub::userOrigin) == 0;
-        drumSaveSoundButton.setBounds (line.removeFromRight (110));
-        line.removeFromRight (6);
-        drumDeleteSoundButton.setBounds (mine ? line.removeFromRight (70) : juce::Rectangle<int>());
-        drumSoundInfoLabel.setBounds (line);
-        drumSaveSoundButton.setVisible (visible && engine.isDrumUsed (focusedDrum));
-        drumDeleteSoundButton.setVisible (visible && mine);
-        drumSoundInfoLabel.setVisible (visible);
+        soundBrowserBacking.setBounds (area.withHeight (used + 20));
+        soundBrowserBacking.toFront (false);
+        for (auto* l : { &drumTypeLabel, &drumOriginLabel, &drumSoundLabel, &drumKitLabel })
+            l->toFront (false);
+        for (auto* group : { &drumTypeButtons, &drumOriginButtons, &drumSoundButtons, &drumKitButtons })
+            for (auto& b : *group)
+                b->toFront (false);
     }
-    area.removeFromTop (4);
+}
 
-    layoutWrapped (drumKitLabel, drumKitButtons, std::vector<bool> (drumKitButtons.size(), true), area, 124, visible);
+void MainComponent::setSoundBrowserOpen (bool open)
+{
+    if (soundBrowserOpen == open)
+        return;
+    soundBrowserOpen = open;
+    refreshDrumsPage();
+    resized();
 }
 
 // Applies a catalogue sound to the focused voice and sounds it.
@@ -744,7 +800,7 @@ void MainComponent::pickSound (const RawDub::CatalogueSound& sound)
 // Arrow keys: the previous / next sound of the browsed list (type and origin as shown), wrapping round. From a voice with no catalogue sound, Next starts at the first, Previous at the last.
 bool MainComponent::browseSound (int direction)
 {
-    if (! drumSoundLabel.isShowing())
+    if (! drumSoundNameButton.isShowing())
         return false;
     const auto sounds = browsedSounds();
     if (sounds.empty())
@@ -772,7 +828,10 @@ void MainComponent::growSoundButtons (size_t count)
         {
             const auto sounds = browsedSounds();
             if (k < sounds.size())
+            {
                 pickSound (*sounds[k]);
+                setSoundBrowserOpen (false);   // a sound chosen: the browser gives the page back
+            }
         };
         drumsComponents.push_back (b.get());
         drumSoundButtons.push_back (std::move (b));

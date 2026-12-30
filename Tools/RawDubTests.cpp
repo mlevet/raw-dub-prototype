@@ -1661,6 +1661,7 @@ static void testCatalogueApply (const juce::File& file)
         const auto start = projectHash (e, file);
         const bool emptyBefore = e.snarePattern().isEmpty();
         const auto engineBefore = e.getDrumEngine (v);
+        const auto nameBefore = e.drumSlot (v).name;
 
         // same engine: Snar5 on the Snare slot
         const auto* snar5 = findSound ("hr16a.snar5");
@@ -1683,7 +1684,8 @@ static void testCatalogueApply (const juce::File& file)
         expect ("the steps are kept", e.snarePattern().isEmpty() == emptyBefore);
         expectNear ("the fader is kept", e.mix[(size_t) v].level.load(), 0.37, 1.0e-6);
         expectNear ("the delay send is kept", e.mix[(size_t) v].sends[0].load(), 0.21, 1.0e-6);
-        expect ("undo goes back to the previous engine and values", c.undo() && projectHash (e, file) == muted);
+        expect ("a default name follows the type", e.drumSlot (v).name == "Bell");
+        expect ("undo goes back to the previous engine and values", c.undo() && (e.drumSlot (v).name = nameBefore, projectHash (e, file) == muted));   // names are not part of undo
 
         // determinism: Bd9 then Classic = Classic from a clean slot
         AudioEngine f;
@@ -1799,6 +1801,42 @@ static void testCatalogueApply (const juce::File& file)
         file.replaceWithText (text.replace ("hr16a.hicow", "x.future"));
         AudioEngine l3;
         expect ("an unknown id still loads", ProjectIO::load (l3, file) && soundOf (l3.drumSlot (VoiceId::Snare)) == nullptr);
+    }
+
+    // ---- a new project's starter sounds ----
+    {
+        AudioEngine e;
+        EditController c (e);
+        c.applyStarterSounds();
+        const char* wantId[] = { "hr16a.bd9", "hr16a.snar5", "hr16a.chh1", "hr16a.rim" };
+        bool ok = true;
+        for (int i = 0; i < 4; ++i)
+        {
+            const auto* s = soundOf (e.drumSlot (drumSlotVoice (i)));
+            ok = ok && s != nullptr && std::strcmp (s->id, wantId[i]) == 0;
+        }
+        expect ("the four starting voices take the HR-16A starter sounds", ok);
+        expect ("the starter names follow the types", e.drumSlot (drumSlotVoice (0)).name == "Kick" && e.drumSlot (drumSlotVoice (1)).name == "Snare"
+                && e.drumSlot (drumSlotVoice (2)).name == "Hat" && e.drumSlot (drumSlotVoice (3)).name == "Rim");
+        expect ("the other slots stay free", ! e.isDrumUsed (drumSlotVoice (4)));
+        expect ("one undo takes the starters back", c.undo() && soundOf (e.drumSlot (drumSlotVoice (0))) == nullptr);
+        for (const char* id : starterSoundIds()) expect ("a starter id is in the catalogue", findSound (id) != nullptr);
+    }
+
+    // ---- voice names ----
+    {
+        AudioEngine e;
+        ProjectIO::load (e, demo);
+        EditController c (e);
+        c.renameDrumVoice (VoiceId::Snare, "Rimmy");
+        c.applyCatalogueSound (VoiceId::Snare, *findSound ("hr16a.hicow"));
+        expect ("a name the user typed is kept", e.drumSlot (VoiceId::Snare).name == "Rimmy");
+        c.applyCatalogueSound (VoiceId::Kick, *findSound ("hr16a.clap"));
+        expect ("a default name follows the type", e.drumSlot (VoiceId::Kick).name == "Clap");
+        VoiceId second {};
+        c.addDrumVoiceWithSound (*findSound ("hr16a.clap"), second);
+        expect ("a second one is told apart", e.drumSlot (second).name == "Clap 2");
+        expect ("EditController::isGeneratedDrumName", EditController::isGeneratedDrumName ("Perc 7") && ! EditController::isGeneratedDrumName ("Perc x"));
     }
 
     // ---- the personal library ----
@@ -4676,7 +4714,32 @@ static void testPercPitch()
         expect ("+12 moves the struck mode up an octave (energy at 2 x tune matches the base energy at tune, within 25%)", g1 > 0.75 * g0 && g1 < 1.25 * g0);
         expect ("-12 moves it down an octave", g2 > 0.5 * g0 && g2 < 1.5 * g0);
     }
-    expect ("Snare ignores a step's pitch (bit-identical at +7)", renderOneDrumHit (VoiceId::Snare, 7) == renderOneDrumHit (VoiceId::Snare, 0));
+    expect ("the Snare follows a step's pitch (+7 differs, offset 0 repeatable)", renderOneDrumHit (VoiceId::Snare, 7) != renderOneDrumHit (VoiceId::Snare, 0) && renderOneDrumHit (VoiceId::Snare, 0) == renderOneDrumHit (VoiceId::Snare, 0));
+    {
+        BlockSynth a, b;
+        a.prepare (48000.0); b.prepare (48000.0);
+        a.trigger(); b.trigger (1.0f, {}, 0);
+        std::vector<float> ya (4800, 0.0f), yb (4800, 0.0f);
+        a.renderAdd (ya.data(), 4800); b.renderAdd (yb.data(), 4800);
+        expect ("Block offset 0 is bit-identical to the old call", ya == yb);
+        SnareSynth sa, sb;
+        sa.prepare (48000.0); sb.prepare (48000.0);
+        sa.trigger(); sb.trigger (1.0f, {}, 0);
+        std::vector<float> za (4800, 0.0f), zb (4800, 0.0f);
+        sa.renderAdd (za.data(), 4800); sb.renderAdd (zb.data(), 4800);
+        expect ("Snare offset 0 is bit-identical to the old call", za == zb);
+    }
+    expect ("a Block voice (congas, bells) follows a step's pitch", [] {
+        auto run = [] (int semis) {
+            AudioEngine e; e.prepare (48000.0, 64); e.setTempoBpm (120.0);
+            for (int i = 0; i < numVoices; ++i) { e.stepsAt ((VoiceId) i, 0).clearAll(); e.stepsAt ((VoiceId) i, 0).setActiveLength (16); }
+            e.setDrumEngine (VoiceId::Drum9, DrumEngine::Block);
+            e.stepsAt (VoiceId::Drum9, 0).setOn (0, true); e.stepsAt (VoiceId::Drum9, 0).setSemitoneOffset (0, semis);
+            e.publishAllPatterns(); e.play();
+            juce::AudioBuffer<float> buf (2, 64); std::vector<float> y;
+            for (int n = 0; n < 14400; n += 64) { buf.clear(); e.renderNextBlock (buf, 64); for (int i = 0; i < 64; ++i) y.push_back (buf.getSample (0, i)); }
+            return y; };
+        return run (7) != run (0) && run (0) == run (0); }());
     expect ("Hi-Hat ignores a step's pitch (bit-identical at -5)", renderOneDrumHit (VoiceId::HiHat, -5) == renderOneDrumHit (VoiceId::HiHat, 0));
     expect ("the Kick still follows it (+7 differs)", renderOneDrumHit (VoiceId::Kick, 7) != renderOneDrumHit (VoiceId::Kick, 0));
     expect ("a Perc voice in slot 9 (engine Perc) follows it too", [] {

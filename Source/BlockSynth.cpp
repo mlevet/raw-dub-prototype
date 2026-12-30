@@ -50,7 +50,7 @@ std::atomic<float>* BlockSynth::getParam (BlockParamID id)
     return nullptr;
 }
 
-void BlockSynth::trigger (float levelGain, const BlockVoicingOverrides& overrides)
+void BlockSynth::trigger (float levelGain, const BlockVoicingOverrides& overrides, int semitoneOffset)
 {
     declickActive = active;
     declickFromLevel = lastOutputSample;
@@ -67,7 +67,7 @@ void BlockSynth::trigger (float levelGain, const BlockVoicingOverrides& override
 
     BlockSpec spec;
     spec.shape = &shape;
-    spec.pitchSemitones = juce::jlimit (-12.0, 12.0, (double) pickParam (overrides.pitch, pitch.load()));
+    spec.pitchSemitones = juce::jlimit (-12.0, 12.0, (double) pickParam (overrides.pitch, pitch.load())) + (double) semitoneOffset;   // exactly the old value at offset 0
     spec.decayScale = juce::jlimit (0.25f, 4.0f, pick (overrides.decay, decay));
     spec.clickScale = juce::jlimit (0.0f, 2.0f, pick (overrides.click, click));
     spec.noiseScale = juce::jlimit (0.0f, 2.0f, pick (overrides.noise, noise));

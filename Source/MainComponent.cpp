@@ -86,6 +86,11 @@ MainComponent::MainComponent()
                 juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Project not opened",
                                                         legacyFile.getFullPathName() + "\n\n" + problem);
         }
+        if (currentProjectFile == juce::File())     // nothing was opened: a new project, on HR-16A sounds
+        {
+            edit.applyStarterSounds();
+            edit.clearHistory();
+        }
     }
 
     addAndMakeVisible (saveButton);
@@ -177,6 +182,7 @@ MainComponent::MainComponent()
                     return;
 
                 engine.resetToDefaults();
+                edit.applyStarterSounds();   // a new project starts on HR-16A sounds
                 edit.clearHistory();
                 bassEngineMemory = {};
                 currentProjectFile = juce::File();
@@ -2383,6 +2389,11 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
             edit.redo();
         else
             edit.undo();
+        return true;
+    }
+    if (key == juce::KeyPress::escapeKey && soundBrowserOpen)
+    {
+        setSoundBrowserOpen (false);
         return true;
     }
     if (! mods.isAnyModifierKeyDown())

@@ -141,8 +141,7 @@ public:
             return false;
         if (! applyCatalogueSound (added, s))
             return false;
-        renameDrumVoice (added, soundTypeVoiceName (s.type));
-        return true;
+        return true;   // applyCatalogueSound named it after the sound's type
     }
     // A voice can be removed only when it holds no note in any of its 16 patterns (nothing is destroyed). Undoable.
     bool removeDrumVoice (VoiceId v)
@@ -161,6 +160,24 @@ public:
         return true;
     }
     // Names are not part of undo (like tempo): a rename is the one edit with no step.
+    // True for a name the program gave (an engine's or a type's name, with the " 2" the board adds to keep names
+    // apart) and for an empty one; false for a name the user typed.
+    static bool isGeneratedDrumName (const juce::String& name)
+    {
+        auto base = name.trim();
+        const int space = base.lastIndexOfChar (' ');
+        if (space > 0 && base.substring (space + 1).isNotEmpty() && base.substring (space + 1).containsOnly ("0123456789"))
+            base = base.substring (0, space);
+        if (base.isEmpty())
+            return true;
+        for (int e = 0; e < numDrumEngines; ++e)
+            if (base == AudioEngine::drumEngineName ((DrumEngine) e))
+                return true;
+        for (int t = 0; t < (int) SoundType::Count; ++t)
+            if (base == soundTypeVoiceName ((SoundType) t))
+                return true;
+        return false;
+    }
     void renameDrumVoice (VoiceId v, const juce::String& name)
     {
         if (engine.isDrumUsed (v))
@@ -387,6 +404,8 @@ public:
             resetEngineKnobs (v, s.engine);
         auto& slot = engine.drumSlot (v);
         setValue (slot.sound, index);
+        if (isGeneratedDrumName (slot.name))   // a name the user typed is never touched
+            renameDrumVoice (v, soundTypeVoiceName (s.type));
         if (preset == nullptr)
             return true;
         switch (s.engine)
@@ -449,6 +468,17 @@ public:
         return added;
     }
 
+    // A new project's drum voices: the first four slots take the starter sounds (DrumCatalogue.h). One gesture.
+    void applyStarterSounds()
+    {
+        Gesture g (*this, "Starter sounds");
+        const auto& ids = starterSoundIds();
+        for (size_t i = 0; i < ids.size() && (int) i < numDrumSlots; ++i)
+            if (const auto* s = findSound (ids[i]))
+                if (engine.isDrumUsed (drumSlotVoice ((int) i)))
+                    applyCatalogueSound (drumSlotVoice ((int) i), *s);
+    }
+
     // Loads a kit as ONE gesture: its sounds go to the project's drum voices in board order (voices are added when
     // the kit has more sounds than the project has voices; voices beyond the kit are left alone). Each voice takes the
     // short name of its sound's type (names are not part of undo, as everywhere else).
@@ -476,7 +506,6 @@ public:
         for (size_t i = 0; i < sounds.size() && i < targets.size(); ++i)
             if (applyCatalogueSound (targets[i], *sounds[i]))
             {
-                renameDrumVoice (targets[i], soundTypeVoiceName (sounds[i]->type));
                 any = true;
             }
         return any;

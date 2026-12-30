@@ -322,6 +322,13 @@ private:
     // The engine is no longer picked first; a sound brings its own.
     std::vector<std::unique_ptr<juce::TextButton>> drumTypeButtons, drumOriginButtons, drumSoundButtons, drumKitButtons;
     juce::TextButton drumSaveSoundButton { "Save sound..." }, drumDeleteSoundButton { "Delete" };   // the personal library
+    // The compact sound row (always there, same place and height) and the browser that opens over what lies below it
+    juce::TextButton drumPrevSoundButton { "<" }, drumNextSoundButton { ">" }, drumSoundNameButton, drumBrowseButton { "Browse" };
+    struct SoundBrowserBacking : juce::Component
+    {
+        void paint (juce::Graphics& g) override { g.fillAll (juce::Colours::white); g.setColour (juce::Colours::black); g.drawRect (getLocalBounds(), 2); }
+    } soundBrowserBacking;
+    bool soundBrowserOpen = false;
     juce::Label drumTypeLabel { {}, "Type" }, drumOriginLabel { {}, "From" }, drumSoundLabel { {}, "Sound" }, drumKitLabel { {}, "Kits" }, drumSoundInfoLabel;
     std::vector<juce::String> catalogueOrigins;      // the origins present in the catalogue, RawDub last
     int soundViewType = -1;                          // the type the user is browsing for soundViewVoice; -1 = follow the voice
@@ -337,6 +344,7 @@ private:
     void growSoundButtons (size_t count);
     void askSaveUserSound();
     void deleteUserSound();
+    void setSoundBrowserOpen (bool open);
     bool browseSound (int direction);
     juce::Label drumChokeLabel { {}, "Choke" };
     std::array<juce::TextButton, 3> drumChokeButtons;             // none / A / B
