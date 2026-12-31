@@ -256,7 +256,7 @@ void MainComponent::setupDrumsPage()
         resized();
     };
 
-    drumsComponents = { &drumBoard, &drumTitleLabel, &drumChokeLabel, &drumRemoveButton, &drumLengthLabel, &drumLengthDownButton,
+    drumsComponents = { &drumBoard, &drumChokeLabel, &drumRemoveButton, &drumLengthLabel, &drumLengthDownButton,
                         &drumLengthUpButton, &drumLengthValue, &drumBankLabel, &drumSharedLabel, &drumUniqueButton, &drumCopyButton,
                         &drumPasteButton, &drumClearButton };
     for (auto& b : drumPageButtons) drumsComponents.push_back (&b);
@@ -460,21 +460,7 @@ void MainComponent::layoutDrumsHead (juce::Rectangle<int>& area, ParamRow& volum
     if (! engine.isDrumUsed (focusedDrum))
         return;
 
-    // the focused voice: name, engine, choke group, remove
-    {
-        auto header = area.removeFromTop (30);
-        drumRemoveButton.setBounds (header.removeFromRight (110));
-        header.removeFromRight (10);
-        for (int i = 2; i >= 0; --i)
-        {
-            drumChokeButtons[(size_t) i].setBounds (header.removeFromRight (i == 0 ? 52 : 36));
-            header.removeFromRight (4);
-        }
-        drumChokeLabel.setBounds (header.removeFromRight (56));
-        header.removeFromRight (10);
-        drumTitleLabel.setBounds (header.removeFromLeft (150));
-    }
-    area.removeFromTop (6);
+    drumTitleLabel.setVisible (false);   // the voice's name is on the board and on the sound row: shown once
     layoutSoundPicker (area);
     area.removeFromTop (8);
 
@@ -489,9 +475,9 @@ void MainComponent::layoutDrumsHead (juce::Rectangle<int>& area, ParamRow& volum
         drumLengthUpButton.setBounds (row.removeFromLeft (30));
         row.removeFromLeft (24);
         drumBankLabel.setBounds (row.removeFromLeft (60));
-        for (auto& btn : drumBankButtons)
+        for (size_t i = 0; i < drumBankButtons.size(); ++i)
         {
-            btn.setBounds (row.removeFromLeft (22));
+            drumBankButtons[i].setBounds (row.removeFromLeft (i < 9 ? 24 : 32));   // two digits need the room, or JUCE shortens them to "..."
             row.removeFromLeft (2);
         }
     }
@@ -506,6 +492,15 @@ void MainComponent::layoutDrumsHead (juce::Rectangle<int>& area, ParamRow& volum
         drumPasteButton.setBounds (row.removeFromLeft (60));
         row.removeFromLeft (6);
         drumClearButton.setBounds (row.removeFromLeft (60));
+        // the voice's choke group and its removal: at the end of this row
+        drumRemoveButton.setBounds (row.removeFromRight (110));
+        row.removeFromRight (10);
+        for (int i = 2; i >= 0; --i)
+        {
+            drumChokeButtons[(size_t) i].setBounds (row.removeFromRight (i == 0 ? 52 : 36));
+            row.removeFromRight (4);
+        }
+        drumChokeLabel.setBounds (row.removeFromRight (56));
     }
     area.removeFromTop (14);
 
@@ -706,8 +701,8 @@ void MainComponent::refreshSoundPicker()
             paintChoice (b, current == &s);
         }
     }
-    drumSoundNameButton.setButtonText (current != nullptr ? juce::String (current->name) : (any ? juce::String ("No sound - Browse") : juce::String()));
-    drumSoundNameButton.setTooltip (current != nullptr ? juce::String (current->description) : juce::String ("Choose a sound for this voice"));
+    drumSoundNameButton.setButtonText (current != nullptr ? juce::String (current->name) + "   (" + current->origin + ")" : (any ? juce::String ("No sound - Browse") : juce::String()));
+    drumSoundNameButton.setTooltip (current != nullptr ? juce::String (current->description) + " (" + current->origin + ")" : juce::String ("Choose a sound for this voice"));
     paintChoice (drumBrowseButton, soundBrowserOpen);
     drumSoundInfoLabel.setText (current != nullptr ? juce::String (current->origin) : juce::String(), juce::dontSendNotification);
 }
@@ -721,23 +716,17 @@ void MainComponent::layoutSoundPicker (juce::Rectangle<int>& area)
     // the compact row: the same place and height whatever voice is focused
     {
         auto line = area.removeFromTop (30);
-        const auto* current = RawDub::soundOf (engine.drumSlot (focusedDrum));
-        const bool mine = current != nullptr && std::strcmp (current->origin, RawDub::userOrigin) == 0;
         drumPrevSoundButton.setBounds (line.removeFromLeft (30));
         line.removeFromLeft (4);
-        drumSoundNameButton.setBounds (line.removeFromLeft (230));
+        drumSoundNameButton.setBounds (line.removeFromLeft (260));
         line.removeFromLeft (4);
         drumNextSoundButton.setBounds (line.removeFromLeft (30));
         line.removeFromLeft (14);
         drumBrowseButton.setBounds (line.removeFromLeft (90));
-        line.removeFromLeft (14);
         drumSaveSoundButton.setBounds (line.removeFromRight (120));
-        line.removeFromRight (6);
-        drumDeleteSoundButton.setBounds (mine ? line.removeFromRight (70) : juce::Rectangle<int>());
-        drumSoundInfoLabel.setBounds (line);
-        for (auto* c : std::initializer_list<juce::Component*> { &drumPrevSoundButton, &drumNextSoundButton, &drumSoundNameButton, &drumBrowseButton, &drumSaveSoundButton, &drumSoundInfoLabel })
+        for (auto* c : std::initializer_list<juce::Component*> { &drumPrevSoundButton, &drumNextSoundButton, &drumSoundNameButton, &drumBrowseButton, &drumSaveSoundButton })
             c->setVisible (visible);
-        drumDeleteSoundButton.setVisible (visible && mine);
+        drumSoundInfoLabel.setVisible (false);   // the origin is in the name button
     }
     area.removeFromTop (6);
 
@@ -763,6 +752,17 @@ void MainComponent::layoutSoundPicker (juce::Rectangle<int>& area)
     panel.removeFromTop (4);
 
     layoutWrapped (drumKitLabel, drumKitButtons, std::vector<bool> (drumKitButtons.size(), true), panel, 124, open);
+    {
+        const auto* current = RawDub::soundOf (engine.drumSlot (focusedDrum));
+        const bool mine = open && current != nullptr && std::strcmp (current->origin, RawDub::userOrigin) == 0;
+        if (mine)
+        {
+            panel.removeFromTop (4);
+            drumDeleteSoundButton.setBounds (panel.removeFromTop (28).withTrimmedLeft (66).withWidth (190));
+            drumDeleteSoundButton.setButtonText ("Delete from my sounds");
+        }
+        drumDeleteSoundButton.setVisible (mine);
+    }
 
     const int used = panelStart - panel.getHeight();
     soundBrowserBacking.setVisible (open);
@@ -772,6 +772,7 @@ void MainComponent::layoutSoundPicker (juce::Rectangle<int>& area)
         soundBrowserBacking.toFront (false);
         for (auto* l : { &drumTypeLabel, &drumOriginLabel, &drumSoundLabel, &drumKitLabel })
             l->toFront (false);
+        drumDeleteSoundButton.toFront (false);
         for (auto* group : { &drumTypeButtons, &drumOriginButtons, &drumSoundButtons, &drumKitButtons })
             for (auto& b : *group)
                 b->toFront (false);

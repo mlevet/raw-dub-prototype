@@ -446,7 +446,7 @@ void configureWorstCase (AudioEngine& engine, DrumEngine eng, int slots)
             for (int step = 0; step < 16; ++step)
             {
                 p.setOn (step, true);
-                p.setRoll (step, 8);
+                p.setRoll (step, 4);
                 p.setLevel (step, StepLevel::Accent);
             }
         }

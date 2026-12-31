@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>RawDub - maquettes de notation du séquenceur</title>
+<style>
+body{font-family:-apple-system,Helvetica,Arial,sans-serif;margin:20px;background:#fff;color:#000}
+h2{font-size:15px;margin:22px 0 4px} p{font-size:13px;margin:2px 0 8px;max-width:1100px;color:#333}
+.bar{display:flex;gap:18px;align-items:center;font-size:13px;margin-bottom:10px;flex-wrap:wrap}
+select,label{font-size:13px} canvas{border:1px solid #000;display:block}
+</style></head><body>
+<h1 style="font-size:18px">Notation du séquenceur : même phrase, deux écritures</h1>
+<div class="bar">
+ <span>Steps <select id="steps"><option>16</option><option>32</option><option>64</option></select></span>
+ <span>Voix <select id="voices"><option>4</option><option selected>8</option><option>16</option></select></span>
+ <label><input type="checkbox" id="indep" checked> Pitch indépendant des trigs (silences en gris)</label>
+ <label><input type="checkbox" id="stackvel" checked> Roll : intensité propre à chaque répétition (crescendo)</label>
+</div>
+<p>Largeur identique à l'app (≈ 1220 px de fenêtre), hauteur de ligne identique (34 px jusqu'à 8 voix, 30 au-delà). La phrase est la même dans les deux dessins.</p>
+<h2>A. Écriture actuelle : trig noir / gris / coin blanc pour l'accent, trois rangées Roll, Decay, Pitch sous la grille</h2>
+<canvas id="a"></canvas>
+<h2>B. Écriture proposée : intensité = gris, roll = rectangles empilés, longueur = largeur, une seule rangée Pitch en escalier</h2>
+<canvas id="b"></canvas>
+<script>
+const W=1220, NAMEX=0, CELLX=150;
+const names=["Kick","Snare","Hat","Rim","Conga 2","Block","Clap","Open Hat","Tom 1","Tom 2","Cymbal","Shaker","Tamb","Bell","Cowbell","Clave"];
+function rng(seed){return()=> (seed=(seed*1664525+1013904223)>>>0)/4294967296}
+function phrase(steps,voices){
+  const v=[];
+  for(let i=0;i<voices;i++){
+    const r=rng(7+i*13), t=new Array(steps).fill(null);
+    for(let s=0;s<steps;s++){
+      const b=s%16; let p=0;
+      if(i==0) p=[0,8,10].includes(b)?1:0;
+      else if(i==1) p=b==8?1:0;
+      else if(i==2) p=b%2==0?1:(r()<.15?1:0);
+      else p=r()<.14?1:0;
+      if(!p) continue;
+      const roll=(r()<.18)?[2,4,8][Math.floor(r()*3)]:1;
+      const len=i==0?2.5:(r()<.3?[2,3,4][Math.floor(r()*3)]:1);
+      const vel=i==2?(b%4==0?1:0.45):(r()<.2?0.4:(r()<.3?0.7:1));
+      t[s]={vel,roll,len,rv:Array.from({length:roll},(_,k)=>0.35+0.65*(k+1)/roll)};
+    }
+    v.push(t);
+  }
+  // pitch curve of voice 0: staircase in semitones, independent of trigs
+  const pc=[];let cur=0;for(let s=0;s<steps;s++){ if(s%4==0&&rng(s*7+3)()<.55) cur=Math.round((rng(s*11+5)()-.5)*16); pc.push(cur);}
+  return {v,pc};
+}
+function grid(ctx,steps,voices,ph,mode){
+  const rowH=voices<=8?34:30, gap=2, cw=(W-CELLX-10)/steps;
+  const gh=voices*(rowH+gap);
+  for(let i=0;i<voices;i++){
+    const y=i*(rowH+gap);
+    // name
+    ctx.fillStyle=i==0?'#000':'#fff';ctx.fillRect(0,y,CELLX-8,rowH);ctx.strokeStyle='#000';ctx.strokeRect(.5,y+.5,CELLX-9,rowH-1);
+    ctx.fillStyle=i==0?'#fff':'#000';ctx.font='14px Helvetica';ctx.textBaseline='middle';ctx.fillText(names[i],8,y+rowH/2);
+    const w=ctx.measureText(names[i]).width;ctx.fillStyle=i==0?'#c8c8c8':'#808080';ctx.font='9.5px Helvetica';ctx.fillText("AZERTYUIOPQSDFGH"[i],8+w+3,y+rowH/2-6);
+    for(let s=0;s<steps;s++){
+      const x=CELLX+s*cw; ctx.fillStyle=(Math.floor(s/4)%2)?'#eee':'#fff';ctx.fillRect(x,y,cw,rowH);
+      ctx.strokeStyle='#000';ctx.lineWidth=1;ctx.strokeRect(x+.5,y+.5,cw-1,rowH-1);
+    }
+    for(let s=0;s<steps;s++){
+      const t=ph.v[i][s]; if(!t) continue; const x=CELLX+s*cw;
+      if(mode=='A'){
+        ctx.fillStyle=t.vel<.5?'#d3d3d3':'#000';ctx.fillRect(x,y,cw,rowH);
+        if(t.vel>.9){ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(x+cw,y);ctx.lineTo(x+cw,y+Math.min(cw,rowH)*.4);ctx.lineTo(x+cw-Math.min(cw,rowH)*.4,y);ctx.fill();}
+        if(t.roll>1){ctx.fillStyle='#e00';ctx.font='10px Helvetica';ctx.textAlign='center';ctx.fillText('x'+t.roll,x+cw/2,y+7);ctx.textAlign='left';}
+      }else{
+        // length: up to the next trig
+        let maxL=t.len;for(let k=1;k<t.len;k++){if(ph.v[i][s+k]){maxL=k;break}} if(s+maxL>steps)maxL=steps-s;
+        const w=Math.max(2,cw*maxL-2), n=t.roll, inner=rowH-2, bh=(inner-(n-1))/n;
+        for(let k=0;k<n;k++){
+          const lvl=document.getElementById('stackvel').checked&&n>1?t.rv[k]*t.vel:t.vel;
+          const g=Math.round(255*(1-Math.max(.18,lvl)));ctx.fillStyle=`rgb(${g},${g},${g})`;
+          ctx.fillRect(x+1,y+1+k*(bh+1),w,Math.max(1,bh));
+        }
+        // end tail for sustained trigs
+        if(maxL>1){ctx.fillStyle='#000';ctx.fillRect(x+1+w-2,y+1,2,inner);}
+      }
+    }
+  }
+  return gh;
+}
+function draw(){
+  const steps=+document.getElementById('steps').value, voices=+document.getElementById('voices').value;
+  const ph=phrase(steps,voices), indep=document.getElementById('indep').checked, cw=(W-CELLX-10)/steps;
+  // A
+  let c=document.getElementById('a'), gh=(voices<=8?34:30)*voices+2*voices;
+  c.width=W;c.height=gh+14+3*24+4;let x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+  grid(x,steps,voices,ph,'A');
+  ['Roll','Decay','Pitch'].forEach((n,k)=>{const y=gh+14+k*24;x.fillStyle='#000';x.font='12px Helvetica';x.fillText(n,40,y+11);
+    for(let s=0;s<steps;s++){x.strokeStyle='#ccc';x.strokeRect(CELLX+s*cw+.5,y+.5,cw-1,21);
+      const t=ph.v[0][s]; if(t&&k==0&&t.roll>1){x.fillStyle='#000';x.fillRect(CELLX+s*cw+1,y+22-4*Math.log2(t.roll)*1.5,cw-2,4*Math.log2(t.roll)*1.5);}
+      if(t&&k==2){x.fillStyle='#000';const h=Math.abs(ph.pc[s])*1.2;x.fillRect(CELLX+s*cw+1,ph.pc[s]>=0?y+11-h/2:y+11,cw-2,Math.max(1,h/2));}}});
+  // B
+  c=document.getElementById('b');const ph2=ph;
+  c.width=W;c.height=gh+14+70;x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+  grid(x,steps,voices,ph2,'B');
+  const y0=gh+14,mid=y0+35;x.fillStyle='#000';x.font='12px Helvetica';x.fillText('Pitch  (Kick)',20,mid);
+  x.strokeStyle='#bbb';x.lineWidth=1;x.beginPath();x.moveTo(CELLX,mid+.5);x.lineTo(W-10,mid+.5);x.stroke();
+  for(let s=0;s<steps;s++){if(Math.floor(s/4)%2){x.fillStyle='#f3f3f3';x.fillRect(CELLX+s*cw,y0,cw,70);}}
+  x.beginPath();x.lineWidth=2.5;
+  let prev=null;
+  for(let s=0;s<steps;s++){
+    const yv=mid-ph2.pc[s]*2.0, xs=CELLX+s*cw, active=!!ph2.v[0][s];
+    const col=(indep&&!active)?'#aaa':'#000';
+    if(prev!==null&&prev.y!==yv){x.strokeStyle=prev.col;x.beginPath();x.moveTo(xs,prev.y);x.lineTo(xs,yv);x.stroke();}
+    x.strokeStyle=col;x.beginPath();x.moveTo(xs,yv);x.lineTo(xs+cw,yv);x.stroke();
+    prev={y:yv,col};
+  }
+  x.lineWidth=1;x.fillStyle='#000';x.font='10px Helvetica';x.fillText('+8',CELLX-26,mid-16);x.fillText('-8',CELLX-26,mid+20);
+}
+['steps','voices','indep','stackvel'].forEach(i=>document.getElementById(i).onchange=draw);draw();
+</script></body></html>

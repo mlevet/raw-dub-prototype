@@ -104,7 +104,8 @@ void StepButton::paint (juce::Graphics& g)
             if (decayScale != 1.0f)
                 text += (text.isEmpty() ? "d" : " d") + juce::String (decayScale, 2);
             g.setFont (juce::Font (10.0f));
-            g.setColour (juce::Colours::red);
+            const bool onBar = norm > 0.85 && fillColour.getBrightness() < 0.5f;   // the label sits on the bar when it is full height
+            g.setColour (onBar ? juce::Colours::white : juce::Colours::black);
             g.drawText (text, getLocalBounds().removeFromTop (12), juce::Justification::centred);
         }
     }

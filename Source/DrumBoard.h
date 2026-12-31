@@ -63,11 +63,14 @@ public:
     struct Metrics
     {
         int rowH = 34, rowGap = 2;
-        int muteW = 34, nameW = 92, chipW = 30, gap = 4;
+        int muteW = 34, nameW = 104, gap = 4;
         int cellsX = 0, cellW = 0;
         int rowsTop = 0;
         int addRowY = 0;
-        int stripY = 0, laneH = 28;
+        int stripY = 0, laneH = 20, pitchH = 112;   // Roll and Decay are one thin line each; Pitch is a tall staircase
+        static constexpr int pitchRange = 24;       // semitones shown above and below zero
+        int laneY (int k) const { return stripY + 20 + k * (laneH + 2); }
+        int laneHeight (int k) const { return k == 2 ? pitchH : laneH; }
     };
     Metrics metrics() const;
 
@@ -96,6 +99,10 @@ private:
     void sweepTo (int cell);
     void laneDown (const Hit&, const juce::MouseEvent&);
     void laneDrag (const juce::MouseEvent&);
+    int pitchAtY (int y) const;                     // the semitone nearest to a y position in the Pitch row
+    void drawPitchRow (juce::Graphics&, const Metrics&);
+    void setPitchAt (int cell, int semitones);
+    int lastPitchCell = -1;
     void applyLaneValue (VoiceId, Lane, int step, double value);
     double laneValueOf (VoiceId, Lane, int step) const;
 

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>RawDub - maquette C interactive</title>
+<style>
+body{font-family:-apple-system,Helvetica,Arial,sans-serif;margin:18px;background:#fff;color:#000}
+h1{font-size:17px;margin:0 0 6px} p{font-size:13px;margin:3px 0 8px;max-width:1150px;color:#333}
+.bar{display:flex;gap:8px;align-items:center;font-size:13px;margin:8px 0;flex-wrap:wrap}
+button{font-size:13px;border:1px solid #000;background:#fff;padding:5px 10px;cursor:pointer}
+button.on{background:#000;color:#fff} select{font-size:13px} .sep{width:18px}
+canvas{display:block;border:1px solid #000;touch-action:none}
+kbd{border:1px solid #999;padding:0 4px;font-size:12px}
+</style></head><body>
+<h1>Maquette C : exposants, rolls empilés, trigs noirs / accents à encoche / fantômes gris, rangée Pitch</h1>
+<p>Programme quelques frappes. <b>Clic</b> = pose / retire un trig, <b>glisser</b> = peindre. Mode <b>Roll</b> : clic = valeur suivante (1, 2, 3, 4), glisser vers le haut / bas aussi. Mode <b>Niveau</b> : fantôme, normal, accent. Mode <b>Decay</b> : glisser horizontalement dans le trig. Raccourcis sans changer de mode : <kbd>Alt</kbd>+clic = Roll, <kbd>Maj</kbd>+clic = Niveau. Clique sur un nom de voix pour choisir celle dont tu vois la rangée Pitch ; dessine-y à la souris (demi-tons), ou pose une figure.</p>
+<div class="bar" id="modes"></div>
+<div class="bar">Steps <select id="steps"><option>16</option><option>32</option><option>64</option></select>
+ Roll <select id="rollstyle"><option value="stack">Empilé (horizontal)</option><option value="slice">Tranché (vertical)</option><option value="auto">Automatique selon la largeur</option></select> Voix <select id="voices"><option>4</option><option selected>8</option><option>16</option></select>
+ <span class="sep"></span>Pitch : <span id="figs"></span></div>
+<canvas id="c"></canvas>
+<p>Roll « Automatique » : tranches verticales quand chaque tranche fait au moins 5 pixels, empilé sinon (en pratique : tranché à 16 et 32 pas ; à 64 pas, tranché pour ×2 seulement, empilé pour ×3 et ×4).</p>
+<p id="info" style="color:#555"></p>
+<script>
+const W=1220,CELLX=150,ROLLS=[1,2,3,4],PH=140,RANGE=24;
+const NAMES=["Kick","Snare","Hat","Rim","Conga 2","Block","Clap","Open Hat","Tom 1","Tom 2","Cymbal","Shaker","Tamb","Bell","Cowbell","Clave"];
+const KEYS="AZERTYUIOPQSDFGH";
+let mode='trig',steps=16,nv=8,sel=4,V=[],drag=null;
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+function rng(s){return()=>(s=(s*1664525+1013904223)>>>0)/4294967296}
+function fig(name,N){const a=[];for(let s=0;s<N;s++){let p=0;
+ if(name=='desc')p=12-3*Math.floor(8*s/N);
+ else if(name=='oct')p=[0,12,0,-12][Math.floor(s/4)%4];
+ else if(name=='alt')p=s%2?7:-7;
+ else if(name=='mel')p=[0,3,5,7,10,12,10,7][Math.floor(s/2)%8]-3;
+ else if(name=='zig')p=((s%8)<4?s%8:8-s%8)*3-6;
+ a.push(p);}return a}
+function build(){V=[];for(let i=0;i<16;i++){const r=rng(5+i*13);const st=[];
+  for(let s=0;s<64;s++){const b=s%16;let on=false;
+   if(i==0)on=[0,8,10].includes(b);else if(i==1)on=b==8;else if(i==2)on=b%2==0;
+   else if(i==4)on=[2,3,6,7,10,11,14].includes(b);else on=r()<.12;
+   st.push({on,lvl:i==2?(b%4==0?2:(b%2==0?1:0)):1,roll:(on&&i!=2&&r()<.16)?[2,3,4][Math.floor(r()*3)]:1,decay:1,pitch:0});}
+  V.push(st);}
+  fig('mel',64).forEach((p,s)=>V[4][s].pitch=p);
+  V[4][3].lvl=0;V[4][7].lvl=2;V[4][11].roll=4;}
+function setPitchFig(n){fig(n,steps).forEach((p,s)=>V[sel][s].pitch=p);draw()}
+function ui(){const m=document.getElementById('modes');
+ [['trig','Trig'],['roll','Roll'],['lvl','Niveau'],['decay','Decay (dans le step)']].forEach(([k,l])=>{const b=document.createElement('button');b.textContent=l;b.className=k==mode?'on':'';b.onclick=()=>{mode=k;[...m.children].forEach(x=>x.className='');b.className='on'};m.appendChild(b)});
+ const f=document.getElementById('figs');
+ [['mel','Mélodie'],['desc','Descente'],['oct','Octaves'],['alt','Grave / aigu'],['zig','Zig-zag'],['flat','Plat']].forEach(([k,l])=>{const b=document.createElement('button');b.textContent=l;b.onclick=()=>setPitchFig(k=='flat'?'flat':k);f.appendChild(b)});
+ document.getElementById('rollstyle').onchange=draw;
+ steps_.onchange=voices_.onchange=()=>{steps=+steps_.value;nv=+voices_.value;if(sel>=nv)sel=0;draw()}}
+const steps_=document.getElementById('steps'),voices_=document.getElementById('voices');
+const rowH=()=>nv<=8?34:30, cw=()=>(W-CELLX-10)/steps, gridH=()=>nv*(rowH()+2);
+function draw(){
+ const dpr=window.devicePixelRatio||1,H=gridH()+16+PH+6;cv.style.width=W+'px';cv.style.height=H+'px';cv.width=W*dpr;cv.height=H*dpr;
+ ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);
+ const c=cw(),rh=rowH();
+ for(let i=0;i<nv;i++){const y=i*(rh+2),isSel=i==sel;
+  ctx.fillStyle=isSel?'#000':'#fff';ctx.fillRect(0,y,CELLX-8,rh);ctx.strokeStyle='#000';ctx.lineWidth=1;ctx.strokeRect(.5,y+.5,CELLX-9,rh-1);
+  ctx.font='14px Helvetica';ctx.textBaseline='middle';ctx.fillStyle=isSel?'#fff':'#000';ctx.fillText(NAMES[i],8,y+rh/2);
+  const w=ctx.measureText(NAMES[i]).width;ctx.font='9.5px Helvetica';ctx.fillStyle=isSel?'#c8c8c8':'#808080';ctx.fillText(KEYS[i],8+w+3,y+rh/2-6);
+  for(let s=0;s<steps;s++){const x=CELLX+s*c,t=V[i][s];
+   ctx.fillStyle=(Math.floor(s/4)%2)?'#eee':'#fff';ctx.fillRect(x,y,c,rh);
+   ctx.strokeStyle='#000';ctx.strokeRect(x+.5,y+.5,c-1,rh-1);
+   if(!t.on)continue;
+   const ix=x+1.5,iy=y+1.5,iw=(c-3)*(mode=='decay'||t.decay<1?Math.max(.2,t.decay):1),ih=rh-3;
+   const col=t.lvl==0?'#b4b4b4':'#000',n=t.roll,gap=n>=6?1.5:2;
+   const rs=document.getElementById('rollstyle').value,sliced=n>1&&(rs=='slice'||(rs=='auto'&&(c-3)/n>=5));
+   ctx.fillStyle=col;
+   if(sliced){const sg=n>=6?1.5:2,sw=(iw-(n-1)*sg)/n;for(let k=0;k<n;k++)ctx.fillRect(ix+k*(sw+sg),iy,sw,ih);}
+   else{const bh=(ih-(n-1)*gap)/n;for(let k=0;k<n;k++)ctx.fillRect(ix,iy+k*(bh+gap),iw,bh);}
+   if(t.lvl==2){const q=Math.min(c-3,ih)*.5;ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(x+c-1.5,y+1.5);ctx.lineTo(x+c-1.5,y+1.5+q);ctx.lineTo(x+c-1.5-q,y+1.5);ctx.fill();}
+  }}
+ // pitch row
+ const y0=gridH()+16,mid=y0+PH/2,pxs=(PH-10)/(2*RANGE);
+ ctx.fillStyle='#000';ctx.font='12px Helvetica';ctx.textBaseline='middle';ctx.fillText('Pitch',8,mid-8);ctx.font='11px Helvetica';ctx.fillStyle='#666';ctx.fillText(NAMES[sel],8,mid+8);
+ for(let s=0;s<steps;s++){const x=CELLX+s*c;ctx.fillStyle=(Math.floor(s/4)%2)?'#f1f1f1':'#fff';ctx.fillRect(x,y0,c,PH);
+  if(V[sel][s].on){ctx.fillStyle='rgba(0,0,0,.07)';ctx.fillRect(x,y0,c,PH);}}
+ ctx.strokeStyle='#000';ctx.lineWidth=1;ctx.strokeRect(CELLX+.5,y0+.5,steps*c-1,PH-1);
+ [[12,'+12'],[-12,'-12'],[24,'+24'],[-24,'-24']].forEach(([st,l])=>{const y=mid-st*pxs;ctx.strokeStyle='#ddd';ctx.setLineDash([2,3]);ctx.beginPath();ctx.moveTo(CELLX,y+.5);ctx.lineTo(CELLX+steps*c,y+.5);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#888';ctx.font='10px Helvetica';ctx.fillText(l,CELLX-28,y)});
+ ctx.strokeStyle='#777';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(CELLX,mid+.5);ctx.lineTo(CELLX+steps*c,mid+.5);ctx.stroke();ctx.fillStyle='#555';ctx.font='10px Helvetica';ctx.fillText('0',CELLX-28,mid);
+ let prev=null;ctx.lineWidth=3;ctx.lineCap='butt';
+ for(let s=0;s<steps;s++){const yv=mid-V[sel][s].pitch*pxs,xs=CELLX+s*c,col=V[sel][s].on?'#000':'#aaa';
+  if(prev&&prev.y!==yv){ctx.strokeStyle=prev.on&&V[sel][s].on?'#000':'#aaa';ctx.beginPath();ctx.moveTo(xs,prev.y);ctx.lineTo(xs,yv);ctx.stroke()}
+  ctx.strokeStyle=col;ctx.beginPath();ctx.moveTo(xs,yv);ctx.lineTo(xs+c,yv);ctx.stroke();prev={y:yv,on:V[sel][s].on}}
+ document.getElementById('info').textContent='Gris = pas de trig à cet endroit : la hauteur est mémorisée, elle sonnera si on pose un trig. Pitch en demi-tons, de -24 à +24.';
+}
+function pos(e){const r=cv.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}}
+function cellAt(p){const s=Math.floor((p.x-CELLX)/cw()),i=Math.floor(p.y/(rowH()+2));return{s,i,inGrid:s>=0&&s<steps&&i>=0&&i<nv&&p.y<gridH()}}
+function inPitch(p){const y0=gridH()+16;return p.y>=y0&&p.y<=y0+PH&&p.x>=CELLX&&p.x<CELLX+steps*cw()}
+function pitchAt(p){const y0=gridH()+16,mid=y0+PH/2,pxs=(PH-10)/(2*RANGE);return Math.max(-RANGE,Math.min(RANGE,Math.round((mid-p.y)/pxs)))}
+function cycle(t,key,list,dir=1){const k=list.indexOf(t[key]);t[key]=list[(k+dir+list.length)%list.length]}
+cv.onmousedown=e=>{const p=pos(e);
+ if(p.x<CELLX-8&&p.y<gridH()){const i=Math.floor(p.y/(rowH()+2));if(i<nv){sel=i;draw()}return}
+ if(inPitch(p)){drag={kind:'pitch',last:Math.floor((p.x-CELLX)/cw())};const s=drag.last;V[sel][s].pitch=pitchAt(p);draw();return}
+ const c=cellAt(p);if(!c.inGrid)return;const t=V[c.i][c.s];sel=c.i;
+ let m=e.altKey?'roll':(e.shiftKey?'lvl':mode);
+ if(m=='trig'){const v=!t.on;t.on=v;if(!v){t.roll=1;t.decay=1}drag={kind:'paint',v,row:c.i}}
+ else if(!t.on){}
+ else if(m=='roll'){cycle(t,'roll',ROLLS,e.button==2?-1:1);drag={kind:'roll',t,y:p.y,r0:ROLLS.indexOf(t.roll)}}
+ else if(m=='lvl'){cycle(t,'lvl',[0,1,2])}
+ else if(m=='decay'){drag={kind:'decay',t,x:CELLX+c.s*cw(),w:cw()};t.decay=Math.max(.2,Math.min(1,(p.x-drag.x)/drag.w))}
+ draw()};
+cv.oncontextmenu=e=>e.preventDefault();
+window.onmousemove=e=>{if(!drag)return;const p=pos(e);
+ if(drag.kind=='pitch'){const s=Math.max(0,Math.min(steps-1,Math.floor((p.x-CELLX)/cw())));const pv=pitchAt(p);const a=Math.min(s,drag.last),b=Math.max(s,drag.last);for(let k=a;k<=b;k++)V[sel][k].pitch=pv;drag.last=s}
+ else if(drag.kind=='paint'){const c=cellAt({x:p.x,y:drag.row*(rowH()+2)+2});if(c.inGrid){const t=V[drag.row][c.s];if(t.on!=drag.v){t.on=drag.v;if(!drag.v){t.roll=1;t.decay=1}}}}
+ else if(drag.kind=='roll'){const k=Math.max(0,Math.min(ROLLS.length-1,drag.r0+Math.round((drag.y-p.y)/10)));drag.t.roll=ROLLS[k]}
+ else if(drag.kind=='decay'){drag.t.decay=Math.max(.2,Math.min(1,(p.x-drag.x)/drag.w))}
+ draw()};
+window.onmouseup=()=>drag=null;
+build();ui();draw();
+</script></body></html>

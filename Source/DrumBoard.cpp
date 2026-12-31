@@ -85,7 +85,7 @@ DrumBoard::Metrics DrumBoard::metrics() const
     const int n = (int) voices.size();
     m.rowH = n <= 8 ? 34 : 30;
     m.muteW = m.rowH;
-    m.cellsX = m.muteW + m.gap + m.nameW + m.gap + m.chipW + 8;
+    m.cellsX = m.muteW + m.gap + m.nameW + 8;
     m.cellW = juce::jmax (1, (getWidth() - m.cellsX) / numSteps);
     m.rowsTop = 0;
     m.addRowY = m.rowsTop + n * (m.rowH + m.rowGap);
@@ -96,7 +96,7 @@ DrumBoard::Metrics DrumBoard::metrics() const
 int DrumBoard::preferredHeight() const
 {
     const auto m = metrics();
-    return m.stripY + 20 + 3 * (m.laneH + 2) + 4;
+    return m.laneY (2) + m.pitchH + 4;
 }
 
 juce::Rectangle<int> DrumBoard::addRowBounds() const
@@ -116,10 +116,9 @@ DrumBoard::Hit DrumBoard::hitTest (juce::Point<int> p) const
         if ((p.y - m.rowsTop) % (m.rowH + m.rowGap) >= m.rowH)
             return h;
         h.row = row;
-        const int nameX = m.muteW + m.gap, chipX = nameX + m.nameW + m.gap;
+        const int nameX = m.muteW + m.gap;
         if (p.x < m.muteW) h.target = Target::mute;
         else if (p.x >= nameX && p.x < nameX + m.nameW) h.target = Target::name;
-        else if (p.x >= chipX && p.x < chipX + m.chipW) h.target = Target::chip;
         else if (p.x >= m.cellsX && p.x < m.cellsX + m.cellW * numSteps)
         {
             h.target = Target::cell;
@@ -134,8 +133,8 @@ DrumBoard::Hit DrumBoard::hitTest (juce::Point<int> p) const
     }
     for (int k = 0; k < 3; ++k)
     {
-        const int y = m.stripY + 20 + k * (m.laneH + 2);
-        if (p.y >= y && p.y < y + m.laneH && p.x >= m.cellsX && p.x < m.cellsX + m.cellW * numSteps)
+        const int y = m.laneY (k);
+        if (p.y >= y && p.y < y + m.laneHeight (k) && p.x >= m.cellsX && p.x < m.cellsX + m.cellW * numSteps)
         {
             h.target = Target::lane;
             h.lane = (Lane) k;
@@ -154,7 +153,7 @@ void DrumBoard::paint (juce::Graphics& g)
     g.fillAll (juce::Colours::white);
     const auto m = metrics();
     const int n = (int) voices.size();
-    const int nameX = m.muteW + m.gap, chipX = nameX + m.nameW + m.gap;
+    const int nameX = m.muteW + m.gap;
 
     for (int r = 0; r < n; ++r)
     {
@@ -181,26 +180,30 @@ void DrumBoard::paint (juce::Graphics& g)
             g.fillRect (b);
             g.setColour (juce::Colours::black);
             g.drawRect (b, 1);
+            // the name, then the audition key as a small raised letter right after it (never part of the name)
+            const juce::String key = keyLabel ? keyLabel (drumSlotIndex (v)).toUpperCase() : juce::String();
+            const juce::Font nameFont (14.0f);
+            juce::Font keyFont (14.0f * 0.68f);
+            const int keyW = key.isEmpty() ? 0 : (int) std::ceil (juce::GlyphArrangement::getStringWidth (keyFont, key)) + 3;   // room always reserved
+            const auto textArea = b.reduced (6, 0).withTrimmedRight (keyW);
+            const auto name = engine.drumSlot (v).name;
             g.setColour (isSel ? juce::Colours::white : juce::Colours::black);
-            g.setFont (juce::Font (14.0f));
-            g.drawText (engine.drumSlot (v).name, b.reduced (6, 0), juce::Justification::centredLeft, true);
+            g.setFont (nameFont);
+            g.drawText (name, textArea, juce::Justification::centredLeft, true);
+            if (key.isNotEmpty())
+            {
+                const int shown = juce::jmin ((int) std::ceil (juce::GlyphArrangement::getStringWidth (nameFont, name)), textArea.getWidth());
+                g.setColour (isSel ? juce::Colour (0xffc8c8c8) : juce::Colour (0xff808080));
+                g.setFont (keyFont);
+                g.drawText (key, textArea.getX() + shown + 3, b.getCentreY() - 13, keyW, 12, juce::Justification::centredLeft, false);
+            }
             const int group = engine.drumSlot (v).chokeGroup.load();
             if (group > 0)
             {
+                g.setColour (isSel ? juce::Colours::white : juce::Colours::black);
                 g.setFont (juce::Font (10.0f, juce::Font::bold));
-                g.drawText (group == 1 ? "A" : "B", b.reduced (4, 2), juce::Justification::topRight);
+                g.drawText (group == 1 ? "A" : "B", b.reduced (4, 2), juce::Justification::bottomRight);
             }
-        }
-        // key chip (audition)
-        {
-            juce::Rectangle<int> b (chipX, y, m.chipW, m.rowH);
-            g.setColour (juce::Colours::white);
-            g.fillRect (b);
-            g.setColour (juce::Colours::black);
-            g.drawRect (b, 1);
-            g.setColour (juce::Colours::darkgrey);
-            g.setFont (juce::Font (13.0f, juce::Font::bold));
-            g.drawText (keyLabel ? keyLabel (drumSlotIndex (v)) : juce::String(), b, juce::Justification::centred);
         }
 
         // the 16 cells of the shared view window
@@ -214,7 +217,8 @@ void DrumBoard::paint (juce::Graphics& g)
             const int src = index % length;
             juce::Rectangle<int> b (m.cellsX + c * m.cellW, y, m.cellW, m.rowH);
             const bool head = real && index == playing;
-            g.setColour (head ? juce::Colours::lightgrey : juce::Colours::white);
+            const bool tinted = (index / 4) % 2 == 1;   // every other group of four steps is a little darker: the beats read at a glance
+            g.setColour (head ? juce::Colours::lightgrey : (tinted ? juce::Colour (0xffeeeeee) : juce::Colours::white));
             g.fillRect (b);
 
             if (pattern.isOn (src))
@@ -229,6 +233,29 @@ void DrumBoard::paint (juce::Graphics& g)
                     fill = juce::Colours::grey.withAlpha (0.35f);   // a repeat of the shorter loop
                 g.setColour (fill);
                 g.fillRect (b);
+                if (real)
+                {
+                    // a roll is drawn as its hits: side by side where the cell is wide enough to read them, stacked otherwise; white gaps between
+                    const int rollN = pattern.getRoll (src);
+                    if (rollN > 1)
+                    {
+                        const float gap = 2.0f;
+                        const auto f = b.toFloat();
+                        g.setColour (juce::Colours::white);
+                        if ((f.getWidth() - 3.0f) / (float) rollN >= 5.0f)
+                        {
+                            const float sw = (f.getWidth() - gap * (float) (rollN - 1)) / (float) rollN;
+                            for (int k = 1; k < rollN; ++k)
+                                g.fillRect (f.getX() + (float) k * sw + (float) (k - 1) * gap, f.getY(), gap, f.getHeight());
+                        }
+                        else
+                        {
+                            const float sh = (f.getHeight() - gap * (float) (rollN - 1)) / (float) rollN;
+                            for (int k = 1; k < rollN; ++k)
+                                g.fillRect (f.getX(), f.getY() + (float) k * sh + (float) (k - 1) * gap, f.getWidth(), gap);
+                        }
+                    }
+                }
                 if (real && level == StepLevel::Accent && ! muted)
                 {
                     g.setColour (juce::Colours::white);
@@ -242,15 +269,12 @@ void DrumBoard::paint (juce::Graphics& g)
                 }
                 if (real)
                 {
-                    const int roll = pattern.getRoll (src);
                     const float decay = pattern.getDecayScale (src);
-                    if (roll > 1 || decay != 1.0f)
+                    if (decay != 1.0f)   // the roll is read from the drawing itself; only the decay keeps a number
                     {
-                        juce::String text = roll > 1 ? "x" + juce::String (roll) : juce::String();
-                        if (decay != 1.0f)
-                            text += (text.isEmpty() ? "d" : " d") + juce::String (decay, 2);
+                        juce::String text = "d" + juce::String (decay, 2);
                         g.setFont (juce::Font (10.0f));
-                        g.setColour (juce::Colours::red);
+                        g.setColour (fill.getBrightness() < 0.5f ? juce::Colours::white : juce::Colours::black);
                         g.drawText (text, b.removeFromTop (12), juce::Justification::centred);
                     }
                 }
@@ -258,7 +282,8 @@ void DrumBoard::paint (juce::Graphics& g)
             b = { m.cellsX + c * m.cellW, y, m.cellW, m.rowH };
             if (real)
             {
-                g.setColour (juce::Colours::black);
+                // a lit step's outline is white, so two neighbouring hits never fuse into one long bar
+                g.setColour (pattern.isOn (src) && ! muted ? juce::Colours::white : juce::Colours::black);
                 g.drawRect (b, 1);
             }
             else
@@ -295,10 +320,11 @@ void DrumBoard::paint (juce::Graphics& g)
     g.setColour (juce::Colours::black);
     g.setFont (juce::Font (12.0f, juce::Font::bold));
     g.drawText (engine.drumSlot (sel).name, 0, m.stripY, m.cellsX, 18, juce::Justification::centredLeft);
-    for (int k = 0; k < 3; ++k)
+    drawPitchRow (g, m);
+    for (int k = 0; k < 2; ++k)
     {
         const auto lane = (Lane) k;
-        const int y = m.stripY + 20 + k * (m.laneH + 2);
+        const int y = m.laneY (k);
         const bool applies = lane != Lane::pitch || pitchApplies (sel);
         g.setColour (applies ? juce::Colours::black : juce::Colours::grey);
         g.setFont (juce::Font (12.0f));
@@ -337,7 +363,7 @@ void DrumBoard::paint (juce::Graphics& g)
                 }
                 if (text.isNotEmpty())
                 {
-                    g.setColour (juce::Colours::red);
+                    g.setColour (juce::Colours::black);
                     g.setFont (juce::Font (10.0f));
                     g.drawText (text, b.removeFromTop (12), juce::Justification::centred);
                 }
@@ -357,6 +383,84 @@ void DrumBoard::paint (juce::Graphics& g)
                 g.drawDashedLine ({ f.getX(), f.getBottom() - 0.5f, f.getRight(), f.getBottom() - 0.5f }, dashes, 2, 1.0f);
             }
         }
+    }
+}
+
+void DrumBoard::drawPitchRow (juce::Graphics& g, const Metrics& m)
+{
+    const auto sel = selected;
+    const auto& pattern = patternOf (sel);
+    const int length = lengthOf (sel);
+    const bool applies = pitchApplies (sel);
+    const int y0 = m.laneY (2), nameX = m.muteW + m.gap;
+    const float top = (float) y0 + 6.0f, h = (float) m.pitchH - 12.0f;
+    auto yOf = [&] (int semitones) { return top + h * (0.5f - (float) semitones / (2.0f * (float) Metrics::pitchRange)); };
+
+    g.setColour (applies ? juce::Colours::black : juce::Colours::grey);
+    g.setFont (juce::Font (12.0f));
+    g.drawText ("Pitch", nameX, y0, m.nameW, 16, juce::Justification::centredLeft);
+    if (! applies)
+    {
+        g.setColour (juce::Colours::lightgrey);
+        g.drawRect (m.cellsX, y0, m.cellW * numSteps, m.pitchH, 1);
+        g.setFont (juce::Font (11.0f));
+        g.drawText ("this sound has no pitch", m.cellsX, y0, m.cellW * numSteps, m.pitchH, juce::Justification::centred);
+        return;
+    }
+    for (int c = 0; c < numSteps; ++c)
+    {
+        const int index = stepIndexOf (c);
+        const juce::Rectangle<int> b (m.cellsX + c * m.cellW, y0, m.cellW, m.pitchH);
+        g.setColour (index >= length ? juce::Colour (0xfff6f6f6) : ((index / 4) % 2 == 1 ? juce::Colour (0xffeeeeee) : juce::Colours::white));
+        g.fillRect (b);
+    }
+    g.setColour (juce::Colours::black);
+    g.drawRect (m.cellsX, y0, m.cellW * numSteps, m.pitchH, 1);
+    // guides: zero, and the octaves
+    g.setFont (juce::Font (10.0f));
+    for (int st : { Metrics::pitchRange, 12, 0, -12, -Metrics::pitchRange })
+    {
+        const float yy = std::round (yOf (st)) + 0.5f;
+        g.setColour (st == 0 ? juce::Colours::grey : juce::Colours::lightgrey);
+        if (st == 0)
+            g.drawHorizontalLine ((int) yy, (float) m.cellsX, (float) (m.cellsX + m.cellW * numSteps));
+        else
+        {
+            const float dashes[] = { 2.0f, 3.0f };
+            g.drawDashedLine ({ (float) m.cellsX, yy, (float) (m.cellsX + m.cellW * numSteps), yy }, dashes, 2, 1.0f);
+        }
+        g.setColour (juce::Colours::grey);
+        g.drawText ((st > 0 ? "+" : "") + juce::String (st), nameX + m.nameW - 40, (int) yy - 6, 36, 12, juce::Justification::centredRight);
+    }
+    // the staircase: horizontal strokes on each step, vertical risers between them; black on a trig, grey where there is none
+    const float thick = 3.0f;
+    float prevY = 0.0f;
+    bool prevOn = false, havePrev = false;
+    for (int c = 0; c < numSteps; ++c)
+    {
+        const int index = stepIndexOf (c);
+        if (index >= length)
+            break;
+        const float yy = yOf (pattern.getSemitoneOffset (index));
+        const bool on = pattern.isOn (index);
+        const float x0 = (float) (m.cellsX + c * m.cellW), x1 = x0 + (float) m.cellW;
+        if (havePrev && prevY != yy)
+        {
+            g.setColour ((prevOn && on) ? juce::Colours::black : juce::Colours::grey.withAlpha (0.7f));
+            g.fillRect (x0 - thick * 0.5f, juce::jmin (prevY, yy) - thick * 0.5f, thick, std::abs (yy - prevY) + thick);
+        }
+        g.setColour (on ? juce::Colours::black : juce::Colours::grey.withAlpha (0.7f));
+        g.fillRect (x0, yy - thick * 0.5f, x1 - x0, thick);
+        if (on && m.cellW >= 30 && pattern.getSemitoneOffset (index) != 0)
+        {
+            g.setColour (juce::Colours::black);
+            g.setFont (juce::Font (10.0f));
+            const int off = pattern.getSemitoneOffset (index);
+            g.drawText ((off > 0 ? "+" : "") + juce::String (off), (int) x0, (int) yy + (off > 0 ? 3 : -15), m.cellW, 12, juce::Justification::centred);
+        }
+        prevY = yy;
+        prevOn = on;
+        havePrev = true;
     }
 }
 
@@ -393,6 +497,22 @@ void DrumBoard::mouseDown (const juce::MouseEvent& e)
                             });
         return;
     }
+    if (hit.target == Target::lane && hit.lane == Lane::pitch)
+    {
+        // the Pitch row is drawn on, for every step (lit or not): the height is kept either way
+        if (voices.empty() || ! pitchApplies (selected) || stepIndexOf (hit.cell) >= lengthOf (selected))
+            return;
+        g = {};
+        g.active = true;
+        g.target = Target::lane;
+        g.lane = Lane::pitch;
+        g.moved = true;
+        lastPitchCell = -1;
+        if (onGestureBegin)
+            onGestureBegin();
+        setPitchAt (hit.cell, pitchAtY (e.getPosition().y));
+        return;
+    }
     if (hit.target == Target::lane)
     {
         laneDown (hit, e);
@@ -424,7 +544,7 @@ void DrumBoard::mouseDoubleClick (const juce::MouseEvent& e)
     {
         const auto v = selected;
         const int index = stepIndexOf (hit.cell);
-        if (index < lengthOf (v) && patternOf (v).isOn (index) && (hit.lane != Lane::pitch || pitchApplies (v)))
+        if (index < lengthOf (v) && (hit.lane == Lane::pitch ? pitchApplies (v) : patternOf (v).isOn (index)))
         {
             if (onGestureBegin) onGestureBegin();
             applyLaneValue (v, hit.lane, index, hit.lane == Lane::pitch ? 0.0 : 1.0);
@@ -599,8 +719,37 @@ void DrumBoard::laneDown (const Hit& hit, const juce::MouseEvent& e)
         onGestureBegin();
 }
 
+int DrumBoard::pitchAtY (int y) const
+{
+    const auto m = metrics();
+    const float top = (float) m.laneY (2) + 6.0f, h = (float) m.pitchH - 12.0f;
+    const float t = (y - top) / h;                              // 0 at the top (+range), 1 at the bottom (-range)
+    return juce::jlimit (-Metrics::pitchRange, Metrics::pitchRange, (int) std::lround ((0.5f - t) * 2.0f * (float) Metrics::pitchRange));
+}
+
+void DrumBoard::setPitchAt (int cell, int semitones)
+{
+    const auto v = selected;
+    const int from = lastPitchCell < 0 ? cell : lastPitchCell;
+    const int dir = from <= cell ? 1 : -1;
+    for (int c = from; c != cell + dir; c += dir)      // every step crossed takes the height, so a fast stroke leaves no gaps
+    {
+        const int index = stepIndexOf (c);
+        if (index < lengthOf (v) && patternOf (v).getSemitoneOffset (index) != semitones && onPitch)
+            onPitch (v, index, semitones);
+    }
+    lastPitchCell = cell;
+}
+
 void DrumBoard::laneDrag (const juce::MouseEvent& e)
 {
+    if (g.lane == Lane::pitch)
+    {
+        const auto m = metrics();
+        const int cell = juce::jlimit (0, numSteps - 1, (e.getPosition().x - m.cellsX) / m.cellW);
+        setPitchAt (cell, pitchAtY (e.getPosition().y));
+        return;
+    }
     const auto v = selected;
     const int dx = e.getScreenX() - g.startPos.x;
     const int dy = g.startPos.y - e.getScreenY();

@@ -4306,8 +4306,10 @@ static void testStepRolls (const juce::File& file)
     {
         StepPattern p (16);
         expect ("neutral defaults", p.getDecayScale (3) == 1.0f && p.getRoll (3) == 1);
-        p.setRoll (0, 5);  expect ("a roll snaps to the nearest allowed value (5 -> 4 or 6)", p.getRoll (0) == 4 || p.getRoll (0) == 6);
-        p.setRoll (0, 99); expect ("roll 99 -> 8", p.getRoll (0) == 8);
+        p.setRoll (0, 5);  expect ("a roll snaps to the nearest allowed value (5 -> 4)", p.getRoll (0) == 4);
+        p.setRoll (0, 6);  expect ("an old x6 becomes x4", p.getRoll (0) == 4);
+        p.setRoll (0, 8);  expect ("an old x8 becomes x4", p.getRoll (0) == 4);
+        p.setRoll (0, 99); expect ("roll 99 -> 4", p.getRoll (0) == 4);
         p.setRoll (0, 0);  expect ("roll 0 -> 1", p.getRoll (0) == 1);
         p.setDecayScale (1, 100.0f); expect ("decay scale clamps high", p.getDecayScale (1) == StepPattern::maxDecayScale);
         p.setDecayScale (1, 0.0f);   expect ("decay scale clamps low", p.getDecayScale (1) == StepPattern::minDecayScale);
@@ -4336,7 +4338,7 @@ static void testStepRolls (const juce::File& file)
     struct Seen { std::vector<long long> at; };
     for (double sr : { 44100.0, 48000.0 })
         for (int block : { 1, 17, 64, 480, 1024 })
-            for (int roll : { 1, 2, 3, 4, 6, 8 })
+            for (int roll : { 1, 2, 3, 4 })
             {
                 AudioEngine e;
                 e.prepare (sr, block);
@@ -4390,13 +4392,13 @@ static void testStepRolls (const juce::File& file)
     ProjectIO::save (e, file);
     const auto plain = file.loadFileAsString();
     expect ("neutral steps add nothing to the file", ! plain.contains ("rolls") && ! plain.contains ("decayScales"));
-    c.setStepRoll (VoiceId::Snare, 4, 6);
+    c.setStepRoll (VoiceId::Snare, 4, 3);
     c.setStepDecayScale (VoiceId::Snare, 4, 0.5f);
     ProjectIO::save (e, file);
     const auto edited = file.loadFileAsString();
     AudioEngine loaded;
     expect ("load", ProjectIO::load (loaded, file));
-    expect ("rolls and decay scales survive save and load", loaded.stepsAt (VoiceId::Snare, 0).getRoll (4) == 6 && loaded.stepsAt (VoiceId::Snare, 0).getDecayScale (4) == 0.5f);
+    expect ("rolls and decay scales survive save and load", loaded.stepsAt (VoiceId::Snare, 0).getRoll (4) == 3 && loaded.stepsAt (VoiceId::Snare, 0).getDecayScale (4) == 0.5f);
     c.undo(); c.undo();
     ProjectIO::save (e, file);
     expect ("undo of both edits restores the file byte for byte", file.loadFileAsString() == plain);

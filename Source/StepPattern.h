@@ -170,7 +170,7 @@ public:
     // D3: per-step length/decay scale (1.0 = the voice's own decay or length,
     // unchanged) and roll (the step plays this many evenly spaced hits).
     static constexpr float minDecayScale = 0.25f, maxDecayScale = 4.0f;
-    static constexpr std::array<int, 6> rollValues { 1, 2, 3, 4, 6, 8 };
+    static constexpr std::array<int, 4> rollValues { 1, 2, 3, 4 };   // dub needs no more: a roll is a drum-roll or a triplet, not a buzz
 
     void setDecayScale (int step, float scale)
     {

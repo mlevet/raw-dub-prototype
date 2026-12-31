@@ -2485,9 +2485,9 @@ void MainComponent::resized()
 
     auto globalPatternsRow = area.removeFromTop (28);
     globalPatternsLabel.setBounds (globalPatternsRow.removeFromLeft (90));
-    for (auto& btn : globalPatternButtons)
+    for (size_t i = 0; i < globalPatternButtons.size(); ++i)
     {
-        btn.setBounds (globalPatternsRow.removeFromLeft (24));
+        globalPatternButtons[i].setBounds (globalPatternsRow.removeFromLeft (i < 9 ? 24 : 32));   // two digits need the room, or JUCE shortens them to "..."
         globalPatternsRow.removeFromLeft (2);
     }
     globalPatternsRow.removeFromLeft (8);

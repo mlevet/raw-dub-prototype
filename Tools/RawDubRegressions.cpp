@@ -695,8 +695,8 @@ std::array<double, numDrumEngines> contractRollsAt (int rollForTest, int slots)
 void contractRolls()
 {
     const auto plain = contractRollsAt (1, 4);
-    const auto rolled = contractRollsAt (8, 4);
-    contractRollsAt (8, numDrumSlots);   // all sixteen slots: finite, bounded, nothing refused, no allocation
+    const auto rolled = contractRollsAt (4, 4);
+    contractRollsAt (4, numDrumSlots);   // all sixteen slots: finite, bounded, nothing refused, no allocation
     for (int eng = 0; eng < numDrumEngines; ++eng)
         expect ("x8 on engine rotation " + juce::String (eng) + ": worst jump no more than 10% above the unrolled pattern",
                 rolled[(size_t) eng] <= plain[(size_t) eng] * 1.1, "unrolled " + juce::String (plain[(size_t) eng], 4) + ", x8 " + juce::String (rolled[(size_t) eng], 4));
